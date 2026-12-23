@@ -1,0 +1,252 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Vector3 } from 'three'
+import { createSwim, stepSwim, SPEED } from './swim.js'
+import { cave, caveDark, current, floor, pathX, inShip, SHIP, SURFACE, tour, world } from './world.js'
+import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
+import { shared } from './gouache.js'
+import { createReef } from './reef.js'
+import { createGovernor, LEVELS } from './quality.js'
+import { createAnimals } from './animals.js'
+import { createWreck } from './wreck.js'
+import { about, contacts, finds, projects } from './content.js'
+
+const open = { floor: () => -1000, ceiling: 1000, boundary: () => 0, flow: () => 0, colliders: [] }
+const still = { dir: new Vector3(), speed: SPEED.cruise }
+const ahead = (speed) => ({ dir: new Vector3(0, 0, 1), speed })
+const run = (s, input, seconds, world = open, fps = 60) => {
+  for (let i = 0; i < Math.round(seconds * fps); i++) stepSwim(s, input, 1 / fps, world)
+  return s
+}
+const fish = () => createSwim(new Vector3())
+const lens = (s) => new Vector3(s.pos.x - Math.sin(s.yaw) * 6, s.pos.y + 1.5, s.pos.z - Math.cos(s.yaw) * 6)
+
+test('slow, cruise and fast reach their speeds', () => {
+  for (const v of Object.values(SPEED)) {
+    assert.ok(Math.abs(run(fish(), ahead(v), 6).vel.length() - v) < 0.05)
+  }
+})
+
+test('releasing the keys glides, then stops', () => {
+  const s = run(fish(), ahead(SPEED.cruise), 4)
+  const z = s.pos.z
+  run(s, still, 1)
+  assert.ok(s.vel.length() > 2.5 && s.vel.length() < 4.5)
+  run(s, still, 9)
+  assert.ok(s.vel.length() < 0.05)
+  assert.ok(s.pos.z - z > 6)
+})
+
+test('turning left leans left, then levels out', () => {
+  const s = run(fish(), ahead(SPEED.cruise), 3)
+  const left = { dir: new Vector3(1, 0, 0), speed: SPEED.cruise }
+  run(s, left, 0.3)
+  assert.ok(s.roll < -0.2)
+  run(s, left, 3)
+  assert.ok(Math.abs(s.roll) < 0.02 && s.vel.x > 6)
+})
+
+test('feels the same at 30 and 144 fps', () => {
+  const a = run(fish(), ahead(SPEED.fast), 3, open, 30)
+  const b = run(fish(), ahead(SPEED.fast), 3, open, 144)
+  assert.ok(a.pos.distanceTo(b.pos) < 0.3)
+})
+
+test('never passes through floor, ceiling or rocks', () => {
+  const rock = { c: new Vector3(0, 0, 10), r: 3 }
+  const world = { ...open, floor: () => -5, ceiling: 5, colliders: [rock] }
+  for (const y of [-1, 0, 1]) {
+    const s = fish()
+    const input = { dir: new Vector3(0, y, y ? 0 : 1), speed: SPEED.fast }
+    for (let i = 0; i < 600; i++) {
+      stepSwim(s, input, 1 / 60, world)
+      assert.ok(s.pos.y > -5 && s.pos.y < 5.3)
+      assert.ok(s.pos.distanceTo(rock.c) > 3.2)
+    }
+  }
+})
+
+test('the current carries a resting fish to the ship', () => {
+  const s = createSwim(current.getPointAt(0.05))
+  run(s, still, 25, world)
+  assert.ok(Math.hypot(s.pos.x - SHIP.x, s.pos.z - SHIP.z) < 20)
+})
+
+test('the current can be escaped sideways', () => {
+  const s = createSwim(current.getPointAt(0.4))
+  run(s, { dir: new Vector3(-1, 0, 0), speed: SPEED.cruise }, 2.5, world)
+  assert.equal(world.flow(s.pos, new Vector3()), 0)
+})
+
+test('the fish can swim into the cave and is stopped at its end', () => {
+  const dir = cave.end.clone().sub(cave.mouth).normalize()
+  const s = createSwim(cave.mouth.clone().addScaledVector(dir, -8))
+  run(s, { dir, speed: SPEED.fast }, 10, world)
+  assert.ok(caveDark(s.pos) > 0.9)
+  assert.ok(s.pos.distanceTo(cave.mouth) < cave.length + 1)
+})
+
+test('the path stays open from the start to the ship, inside the bounds', () => {
+  for (let z = 0; z < SHIP.z; z += 2) {
+    assert.ok(floor(pathX(z), z) < SURFACE - 12)
+    assert.equal(world.boundary(new Vector3(pathX(z), 0, z), new Vector3()), 0)
+  }
+})
+
+test('daylight blends without jumps, midnight included', () => {
+  for (let h = 0; h < 24; h += 0.1) {
+    const a = skyAt(h), b = skyAt((h + 0.1) % 24)
+    assert.ok(Math.abs(a.sun - b.sun) < 0.15)
+    a.water.forEach((c, i) => assert.ok(Math.abs(c.g - b.water[i].g) < 0.1))
+  }
+  assert.ok(skyAt(12).sun > skyAt(23).sun)
+})
+
+const wreck = createWreck()
+const follow = (s, points, seconds = 20) => {
+  for (const p of points) {
+    const input = { dir: new Vector3(), speed: SPEED.slow }
+    let t = 0
+    for (; t < seconds * 60 && s.pos.distanceTo(p) > 1.2; t++) {
+      input.dir.copy(p).sub(s.pos).normalize()
+      stepSwim(s, input, 1 / 60, world)
+    }
+    assert.ok(s.pos.distanceTo(p) <= 1.2, `stuck at ${s.pos.toArray()} going to ${p.toArray()}`)
+  }
+}
+
+test('the ship can be crossed from the mouth, cabin by cabin, and left by the stern or a hatch', () => {
+  const s = createSwim(inShip(0, 3, -13))
+  const reach = (id) => assert.equal(wreck.near(s.pos)?.id, id)
+  follow(s, [inShip(0, 2.8, -6)])
+  reach('imacardios')
+  follow(s, [inShip(1.2, 2.7, -2.4), inShip(1.2, 2.7, 1.5)])
+  reach('aether')
+  follow(s, [inShip(-1.2, 2.7, 5.6), inShip(-1.2, 2.7, 9)])
+  reach('apartamento')
+  follow(s, [inShip(0, 5.4, 12.8), inShip(0, 5.4, 18)])
+  const up = createSwim(inShip(-2, 3, -5))
+  follow(up, [inShip(-2, 9, -5)])
+  const wall = createSwim(inShip(0, 3, -4))
+  run(wall, { dir: new Vector3(1, 0, 0), speed: SPEED.fast }, 4, world)
+  assert.ok(wall.pos.distanceTo(inShip(0, 3, -4)) < 8, 'the hull must hold')
+})
+
+test('every place has its text, is within reach, and the three keys can be taken', () => {
+  const texts = new Set([...projects, ...about, ...contacts, ...finds].map((c) => c.id).concat('secret'))
+  assert.deepEqual(new Set(wreck.places.map((p) => p.id)), texts)
+  for (const p of wreck.places) {
+    const free = Array.from({ length: 200 }, (_, i) => new Vector3().setFromSphericalCoords(p.r * 0.9, Math.acos(1 - (i + 0.5) / 100), i * 2.4).add(p.pos))
+      .some((q) => q.y > floor(q.x, q.z) + 1 && wreck.near(q)?.id === p.id && world.colliders.every(({ c, r }) => c.distanceTo(q) > r + 0.55))
+    assert.ok(free, p.id)
+  }
+  let taken = 0
+  for (const k of wreck.keys) {
+    const s = createSwim(k.pos.clone().add(new Vector3(0, 0.1, 0)))
+    run(s, still, 0.5, world)
+    wreck.update(1 / 60, s, () => taken++)
+  }
+  assert.equal(taken, 3)
+  assert.equal(wreck.missing(), 0)
+})
+
+test('the turtle route is clear of rock and its lines come in order', () => {
+  createReef()
+  const solid = world.colliders.filter((c) => !c.small || c.ship)
+  for (const p of tour.line) {
+    assert.ok(p.y > floor(p.x, p.z) + 1.5, `floor at ${p.toArray()}`)
+    for (const { c, r } of solid) assert.ok(p.distanceTo(c) > r + 1.1, `rock at ${p.toArray()}`)
+  }
+  tour.says.forEach((s, i) => assert.ok(!i || s.along > tour.says[i - 1].along))
+})
+
+test('animals: the turtle leads, the school opens, jellyfish push without trapping', () => {
+  const said = []
+  const animals = createAnimals((text) => { if (tour.says.some((s) => s.text === text)) said.push(text) })
+  const s = createSwim(new Vector3(0, -3.5, 0))
+  const input = { dir: new Vector3(), speed: SPEED.cruise }
+  // Follow the turtle all the way.
+  for (let i = 0; i < 60 * 150; i++) {
+    input.dir.copy(animals.turtle.position).sub(s.pos)
+    if (input.dir.length() < 5) input.dir.set(0, 0, 0)
+    input.dir.normalize()
+    stepSwim(s, input, 1 / 60, world)
+    animals.update(1 / 60, s, lens(s))
+  }
+  assert.equal(said.length, tour.says.length, `${said.length} lines, fish at ${s.pos.toArray()}, turtle at ${animals.turtle.position.toArray()}`)
+
+  const school = animals.schools[0]
+  s.pos.copy(school.center)
+  s.vel.set(0, 0, 0)
+  for (let i = 0; i < 60; i++) animals.update(1 / 60, s, lens(s))
+  const near = school.fish.filter((f) => f.pos.distanceTo(s.pos) < 1.5).length
+  assert.ok(near < school.fish.length * 0.05, `${near} fish did not move away`)
+
+  const j = animals.jellies[0]
+  s.pos.copy(j.pos).add(new Vector3(0.5, 0, 0))
+  s.vel.set(-6, 0, 0)
+  animals.update(1 / 60, s, lens(s))
+  assert.ok(s.vel.x > 0 && s.vel.length() < SPEED.fast)
+})
+
+test('quality steps down only as far as a slow device needs', () => {
+  const settle = (frameTime, start = 0) => {
+    let level, clock = 0
+    const tick = createGovernor(start, (_, n) => { level = n })
+    while (clock < 90) { const dt = frameTime(level, clock); tick(dt); clock += dt }
+    return level
+  }
+  assert.equal(settle(() => 1 / 60), 0)
+  assert.equal(settle((n) => [0.05, 0.03, 0.016, 0.012][n]), 2)
+  assert.equal(settle((n) => [0.2, 0.15, 0.1, 0.07][n]), LEVELS.length - 1)
+  // A passing slowdown gives the quality back.
+  assert.equal(settle((n, t) => (t < 9 ? [0.05, 0.03, 0.016, 0.012][n] : 1 / 60)), 0)
+  // A battery saver holds every level at 30 fps, so quality is not to blame.
+  assert.equal(settle(() => 1 / 30, 1), 1)
+})
+
+test('a fast climb leaps out of the water and falls back in, a cruise does not', () => {
+  const climb = (speed, dir) => {
+    const s = createSwim(new Vector3(0, 0, 0))
+    let top = -Infinity, wet = 0
+    for (let i = 0; i < 60 * 12; i++) {
+      stepSwim(s, { dir, speed }, 1 / 60, world)
+      top = Math.max(top, s.pos.y)
+      if (top > SURFACE + 1 && !s.leap) wet++
+      assert.ok(Number.isFinite(s.pos.y))
+    }
+    return { top, wet }
+  }
+  const steep = new Vector3(0, 0.93, 0.37).normalize()
+  const jump = climb(SPEED.fast, steep)
+  assert.ok(jump.top > SURFACE + 3 && jump.top < SURFACE + 9, `reached ${jump.top}`)
+  assert.ok(jump.wet > 30, 'must swim again after the fall')
+  assert.ok(climb(SPEED.cruise, new Vector3(0, 1, 0)).top < SURFACE)
+})
+
+test('a school that meets the visitor keeps up with a cruise', () => {
+  const animals = createAnimals(() => {})
+  const school = animals.schools[0], s = createSwim(school.center.clone())
+  for (let i = 0; i < 60 * 8; i++) animals.update(1 / 60, s, lens(s))
+  for (let i = 0; i < 60 * 12; i++) {
+    stepSwim(s, { dir: new Vector3(Math.sin(i / 300), 0, Math.cos(i / 300)), speed: SPEED.cruise }, 1 / 60, world)
+    animals.update(1 / 60, s, lens(s))
+  }
+  const eye = lens(s)
+  const blocking = school.fish.filter((f) => f.pos.distanceTo(eye.clone().lerp(s.pos, 0.5)) < 2).length
+  assert.ok(blocking < 4, `${blocking} fish in front of the lens`)
+  assert.ok(school.center.distanceTo(s.pos) < 16, `school is ${school.center.distanceTo(s.pos)} away`)
+})
+
+test('the storm comes, strikes and gives the light back', () => {
+  applyDaylight(12)
+  const sun = shared.uSunny.value
+  callStorm()
+  let bolts = 0, dimmest = 1
+  for (let i = 0; i < 60 * 80; i++) {
+    bolts += weather(1 / 60, false)
+    dimmest = Math.min(dimmest, shared.uSunny.value)
+  }
+  assert.ok(bolts >= 2 && bolts <= 6 && dimmest < sun * 0.3)
+  assert.ok(Math.abs(shared.uSunny.value - sun) < 1e-6 && shared.uFlash.value < 0.01)
+})

@@ -1,0 +1,487 @@
+import {
+  Box3, BufferGeometry, Float32BufferAttribute, Frustum, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry,
+  MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, Sphere, SphereGeometry, TorusGeometry, Vector2, Vector3,
+} from 'three'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { build, lathe, sweep, withGrow } from './shapes.js'
+import { gouache, tones } from './gouache.js'
+import { cave, caveDark, caveRing, colliders, current, DEN, floor, inShip, mounds, pathX, random, rockiness, SHIP, ship } from './world.js'
+
+const { lerp, smoothstep } = MathUtils
+const rand = random(29)
+const range = (a, b) => a + rand() * (b - a)
+const UP = new Vector3(0, 1, 0)
+
+export function lumpy(geometry, amount) {
+  geometry.deleteAttribute('uv')
+  geometry.deleteAttribute('normal')
+  const g = mergeVertices(geometry, 1e-3)
+  const p = g.attributes.position
+  const shift = rand() * 50
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+    const k = Math.sin(x * 1.1 + shift) * Math.cos(y * 1.4 + shift) + 0.5 * Math.sin(z * 2.1 + x + shift)
+    p.setXYZ(i, x + k * amount, y + k * amount * 0.7, z - k * amount)
+  }
+  g.computeVertexNormals()
+  return withGrow(g, () => 0)
+}
+
+function staghorn() {
+  const parts = []
+  const DEPTH = 4
+  const grow = (from, dir, length, radius, level) => {
+    const bend = new Vector3(range(-1, 1), range(0, 0.8), range(-1, 1)).multiplyScalar(length * 0.16)
+    const to = from.clone().addScaledVector(dir, length)
+    const mid = from.clone().lerp(to, 0.5).add(bend)
+    const last = level === DEPTH
+    const end = to.clone().addScaledVector(dir, radius * 0.7)
+    parts.push(sweep([from, mid, to, end], (t) => radius * (t > 0.9 ? 0.05 : lerp(1, 0.72, t)), 6, (level - 1) / DEPTH, level / DEPTH))
+    if (last) return
+    const n = level === 1 ? 4 : rand() < 0.45 ? 3 : 2
+    const spin = rand() * 6.28
+    for (let i = 0; i < n; i++) {
+      const a = spin + (i / n) * 6.28
+      const next = dir.clone().multiplyScalar(0.75).add(new Vector3(Math.cos(a), 0.45, Math.sin(a)).multiplyScalar(0.72)).normalize()
+      grow(to, next, length * range(0.68, 0.88), radius * 0.72, level + 1)
+    }
+  }
+  grow(new Vector3(0, -0.2, 0), UP.clone(), 0.6, 0.17, 1)
+  return mergeGeometries(parts)
+}
+const brain = () => {
+  const g = lumpy(new IcosahedronGeometry(1, 9), 0.05)
+  return withGrow(g.scale(1, 0.72, 1), (x, y) => y)
+}
+function sponges() {
+  const parts = []
+  for (let i = 0; i < 6; i++) {
+    const h = range(0.8, 2.3), r = range(0.2, 0.32)
+    const g = new LatheGeometry([[r * 0.6, -0.2], [r * 0.85, h * 0.4], [r, h * 0.85], [r * 1.15, h], [r * 0.9, h + 0.05], [r * 0.7, h * 0.9], [r * 0.5, h * 0.4], [0, h * 0.35]].map(([x, y]) => new Vector2(x, y)), 12)
+    const a = (i / 6) * 6.28, d = i ? 0.42 : 0
+    g.rotateZ(-Math.cos(a) * d * 0.5).rotateX(Math.sin(a) * d * 0.5).translate(Math.cos(a) * d, 0, Math.sin(a) * d)
+    parts.push(withGrow(g, (x, y) => Math.max(0, y / (h + 0.05))))
+  }
+  return mergeGeometries(parts)
+}
+function table() {
+  const g = lathe([[0.32, -0.3], [0.2, 0.4], [0.3, 0.8], [1.1, 1.05], [1.75, 1.18], [1.8, 1.25], [1.7, 1.28], [0.9, 1.2], [0, 1.16]], 40)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z), a = Math.atan2(z, x)
+    const k = 1 + 0.1 * Math.sin(a * 5) * r * 0.6 + 0.05 * Math.sin(a * 13) * r * 0.6
+    p.setXYZ(i, x * k, p.getY(i) + Math.sin(a * 3) * r * r * 0.03, z * k)
+  }
+  g.computeVertexNormals()
+  return withGrow(g, (x, y, z) => Math.min(1, Math.hypot(x, z) / 1.8))
+}
+function anemone() {
+  const parts = [lathe([[0.62, -0.25], [0.5, 0.1], [0.58, 0.3], [0.45, 0.36], [0, 0.34]], 18)]
+  parts[0] = withGrow(parts[0], () => 0)
+  for (let i = 0; i < 52; i++) {
+    const k = Math.sqrt((i + 0.5) / 52), a = i * 2.39996
+    const out = new Vector3(Math.cos(a), 0, Math.sin(a))
+    const h = range(0.75, 1.1) * lerp(1.1, 0.8, k)
+    const path = [0, 0.25, 0.5, 0.75, 0.94, 1].map((t) =>
+      out.clone().multiplyScalar(0.5 * k + t * t * k * 0.62).setY(0.3 + h * (t - 0.32 * k * t * t)))
+    parts.push(sweep(path, (t) => (t > 0.99 ? 0.01 : 0.055 + 0.028 * smoothstep(t, 0.6, 0.95)), 5))
+  }
+  return mergeGeometries(parts)
+}
+function ribbon(height, width, segments, wave) {
+  const pos = [], grow = [], index = []
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments
+    const w = width * Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.88)) * (1 + 0.22 * Math.sin(i * 2.1))
+    const x = Math.sin(t * 5) * wave
+    // A raised midrib gives the blade a lit side and a shaded side.
+    pos.push(x - w, t * height, 0, x, t * height, w * 0.45, x + w, t * height, 0)
+    grow.push(t, t, t)
+    if (i < segments) {
+      const a = i * 3
+      for (const j of [0, 1]) index.push(a + j, a + j + 1, a + j + 3, a + j + 1, a + j + 4, a + j + 3)
+    }
+  }
+  return build(pos, grow, index)
+}
+const clump = (n, spread, make) => mergeGeometries(Array.from({ length: n }, (_, i) =>
+  make(i).rotateY(rand() * 6.28).translate(range(-spread, spread), -0.1, range(-spread, spread))))
+const fan = () => {
+  const g = new PlaneGeometry(2.6, 2.4, 10, 10).translate(0, 1.15, 0)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 1.6) * 0.16 * p.getY(i))
+  g.computeVertexNormals()
+  return withGrow(g, (x, y) => MathUtils.clamp(y / 2.3, 0, 1))
+}
+
+// Red algae: flat fronds that keep forking.
+function bush() {
+  const pos = [], grow = [], index = []
+  const blade = (x, y, z, a, turn, size, level) => {
+    const tx = x + Math.sin(a) * Math.cos(turn) * size, ty = y + Math.cos(a) * size, tz = z + Math.sin(a) * Math.sin(turn) * size
+    const w = 0.1 - level * 0.014, i = pos.length / 3, sx = Math.cos(turn) * w, sz = Math.sin(turn) * w
+    pos.push(x - sx, y, z - sz, x + sx, y, z + sz, tx - sx, ty, tz - sz, tx + sx, ty, tz + sz)
+    grow.push(level / 4, level / 4, (level + 1) / 4, (level + 1) / 4)
+    index.push(i, i + 1, i + 2, i + 1, i + 3, i + 2)
+    if (level < 3) for (const s of [-1, 1]) blade(tx, ty, tz, a * 0.7 + s * range(0.3, 0.55), turn + range(-0.3, 0.3), size * range(0.7, 0.9), level + 1)
+  }
+  for (let i = 0; i < 7; i++) blade(range(-0.2, 0.2), -0.1, range(-0.2, 0.2), range(-0.5, 0.5), rand() * 6.28, range(0.34, 0.5), 0)
+  return build(pos, grow, index)
+}
+// Ruffled leaves around a centre: sea lettuce when soft, cabbage coral when stiff.
+const ruffle = (n, tall, open, waves) => () => mergeGeometries(Array.from({ length: n }, (_, i) => {
+  const pos = [], grow = [], index = [], A = 9, R = 4, turn = i * 2.4, lean = open * (0.4 + (i / n) * 0.9), wide = range(0.8, 1.2)
+  for (let r = 0; r <= R; r++) for (let a = 0; a <= A; a++) {
+    const t = r / R, k = (a / A - 0.5) * 2
+    const x = k * wide * t * (1 - 0.25 * k * k * t), out = t * lean + 0.1 + Math.sin(a * waves + i) * 0.13 * t * t
+    pos.push(x * Math.cos(turn) - out * Math.sin(turn), tall * t * (1 - 0.28 * k * k) - 0.08, x * Math.sin(turn) + out * Math.cos(turn))
+    grow.push(t)
+    if (r < R && a < A) { const q = r * (A + 1) + a, w = q + A + 1; index.push(q, w, q + 1, q + 1, w, w + 1) }
+  }
+  return build(pos, grow, index)
+}))
+function whips() {
+  return mergeGeometries(Array.from({ length: 9 }, (_, i) => {
+    const a = i * 2.4, h = range(1.6, 3.2), d = range(0.35, 0.9)
+    const path = [0, 0.3, 0.6, 0.85, 1].map((t) => new Vector3(Math.cos(a) * d * t ** 1.6, h * t - 0.15, Math.sin(a) * d * t ** 1.6))
+    return sweep(path, (t) => 0.055 * (1 - 0.45 * t), 5)
+  }))
+}
+// Feather worms: a tube with a two-storey crown that ducks when the fish comes near.
+const worms = () => mergeGeometries(Array.from({ length: 5 }, (_, i) => {
+  const a = i * 2.4, d = i ? range(0.25, 0.5) : 0, h = range(0.35, 0.7), r = range(0.2, 0.3)
+  const crown = [[0.045, -0.2], [0.05, h], [r, h + 0.2], [r * 0.25, h + 0.17], [r * 0.7, h + 0.38], [0.02, h + 0.34], [0, h + 0.5]]
+  const g = new LatheGeometry(crown.map(([x, y]) => new Vector2(x, y)), 12)
+  return withGrow(g, (x, y) => (y > h + 0.05 ? 1 : 0)).translate(Math.cos(a) * d, 0, Math.sin(a) * d)
+}))
+// Low crust of polyps that spreads over the rock.
+const crust = () => mergeGeometries(Array.from({ length: 11 }, (_, i) => {
+  const a = i * 2.4, d = 0.24 * Math.sqrt(i), r = range(0.14, 0.24)
+  return withGrow(new SphereGeometry(r, 8, 4, 0, 6.2832, 0, 1.75).translate(Math.cos(a) * d, 0.02, Math.sin(a) * d), (x, y) => y / r)
+}))
+function starfish() {
+  const pos = [0, 0.16, 0], grow = [0], index = []
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * 6.2832, far = [1, 0.62, 0.36, 0.62][i % 4]
+    pos.push(Math.cos(a) * far * 0.5, 0.1, Math.sin(a) * far * 0.5, Math.cos(a) * far * 0.6, -0.02, Math.sin(a) * far * 0.6)
+    grow.push(0.5, 1)
+    const q = 1 + i * 2, w = 1 + ((i + 1) % 20) * 2
+    index.push(0, w, q, q, w, q + 1, w, w + 1, q + 1)
+  }
+  return build(pos, grow, index)
+}
+const urchin = () => mergeGeometries([
+  withGrow(mergeVertices(new IcosahedronGeometry(0.24, 2).translate(0, 0.16, 0)), () => 0),
+  ...Array.from({ length: 46 }, (_, i) => {
+    const y = 1 - (i / 46) * 1.25, a = i * 2.4, k = Math.sqrt(1 - y * y), dir = new Vector3(Math.cos(a) * k, y, Math.sin(a) * k)
+    return sweep([dir.clone().multiplyScalar(0.2), dir.clone().multiplyScalar(range(0.5, 0.72))].map((p) => p.setY(p.y + 0.16)), (t) => 0.026 * (1.1 - t), 3)
+  }),
+])
+
+// Paint. tip: tone the piece blends to as it grows.
+const painted = (body, tip, { flex = 0, extra = '', tipAt = 0.55, vertexHead = '', move = '' } = {}) => gouache({
+  flex, vertexHead, move,
+  uniforms: { uBody: tones(body), uTip: tones(tip) },
+  head: 'uniform vec3 uBody[3], uTip[3];',
+  paint: /* glsl */ `
+    // Plants dissolve before they can cover the lens.
+    if (distance(cameraPosition, vWorld) < 1.4 + 2.2 * noise(vWorld * 3.0)) discard;
+    light += (vSeed - 0.5) * 0.12 + web * 0.4 + (vGrow - 0.4) * 0.16;
+    light += (noise(vWorld * vec3(3.0, 7.0, 3.0)) - 0.5) * 0.16;
+    float tip = edge(${tipAt.toFixed(2)}, vGrow + (noise(vWorld * 5.0) - 0.5) * 0.22);
+    ${extra}
+    col = mix(threeTones(uBody, light), threeTones(uTip, light), tip);
+    ${body === 'moss' ? '' : 'glow = sparks(vObj * 6.0, vWorld);'}
+  `,
+})
+
+const KINDS = {
+  staghorn: { make: staghorn, n: 125, size: [0.9, 1.9], paint: () => painted('coral', 'peach', { tipAt: 0.86 }), solid: [1.1, 0.75] },
+  brain: { make: brain, n: 48, size: [0.6, 1.7], solid: [0.1, 0.9], paint: () => painted('moss', 'moss', {
+    extra: 'float maze = abs(noise(vObj * 6.5 + vSeed * 9.0) - 0.5); light -= 0.34 * (1.0 - edge(0.055, maze));',
+  }) },
+  sponges: { make: sponges, n: 64, ship: 5, size: [0.7, 1.5], paint: () => painted('peach', 'foam', { tipAt: 0.93 }), solid: [1, 0.6] },
+  table: { make: table, n: 44, size: [0.8, 1.7], paint: () => painted('lagoon', 'foam', { tipAt: 0.97 }) },
+  anemone: { make: anemone, n: 70, ship: 5, size: [0.8, 1.6], paint: () => painted('anemone', 'foam', { tipAt: 0.92, flex: 0.45 }) },
+  fan: { make: fan, n: 74, ship: 6, size: [0.8, 1.7], paint: () => painted('wine', 'coral', { tipAt: 0.95, flex: 0.3, extra: /* glsl */ `
+    vec2 q = vObj.xy;
+    float r = length(q * vec2(1.0, 0.95)), a = atan(q.x, q.y + 0.12);
+    float rim = 1.95 + 0.3 * noise(vec3(a * 3.5, vSeed * 40.0, 0.0)) - abs(a) * 0.45;
+    float wobble = (noise(vec3(q * 3.0, vSeed * 9.0)) - 0.5) * 0.9;
+    float veins = abs(fract(a * 4.5 * (r > 0.9 ? 2.0 : 1.0) + wobble) - 0.5);
+    float mesh = abs(fract(r * 6.0 + wobble * 2.0) - 0.5);
+    if (r > rim || (veins > 0.17 && mesh > 0.12)) discard;
+    tip = edge(rim - 0.14, r);` }) },
+  kelp: { make: () => clump(5, 0.7, () => ribbon(range(5, 8.5), 0.26, 22, 0.35)), n: 108, size: [0.7, 1.3], paint: () => painted('moss', 'moss', { flex: 1.5 }) },
+  grass: { make: () => clump(9, 0.5, () => ribbon(range(0.6, 1.4), 0.05, 5, 0.08)), n: 1500, light: true, size: [0.8, 1.6], paint: () => painted('moss', 'moss', { flex: 0.35 }) },
+  bush: { make: bush, n: 230, patch: [7, 2.2], ship: 16, light: true, size: [0.8, 1.7], paint: () => painted('ruby', 'coral', { flex: 0.5, tipAt: 0.8 }) },
+  lettuce: { make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'lime', { flex: 0.3 }) },
+  cabbage: { make: ruffle(9, 0.8, 1.1, 1.4), n: 70, patch: [3, 2.6], ship: 4, size: [0.9, 1.9], solid: [0.4, 0.7], paint: () => painted('peach', 'foam', { tipAt: 0.9 }) },
+  whips: { make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { flex: 0.55, tipAt: 0.93 }) },
+  worms: { make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', {
+    vertexHead: 'uniform vec3 uFish;',
+    move: 'p.y -= aGrow * 0.42 * (1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish))); p.xz = mix(p.xz, p.xz * 0.75, 1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish)));',
+    extra: 'tip *= step(0.5, fract(vObj.y * 9.0)) * step(0.5, vGrow);',
+  }) },
+  crust: { make: crust, n: 260, patch: [6, 2], ship: 14, light: true, size: [0.8, 2.1], paint: () => painted('anemone', 'foam', {
+    // Each patch keeps one of three colours.
+    extra: 'float hue = fract(vSeed * 7.0); light += 0.06; tip = hue < 0.33 ? 1.0 : edge(0.93, vGrow);',
+  }) },
+  starfish: { make: starfish, n: 46, patch: [2, 4], ship: 4, size: [0.8, 1.5], paint: () => painted('coral', 'peach', { extra: 'tip = 1.0 - edge(0.07, abs(length(fract(vObj.xz * 5.0) - 0.5) - 0.02) * 0.6 + vGrow * 0.05);' }) },
+  urchin: { make: urchin, n: 60, patch: [3, 1.6], ship: 4, size: [0.7, 1.4], paint: () => painted('wine', 'coral', { tipAt: 0.97 }) },
+}
+
+const onSand = (tries) => {
+  for (let i = 0; i < tries; i++) {
+    const z = range(-16, 108)
+    const x = pathX(z) + (rand() < 0.5 ? -1 : 1) * range(3, 40)
+    if (rockiness(x, z) < 0.2 && isFree(x, z)) return [x, z]
+  }
+  return null
+}
+const isFree = (x, z) => {
+  if (Math.hypot(x, z + 3) < 11) return false
+  const p = new Vector3(x, floor(x, z) + 1, z)
+  return caveDark(p) === 0 && p.distanceTo(cave.mouth) > 11 && Math.hypot(x - SHIP.x, z - SHIP.z) > 18
+}
+const onRock = () => {
+  const m = mounds[Math.floor(rand() * mounds.length)]
+  const a = rand() * 6.28, d = Math.sqrt(rand()) * m.r * 0.98
+  return [m.x + Math.cos(a) * d, m.z + Math.sin(a) * d]
+}
+
+// Draws only the plants in sight. Far ones shrink into the fog instead of popping.
+const plants = []
+const frustum = new Frustum(), sight = new Matrix4(), one = new Matrix4(), ball = new Sphere()
+export function cullPlants(camera, detail) {
+  camera.updateMatrixWorld()
+  frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+  for (const { mesh, all, ball: whole, reach, light } of plants) {
+    // Weak devices draw every other blade.
+    const step = light && detail < 0.7 ? 32 : 16
+    const out = mesh.instanceMatrix.array, end = reach * detail
+    let n = 0
+    for (let i = 0; i < all.length; i += step) {
+      ball.copy(whole).applyMatrix4(one.fromArray(all, i))
+      if (!ball.radius) continue
+      // Room for the sway and for leaning away from the fish.
+      ball.radius += 1.9
+      const grown = Math.min(1, (end - ball.center.distanceTo(camera.position)) / (end * 0.2))
+      if (grown <= 0 || !frustum.intersectsSphere(ball)) continue
+      for (let k = 0; k < 16; k++) out[n * 16 + k] = all[i + k] * (k < 12 ? grown : 1)
+      n++
+    }
+    mesh.count = n
+    mesh.instanceMatrix.clearUpdateRanges()
+    mesh.instanceMatrix.addUpdateRange(0, n * 16)
+    mesh.instanceMatrix.needsUpdate = true
+  }
+}
+
+// A free spot on the planks, away from the hatches and the wheel.
+function onDeck(out) {
+  for (;;) {
+    const z = range(-8, 14), y = ship.height(z), x = range(-1, 1) * (ship.half(y, z) - 0.6)
+    if (Math.abs(z - 7) > 1 && Math.hypot(x, z - 10) > 1.6 && ship.hatches.every(([a, b]) => Math.hypot(x - a, z - b) > 3.1) && ship.finds.every(([a, , b]) => Math.hypot(x - a, z - b) > 1.7)) return inShip(x, y, z, out)
+  }
+}
+export const thin = (mesh, radius, reach) => plants.push({ mesh, all: mesh.instanceMatrix.array.slice(), ball: new Sphere(new Vector3(), radius), reach, light: true })
+
+function scatter(group) {
+  const at = new Vector3(), q = new Quaternion(), tilt = new Quaternion(), normal = new Vector3(), m = new Matrix4(), scale = new Vector3()
+  for (const [name, kind] of Object.entries(KINDS)) {
+    const wrecked = kind.ship ?? 0
+    const mesh = new InstancedMesh(kind.make(), kind.paint(), kind.n + wrecked)
+    mesh.name = name
+    let patch = null
+    for (let i = 0; i < kind.n; i++) {
+      let spot
+      if (name === 'grass') {
+        // Meadows: a new patch now and then, blades around it.
+        if (i % 45 === 0 || !patch) patch = onSand(60) ?? [0, 20]
+        const r = 3.6 * Math.sqrt(rand()), a = rand() * 6.28
+        spot = [patch[0] + Math.cos(a) * r, patch[1] + Math.sin(a) * r]
+      } else if (name === 'kelp') {
+        if (i % 6 === 0 || !patch) patch = onSand(60) ?? [20, 20]
+        spot = [patch[0] + range(-3, 3), patch[1] + range(-3, 3)]
+        if (Math.abs(spot[0] - pathX(spot[1])) < 4) spot[0] += 6
+      } else if (kind.patch) {
+        // Drifts of one species, as colonies grow.
+        const [many, wide] = kind.patch
+        if (i % many === 0 || !patch) patch = rand() < 0.8 ? onRock() : onSand(30) ?? onRock()
+        const r = wide * Math.sqrt(rand()), a = rand() * 6.28
+        spot = [patch[0] + Math.cos(a) * r, patch[1] + Math.sin(a) * r]
+      } else spot = rand() < 0.86 ? onRock() : onSand(30) ?? onRock()
+      const [x, z] = spot
+      // The octopus keeps its doorstep clear.
+      const kept = Math.hypot(x - DEN.x, z - DEN.z) > 5.4
+      const s = range(...kind.size) * kept
+      const y = floor(x, z)
+      normal.set(floor(x - 0.5, z) - floor(x + 0.5, z), 1, floor(x, z - 0.5) - floor(x, z + 0.5)).normalize()
+      tilt.setFromUnitVectors(UP, normal.lerp(UP, name === 'kelp' ? 1 : 0.45).normalize())
+      q.setFromAxisAngle(UP, rand() * 6.28).premultiply(tilt)
+      mesh.setMatrixAt(i, m.compose(at.set(x, y - 0.06, z), q, scale.setScalar(s)))
+      if (kind.solid && kept) colliders.push({ c: new Vector3(x, y + kind.solid[0] * s, z), r: kind.solid[1] * s, small: true })
+    }
+    // The wreck is a reef of its own: two in five on its deck, the rest around the hull and by the name.
+    for (let i = 0; i < wrecked; i++) {
+      const s = range(...kind.size) * 0.85
+      q.setFromAxisAngle(UP, rand() * 6.28)
+      if (i % 5 < 2) onDeck(at)
+      else {
+        const side = rand() < 0.5 ? -1 : 1
+        if (i % 5 === 4) at.set(side * range(23, 30), 0, range(154, 172))
+        else inShip(side * range(7.4, 12), 0, range(-5, 17), at)
+        at.y = floor(at.x, at.z) - 0.06
+      }
+      mesh.setMatrixAt(kind.n + i, m.compose(at, q, scale.setScalar(s)))
+    }
+    mesh.frustumCulled = false
+    mesh.geometry.computeBoundingSphere()
+    plants.push({ mesh, all: mesh.instanceMatrix.array.slice(), ball: mesh.geometry.boundingSphere, reach: kind.light ? 90 : 120, light: kind.light })
+    group.add(mesh)
+  }
+}
+
+const stone = () => gouache({
+  uniforms: { uTone: tones('rock'), uMoss: tones('moss') },
+  head: 'uniform vec3 uTone[3], uMoss[3];',
+  paint: /* glsl */ `
+    float inside = caveDark(vWorld);
+    light += (noise(vWorld * vec3(1.2, 3.5, 1.2)) - 0.5) * 0.28 + web * 0.3;
+    float moss = edge(0.6, N.y * 0.75 + noise(vWorld * 0.9) * 0.4) * (1.0 - inside);
+    col = mix(threeTones(uTone, light), threeTones(uMoss, light - 0.1), moss);
+    // Glowing colonies on the cave walls.
+    vec3 g = vWorld * 1.7, id = floor(g);
+    float pick = hash(id + 3.0);
+    float spot = length(fract(g) - 0.5) - 0.13 - 0.12 * hash(id + 9.0);
+    float beat = 0.6 + 0.4 * sin(uTime * 0.8 + pick * 60.0);
+    glow = uPlankton * (1.0 - edge(0.0, spot)) * step(0.72, pick) * beat * inside * 0.8;
+  `,
+})
+
+// Splits the floor in squares that share its vertices, so what is behind the camera is skipped.
+function tiles(g, material) {
+  const group = new Group(), at = g.attributes.position, squares = new Map(), p = new Vector3()
+  for (let i = 0; i < g.index.count; i += 3) {
+    const v = [0, 1, 2].map((k) => g.index.getX(i + k))
+    const key = `${Math.floor(at.getX(v[0]) / 38)} ${Math.floor(at.getZ(v[0]) / 40)}`
+    if (!squares.has(key)) squares.set(key, [])
+    squares.get(key).push(...v)
+  }
+  for (const index of squares.values()) {
+    const part = new BufferGeometry()
+    Object.assign(part.attributes, g.attributes)
+    part.setIndex(index)
+    const box = new Box3()
+    for (const i of index) box.expandByPoint(p.fromBufferAttribute(at, i))
+    part.boundingSphere = box.getBoundingSphere(new Sphere())
+    group.add(Object.assign(new Mesh(part, material), { userData: { noShade: true } }))
+  }
+  return group
+}
+
+// Ambient occlusion worked out once per grid point, from everything solid standing on the floor.
+function darkenFeet({ position, aFoot }) {
+  const p = new Vector3(), W = 191, REACH = 1.7
+  for (const { c, r } of colliders) {
+    const end = r + REACH
+    for (let z = Math.ceil(c.z - end); z <= c.z + end; z++) for (let x = Math.ceil(c.x - end); x <= c.x + end; x++) {
+      if (x < -95 || x > 95 || z < -70 || z > 210) continue
+      const i = (z + 70) * W + x + 95
+      const near = 1 - smoothstep(p.fromBufferAttribute(position, i).distanceTo(c), r * 0.7, end)
+      if (near > aFoot.getX(i)) aFoot.setX(i, near)
+    }
+  }
+}
+
+function sand() {
+  const g = new PlaneGeometry(190, 280, 190, 280).rotateX(-Math.PI / 2).translate(0, 0, 70)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) p.setY(i, floor(p.getX(i), p.getZ(i)))
+  g.computeVertexNormals()
+  g.setAttribute('aFoot', new Float32BufferAttribute(new Float32Array(p.count), 1))
+  return tiles(withGrow(g, (x, y, z) => rockiness(x, z)), gouache({
+    uniforms: { uTone: tones('sand'), uRock: tones('rock'), uMoss: tones('moss'), uPink: tones('anemone'), uRuby: tones('wine') },
+    vertexHead: 'attribute float aFoot; varying float vFoot;',
+    move: 'vFoot = aFoot;',
+    head: 'uniform vec3 uTone[3], uRock[3], uMoss[3], uPink[3], uRuby[3]; varying float vFoot;',
+    paint: /* glsl */ `
+      float wind = noise(vec3(vWorld.xz * 0.12, 3.0)) * 6.0;
+      float near = smoothstep(60.0, 10.0, distance(cameraPosition, vWorld));
+      float grain = (noise(vec3(vWorld.xz * vec2(1.2, 4.0), 0.0)) - 0.5) * 0.12;
+      float dune = light * 0.58 + sin(vWorld.z * 1.5 + vWorld.x * 0.5 + wind) * 0.15 * near + grain + web * 0.32 * near;
+      col = threeTones(uTone, dune);
+      float rough = (noise(vWorld * vec3(1.0, 2.5, 1.0)) - 0.5) * 0.3;
+      vec3 rock = threeTones(uRock, light + rough + web * 0.3);
+      rock = mix(rock, threeTones(uMoss, light + rough - 0.12), edge(0.62, noise(vWorld * 0.55) * 0.7 + N.y * 0.35));
+      // Pink and red crusts, so no rock is a single green.
+      float wide = noise(vWorld * 0.42 + 20.0) * 0.72, fine = noise(vWorld * 2.1) * 0.28;
+      rock = mix(rock, threeTones(uPink, light + rough), edge(0.72, wide + fine));
+      rock = mix(rock, threeTones(uRuby, light + rough), edge(0.74, 0.72 - wide + fine));
+      glow = sparks(vWorld * 1.9, vWorld) * step(0.5, vGrow);
+      col = mix(col, rock, edge(0.38, vGrow + (noise(vWorld * 1.3) - 0.5) * 0.35));
+      // Less light reaches the sand around the foot of things.
+      col *= mix(vec3(1.0), vec3(0.56, 0.58, 0.74), smoothstep(0.05, 1.0, vFoot + (noise(vWorld * 2.2) - 0.5) * 0.2));
+      shadeBias = 0.08;
+      float gap = max(0.0, uFish.y - vWorld.y);
+      float d = distance(uFish.xz, vWorld.xz) + (noise(vWorld * 3.0) - 0.5) * 0.25;
+      col = mix(col, col * vec3(0.5, 0.5, 0.62), (1.0 - edge(0.65 + gap * 0.05, d)) * exp(-gap * 0.13) * 0.8);
+    `,
+  }))
+}
+
+// A thick tube: outer wall, rim, inner wall, closed at the far end.
+function caveRock() {
+  const L = cave.length, R = cave.radius
+  const wall = [[L + 7, 0], [L + 6.5, 4]]
+  for (let i = 0; i <= 14; i++) wall.push([lerp(L + 4, -0.5, i / 14), R + 3.6 + (i === 0 ? -1.2 : 0)])
+  wall.push([-1.6, R + 2.4], [-1.2, R + 0.9])
+  for (let i = 0; i <= 14; i++) wall.push([lerp(0, L, i / 14), R])
+  wall.push([L + 1.5, R * 0.6], [L + 1.8, 0])
+  const pos = [], index = [], p = new Vector3(), SIDES = 40
+  wall.forEach(([along, r], i) => {
+    for (let j = 0; j < SIDES; j++) {
+      const a = (j / SIDES) * Math.PI * 2
+      caveRing(along, r, a, p)
+      const k = (Math.sin(p.x * 0.7) * Math.cos(p.y * 0.9 + p.z * 0.3) + 0.5 * Math.sin(p.z * 1.3 + p.y)) * 0.6
+      caveRing(along + k * 0.4, r && r + k, a, p)
+      pos.push(p.x, p.y, p.z)
+      if (i < wall.length - 1) {
+        const q = i * SIDES + j, w = i * SIDES + ((j + 1) % SIDES)
+        index.push(q, q + SIDES, w, w, q + SIDES, w + SIDES)
+      }
+    }
+  })
+  return build(pos, pos.slice(0, pos.length / 3).fill(0), index)
+}
+
+export function createReef() {
+  const group = new Group()
+  const rock = stone()
+  const ground = sand()
+  group.add(ground, new Mesh(caveRock(), rock))
+  for (const [x, z, R, turn] of [[pathX(26), 26, 6, 0.2], [pathX(62) - 1, 62, 8, -0.3], [-24, 44, 6, 1]]) {
+    const m = new Mesh(lumpy(new TorusGeometry(R, 1.5, 20, 48, Math.PI), 0.35), rock)
+    m.position.set(x, floor(x, z) - 0.8, z)
+    m.rotation.y = turn
+    m.updateMatrixWorld()
+    group.add(m)
+    for (let i = 0; i <= 12; i++) {
+      const a = (i / 12) * Math.PI
+      colliders.push({ c: m.localToWorld(new Vector3(Math.cos(a) * R, Math.sin(a) * R, 0)), r: 1.6 })
+    }
+  }
+  for (let i = 0; i < 16; i++) {
+    const spot = onSand(80)
+    const r = range(0.8, 2.4)
+    if (!spot || Math.abs(spot[0] - pathX(spot[1])) < r + 3 || current.getPoint(0.5).distanceTo(new Vector3(spot[0], 0, spot[1])) < 4) continue
+    const m = new Mesh(lumpy(new IcosahedronGeometry(r, 6), r * 0.13), rock)
+    m.position.set(spot[0], floor(...spot) + r * 0.25, spot[1])
+    group.add(m)
+    colliders.push({ c: m.position, r })
+  }
+  scatter(group)
+  darkenFeet(ground.children[0].geometry.attributes)
+  return group
+}

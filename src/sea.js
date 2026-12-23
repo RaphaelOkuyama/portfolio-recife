@@ -1,0 +1,354 @@
+// Water itself: backdrop, surface, sun rays, floating life, bubbles, the light trail and the current.
+import {
+  BackSide, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, Float32BufferAttribute, Group, InstancedBufferAttribute,
+  InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Points, ShaderMaterial, SphereGeometry, SrcAlphaFactor, Vector3, ZeroFactor,
+} from 'three'
+import { common, shared, tones, WAKES } from './gouache.js'
+import { cave, caveRing, current, floor, mounds, random, rockiness, SURFACE } from './world.js'
+
+const rand = random(5)
+const OUT = '\n#include <colorspace_fragment>\n'
+const loose = (object) => Object.assign(object, { frustumCulled: false })
+// Blends as usual but leaves alpha alone, where the bloom looks for what glows.
+const DULL = {
+  transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor,
+  blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
+}
+const VIEW = 'gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);'
+
+const backdrop = () => {
+  const m = loose(new Mesh(new SphereGeometry(400, 32, 24), new ShaderMaterial({
+    side: BackSide, depthWrite: false, uniforms: shared,
+    vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); }',
+    fragmentShader: `${common} varying vec3 vDir; void main() {
+      vec3 dir = normalize(vDir);
+      vec3 c = cameraPosition.y > SURFACE ? skyColor(dir) : waterColor(dir);
+      gl_FragColor = vec4(c * (1.0 + paper()), 1.0 - uMask); ${OUT} }`,
+  })))
+  m.renderOrder = -1
+  return m
+}
+
+const surface = () => loose(new Mesh(new PlaneGeometry(900, 900).rotateX(-Math.PI / 2), new ShaderMaterial({
+  side: DoubleSide, uniforms: shared,
+  vertexShader: `varying vec3 vWorld; void main() { vec3 p = position + vec3(cameraPosition.x, ${SURFACE.toFixed(1)}, cameraPosition.z); vWorld = p; ${VIEW} }`,
+  fragmentShader: `${common} uniform vec3 uSplash; varying vec3 vWorld; void main() {
+    vec3 ray = vWorld - cameraPosition;
+    float d = length(ray);
+    vec3 dir = ray / d, c;
+    vec2 q = vWorld.xz;
+    float swell = noise(vec3(q * vec2(0.10, 0.28), uTime * 0.25)) * 0.6 + noise(vec3(q * vec2(0.35, 0.9), uTime * 0.5)) * 0.4;
+    swell += (noise(vec3(q * vec2(0.5, 0.8), uTime * 1.3)) - 0.5) * 0.5 * uStorm;
+    // Rain: small rings that open and vanish.
+    vec2 cell = floor(q * 0.9), at = fract(q * 0.9) - 0.5;
+    float drop = fract(uTime * 1.1 + hash(vec3(cell, 4.0)));
+    float rain = (1.0 - abs(length(at) - drop * 0.42) * 16.0) * (1.0 - drop) * uStorm * exp(-d * 0.04);
+    if (cameraPosition.y > SURFACE) {
+      float glint = exp(-pow((dir.x / max(dir.z, 0.01) + 0.42) * 4.5, 2.0)) * step(0.0, dir.z);
+      c = mix(uWater[0], uWater[1], edge(0.46, swell));
+      c = mix(c, mix(uWater[1], uWater[2], 0.42), edge(0.66, swell));
+      c = mix(c, vec3(1.0, 0.95, 0.85), edge(0.80 - glint * 0.32, swell) * 0.92 * smoothstep(0.05, 0.4, glint));
+      c = mix(skyColor(normalize(vec3(dir.x, 0.0, dir.z))), c, exp(-pow(d * 0.009, 1.4)));
+    } else {
+      // From below: a bright window overhead, broken by the waves.
+      float window = smoothstep(0.35, 0.85, dir.y + (swell - 0.5) * 0.5);
+      vec3 lit = mix(uWater[2], vec3(1.0, 0.98, 0.9), 0.25 + 0.45 * uSunny) * (1.0 - 0.35 * uStorm) + uFlash * 0.5;
+      c = mix(waterColor(dir), uWater[2], 0.5 + 0.5 * edge(0.5, swell));
+      c = mix(c, lit, edge(0.5, window * (0.4 + swell)));
+      c = mix(waterColor(dir), c, exp(-pow(d * 0.02, 1.5)));
+    }
+    c = mix(c, uWater[2] * 1.25, 0.6 * edge(0.3, rain));
+    // Rings and foam where the fish came through.
+    float away = distance(vWorld.xz, uSplash.xy) + (noise(vec3(vWorld.xz * 1.6, uTime)) - 0.5) * 0.7, age = uSplash.z;
+    float ring = max(1.0 - abs(away - age * 3.4) * 1.6, 1.0 - abs(away - age * 1.9) * 2.4);
+    ring = max(ring, 1.0 - away / (1.5 - age * 0.6));
+    c = mix(c, vec3(0.93, 1.0, 0.97), edge(0.35, ring) * step(age, 2.4) * exp(-age * 1.1));
+    gl_FragColor = vec4(c * (1.0 + paper()), 1.0 - uMask); ${OUT} }`,
+})))
+
+// Drops thrown up when the fish breaks the surface. The arc is worked out in the shader.
+function spray() {
+  const N = 170, g = new BufferGeometry()
+  g.setAttribute('position', new Float32BufferAttribute(Array.from({ length: N * 3 }, rand), 3))
+  return loose(new Points(g, new ShaderMaterial({
+    ...DULL, uniforms: shared,
+    vertexShader: `uniform vec3 uSplash; uniform float uScale; void main() {
+      float a = position.x * 6.283, t = uSplash.z, out1 = 0.6 + position.y * 2.6;
+      vec3 p = vec3(uSplash.x, ${SURFACE.toFixed(1)}, uSplash.y) + vec3(cos(a), 0.0, sin(a)) * (0.25 + out1 * t);
+      p.y += (3.0 + 6.5 * position.z * (1.2 - position.y * 0.6)) * t - 6.0 * t * t;
+      ${VIEW}
+      gl_PointSize = p.y > ${SURFACE.toFixed(1)} && t < 2.0 ? min(60.0, uScale * (0.05 + 0.13 * position.y * position.z) / gl_Position.w) : 0.0;
+    }`,
+    fragmentShader: `uniform vec3 uWater[3]; void main() {
+      float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
+      gl_FragColor = vec4(mix(uWater[2], vec3(0.96, 1.0, 0.98), step(r, 0.72)), 0.95); ${OUT} }`,
+  })))
+}
+
+function rays() {
+  const g = new InstancedBufferGeometry().copy(new PlaneGeometry(1, 1, 1, 8))
+  g.instanceCount = 26
+  g.setAttribute('aSpot', new InstancedBufferAttribute(Float32Array.from({ length: 26 * 3 }, rand), 3))
+  return loose(new Mesh(g, new ShaderMaterial({
+    ...DULL, side: DoubleSide, uniforms: shared,
+    vertexShader: `uniform vec3 uBeam; attribute vec3 aSpot; varying vec2 vUv; varying float vSeed; varying float vFade;
+      void main() {
+        vUv = uv; vSeed = aSpot.z;
+        vec2 spot = mod(aSpot.xy * 80.0 - cameraPosition.xz, 80.0) - 40.0;
+        vec3 top = vec3(spot.x + cameraPosition.x, ${SURFACE.toFixed(1)}, spot.y + cameraPosition.z);
+        vec3 fall = uBeam;
+        vec3 across = normalize(cross(fall, top - cameraPosition));
+        vec3 p = top + fall * (1.0 - uv.y) * 34.0 + across * (uv.x - 0.5) * (2.0 + aSpot.z * 5.0) * (1.4 - 0.4 * uv.y);
+        vFade = smoothstep(40.0, 24.0, length(spot)) * smoothstep(3.0, 10.0, length(spot));
+        ${VIEW}
+      }`,
+    fragmentShader: `${common} varying vec2 vUv; varying float vSeed; varying float vFade; void main() {
+      float brush = noise(vec3(vUv.x * 5.0 + vSeed * 40.0, vUv.y * 1.2, uTime * 0.22 + vSeed * 9.0));
+      float a = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x) * smoothstep(0.38, 0.62, brush);
+      a *= smoothstep(0.0, 0.75, vUv.y) * vFade * uSunny * 0.26 * step(cameraPosition.y, SURFACE);
+      // The deeper the visitor, the less sun is left.
+      a *= mix(0.3, 1.0, smoothstep(-28.0, -5.0, cameraPosition.y)) * (1.0 - caveDark(cameraPosition));
+      gl_FragColor = vec4(mix(uWater[2], vec3(1.0, 0.97, 0.85), 0.45), a); ${OUT} }`,
+  })))
+}
+
+function plankton() {
+  const g = new BufferGeometry()
+  g.setAttribute('position', new Float32BufferAttribute(Array.from({ length: 2200 * 3 }, () => rand() * 40), 3))
+  return loose(new Points(g, new ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: shared,
+    vertexShader: `uniform float uTime, uScale, uGlow; uniform vec3 uFish; uniform vec2 uCarried; varying float vA; varying float vBright;
+      void main() {
+        // Specks live in a box that wraps around the camera, so they never run out.
+        vec3 p = position + vec3(sin(uTime * 0.3 + position.y), uTime * 0.12, cos(uTime * 0.25 + position.x));
+        p.xz += uCarried;
+        p = mod(p - cameraPosition, 40.0) - 20.0 + cameraPosition;
+        float d = distance(p, cameraPosition), kind = fract(position.x * 7.3);
+        float deep = smoothstep(-8.0, -26.0, p.y);
+        float close = 1.0 - smoothstep(1.0, 6.0, distance(p, uFish));
+        vBright = clamp(max(deep, uGlow * uGlow) * 0.9 + close * uGlow * 0.6, 0.0, 1.0);
+        float beat = 0.55 + 0.45 * sin(uTime * (0.6 + kind * 1.6) + position.z * 4.0);
+        // Few plain specks in daylight, a crowd of lit ones in the dark.
+        float shown = step(kind, 0.3 + 0.7 * vBright);
+        vA = smoothstep(20.0, 9.0, d) * smoothstep(0.8, 3.0, d) * shown * mix(0.5, beat, vBright) * step(p.y, ${SURFACE.toFixed(1)});
+        ${VIEW}
+        gl_PointSize = uScale * (0.03 + 0.05 * fract(position.z * 3.1)) * (1.0 + 2.2 * vBright) / gl_Position.w;
+      }`,
+    fragmentShader: `uniform vec3 uPlankton; varying float vA; varying float vBright; void main() {
+      float r = length(gl_PointCoord - 0.5) * 2.0;
+      float core = smoothstep(1.0, 0.7, r * (1.0 + 1.3 * vBright));
+      gl_FragColor = vec4(uPlankton, vA * max(core, 0.28 * vBright * (1.0 - r))); if (r > 1.0) discard; ${OUT} }`,
+  })))
+}
+
+function createBubbles() {
+  const MAX = 420
+  const pos = new Float32Array(MAX * 3).fill(-999), size = new Float32Array(MAX), speed = new Float32Array(MAX)
+  const g = new BufferGeometry()
+  g.setAttribute('position', new BufferAttribute(pos, 3))
+  g.setAttribute('aSize', new BufferAttribute(size, 1))
+  const mesh = loose(new Points(g, new ShaderMaterial({
+    ...DULL, uniforms: shared,
+    vertexShader: `uniform float uScale, uTime; attribute float aSize; varying float vFar;
+      void main() { vec3 p = position + vec3(sin(uTime * 2.0 + aSize * 90.0), 0.0, cos(uTime * 1.7 + aSize * 70.0)) * 0.12;
+        ${VIEW} vFar = exp(-pow(gl_Position.w * 0.022, 1.5)); gl_PointSize = min(160.0, uScale * aSize / gl_Position.w); }`,
+    fragmentShader: `uniform vec3 uWater[3]; varying float vFar; void main() {
+      vec2 q = (gl_PointCoord - 0.5) * 2.0; float r = length(q); if (r > 0.98) discard;
+      float rim = smoothstep(0.66, 0.74, r), shine = smoothstep(0.24, 0.18, length(q - vec2(-0.34, -0.36)));
+      gl_FragColor = vec4(mix(uWater[2], vec3(0.93, 1.0, 0.97), max(rim, shine)), (0.16 + 0.7 * max(rim * smoothstep(-0.9, 0.5, -q.x - q.y + 0.6), shine)) * vFar); ${OUT} }`,
+  })))
+  let next = 0
+  const emit = (p, n, spread, big = 0.22) => {
+    for (let i = 0; i < n; i++) {
+      const k = next++ % MAX
+      for (let j = 0; j < 3; j++) pos[k * 3 + j] = p.getComponent(j) + (Math.random() - 0.5) * spread
+      size[k] = 0.05 + Math.random() ** 2 * big
+      speed[k] = 1.2 + size[k] * 7
+    }
+  }
+  // Air escapes between the rocks and from the cave, each spot at its own rhythm.
+  const spots = [[7, 14], [-14, 31], [17, 52], [-9, 74], [3, 100], ...mounds.map((m) => [m.x + m.r * 0.7, m.z - m.r * 0.6])]
+  const vents = [...spots.map(([x, z]) => new Vector3(x, floor(x, z), z)), ...[1, 9, 19].map((k) => caveRing(k, 2.5, k)), cave.mouth.clone()]
+  let clock = 0
+  const update = (dt, eye) => {
+    clock += dt
+    if (clock > 0.16) {
+      clock = 0
+      vents.forEach((v, i) => {
+        if (v.distanceTo(eye) < 45 && Math.sin(shared.uTime.value * 0.7 + i * 2.4) > 0.35 && Math.random() < 0.6) emit(v, 1, 0.6, 0.26)
+      })
+    }
+    for (let i = 0; i < MAX; i++) {
+      if (pos[i * 3 + 1] < -900) continue
+      pos[i * 3 + 1] += speed[i] * dt
+      pos[i * 3] += shared.uTide.value.x * dt * 0.8
+      pos[i * 3 + 2] += shared.uTide.value.y * dt * 0.8
+      if (pos[i * 3 + 1] > SURFACE - 0.1) pos[i * 3 + 1] = -999
+    }
+    g.attributes.position.needsUpdate = g.attributes.aSize.needsUpdate = true
+  }
+  return { mesh, emit, update }
+}
+
+// Sand stirred up by a fish that skims the bottom.
+function createDust() {
+  const MAX = 130, LIFE = 2.6
+  const g = new BufferGeometry()
+  const at = new BufferAttribute(new Float32Array(MAX * 3).fill(-999), 3), born = new BufferAttribute(new Float32Array(MAX).fill(-99), 1)
+  g.setAttribute('position', at)
+  g.setAttribute('aBorn', born)
+  const mesh = loose(new Points(g, new ShaderMaterial({
+    ...DULL, uniforms: { ...shared, uSand: tones('sand') },
+    vertexShader: `uniform float uTime, uScale; uniform vec2 uTide; attribute float aBorn; varying float vAge, vOwn; varying vec3 vWorld;
+      void main() {
+        float t = uTime - aBorn; vAge = t / ${LIFE.toFixed(1)}; vOwn = fract(aBorn * 7.13 + position.x);
+        vec3 p = position + vec3(uTide.x, 0.0, uTide.y) * t * 0.35;
+        p.y += (1.0 - exp(-t * 1.6)) * (0.35 + vOwn * 0.7);
+        vWorld = p; ${VIEW}
+        gl_PointSize = vAge < 1.0 ? min(260.0, uScale * (0.35 + vOwn * 0.35 + vAge * 0.9) / gl_Position.w) : 0.0;
+      }`,
+    fragmentShader: `${common} uniform vec3 uSand[3]; varying float vAge, vOwn; varying vec3 vWorld; void main() {
+      vec2 q = (gl_PointCoord - 0.5) * 2.0;
+      float puff = 1.0 - length(q) - (noise(vec3(q * 2.2, vOwn * 40.0)) - 0.3) * 0.9 - vAge * 0.3;
+      float a = edge(0.05, puff) * (1.0 - vAge) * 0.75 * smoothstep(0.8, 3.0, distance(vWorld, cameraPosition));
+      vec3 c = mix(uSand[1], uSand[2], edge(0.35, puff - q.y * 0.3));
+      gl_FragColor = vec4(fogged(shade(c, vWorld), vWorld), a); ${OUT} }`,
+  })))
+  let next = 0, owed = 0
+  return {
+    mesh,
+    update(dt, { pos, vel }) {
+      const low = floor(pos.x, pos.z), speed = vel.length()
+      if (pos.y - low > 2.3 || speed < 2 || rockiness(pos.x, pos.z) > 0.45) return
+      for (owed += dt * speed * 3.2; owed > 1; owed--) {
+        const k = next++ % MAX, x = pos.x + (Math.random() - 0.5) * 1.3, z = pos.z + (Math.random() - 0.5) * 1.3
+        at.setXYZ(k, x, floor(x, z) + 0.12, z)
+        born.setX(k, shared.uTime.value)
+        at.needsUpdate = born.needsUpdate = true
+      }
+    },
+  }
+}
+
+// Ribbon of light painted behind the tail.
+function createTrail() {
+  const N = 56
+  const past = [], vert = new Float32Array(N * 6), info = new Float32Array(N * 4), index = []
+  for (let i = 0; i < N; i++) {
+    info.set([i / (N - 1), 0, i / (N - 1), 1], i * 4)
+    if (i < N - 1) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new BufferAttribute(vert, 3))
+  g.setAttribute('uv', new BufferAttribute(info, 2))
+  g.setIndex(index)
+  const uSpeed = { value: 0 }
+  const mesh = loose(new Mesh(g, new ShaderMaterial({
+    transparent: true, depthWrite: false, side: DoubleSide, uniforms: { ...shared, uSpeed },
+    vertexShader: `varying vec2 vUv; varying vec3 vWorld; void main() { vUv = uv; vec3 p = position; vWorld = p; ${VIEW} }`,
+    fragmentShader: `${common} uniform float uSpeed; varying vec2 vUv; varying vec3 vWorld; void main() {
+      if (vWorld.y > ${SURFACE.toFixed(1)}) discard;
+      float across = 1.0 - abs(vUv.y * 2.0 - 1.0);
+      // Dry brush: solid at the tail, splitting into separate hairs as the paint runs out.
+      float hair = noise(vec3(vUv.y * 13.0 + sin(vUv.x * 9.0) * 0.7, vUv.x * 4.0, 2.0));
+      float body = edge(0.18 + vUv.x * 0.62, across * 0.35 + hair * 0.65) * smoothstep(0.0, 0.3, across);
+      float dark = max(max(smoothstep(-6.0, -24.0, vWorld.y), uGlow), caveDark(vWorld));
+      float a = body * 0.75 * (1.0 - vUv.x) * smoothstep(0.0, 0.05, vUv.x) * uSpeed * (0.35 + 0.65 * dark);
+      gl_FragColor = vec4(mix(uPlankton, vec3(1.0), 0.25 * across), clamp(a * 0.9, 0.0, 0.85)); ${OUT} }`,
+  })))
+  const along = new Vector3(), across = new Vector3(), look = new Vector3()
+  const update = (tail, speed, eye) => {
+    if (!past.length) for (let i = 0; i < N; i++) past.push(tail.clone())
+    // The head follows the tail; a new sample is kept every 0.16 units.
+    past[0].copy(tail)
+    if (past[1].distanceToSquared(tail) > 0.0256) past.unshift(past.pop().copy(tail))
+    uSpeed.value += (Math.min(1, speed / 6) - uSpeed.value) * 0.08
+    for (let i = 0; i < N; i++) {
+      along.copy(past[Math.max(0, i - 1)]).sub(past[Math.min(N - 1, i + 1)])
+      across.crossVectors(along, look.copy(eye).sub(past[i]))
+      if (across.lengthSq() > 1e-9) across.normalize().multiplyScalar(0.26 * (1 - (i / N) * 0.6))
+      look.copy(past[i]).add(across).toArray(vert, i * 6)
+      look.copy(past[i]).sub(across).toArray(vert, i * 6 + 3)
+    }
+    g.attributes.position.needsUpdate = true
+  }
+  return { mesh, update }
+}
+
+// Brush strokes that run with the current.
+function createStream() {
+  const N = 90
+  const g = new InstancedBufferGeometry().copy(new PlaneGeometry(1, 1, 8, 1))
+  g.instanceCount = N
+  const at = new InstancedBufferAttribute(new Float32Array(N * 4), 4), dir = new InstancedBufferAttribute(new Float32Array(N * 3), 3)
+  g.setAttribute('aAt', at)
+  g.setAttribute('aDir', dir)
+  const length = current.getLength()
+  const strokes = Array.from({ length: N }, () => ({ t: rand(), a: rand() * 6.28, r: 0.6 + Math.sqrt(rand()) * 3.6, v: 5 + rand() * 4 }))
+  const mesh = loose(new Mesh(g, new ShaderMaterial({
+    ...DULL, side: DoubleSide, uniforms: shared,
+    vertexShader: `attribute vec4 aAt; attribute vec3 aDir; varying vec2 vUv; varying float vA; varying vec3 vWorld;
+      void main() { vUv = uv; vA = aAt.w;
+        vec3 side = normalize(cross(aDir, cameraPosition - aAt.xyz));
+        vec3 p = aAt.xyz + aDir * (uv.x - 0.5) * 4.2 + side * ((uv.y - 0.5) * 0.13 + sin(uv.x * 5.0 + aAt.x) * 0.10);
+        vWorld = p; ${VIEW} }`,
+    fragmentShader: `${common} varying vec2 vUv; varying float vA; varying vec3 vWorld; void main() {
+      float taper = sin(vUv.x * 3.14159);
+      float a = smoothstep(0.0, 0.35, taper - abs(vUv.y * 2.0 - 1.0)) * vA * 0.75;
+      a *= exp(-pow(distance(vWorld, cameraPosition) * 0.02, 1.5)) * smoothstep(1.0, 4.0, distance(vWorld, cameraPosition));
+      gl_FragColor = vec4(mix(uPlankton, vec3(1.0), 0.35), a); ${OUT} }`,
+  })))
+  const p = new Vector3(), t = new Vector3(), u = new Vector3(), v = new Vector3()
+  const update = (dt) => {
+    strokes.forEach((s, i) => {
+      s.t = (s.t + (s.v * dt) / length) % 1
+      current.getPointAt(s.t, p)
+      current.getTangentAt(s.t, t)
+      u.set(-t.z, 0, t.x).normalize()
+      v.crossVectors(t, u)
+      const a = s.a + s.t * 2
+      p.addScaledVector(u, Math.cos(a) * s.r).addScaledVector(v, Math.sin(a) * s.r)
+      at.setXYZW(i, p.x, p.y, p.z, Math.min(1, s.t * 8, (1 - s.t) * 8))
+      dir.setXYZ(i, t.x, t.y, t.z)
+    })
+    at.needsUpdate = dir.needsUpdate = true
+  }
+  return { mesh, update }
+}
+
+export function createSea() {
+  const group = new Group()
+  const bubbles = createBubbles(), trail = createTrail(), dust = createDust(), stream = createStream()
+  const specks = plankton()
+  group.add(backdrop(), surface(), rays(), stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray())
+  const tail = new Vector3()
+  let clock = 0, slot = 0, puff = 0
+  return {
+    group,
+    crowd: (share) => specks.geometry.setDrawRange(0, Math.round(2200 * share)),
+    splash(p) { shared.uSplash.value.set(p.x, p.z, 0) },
+    burst: (p) => bubbles.emit(p, 150, 5, 0.5),
+    bubble: (p) => bubbles.emit(p, 3, 0.5, 0.3),
+    update(dt, swim, forward, eye) {
+      const speed = swim.vel.length()
+      // One swell for the whole sea, so plants, specks, bubbles and animals lean together.
+      const t = shared.uTime.value, way = 0.7 + 0.6 * Math.sin(t * 0.05)
+      const push = (0.25 + 0.6 * Math.sin(t * 0.7) + 0.35 * Math.sin(t * 0.31)) * (1 + 0.8 * shared.uStorm.value) * shared.uSway.value
+      shared.uTide.value.set(Math.cos(way) * push, Math.sin(way) * push)
+      shared.uCarried.value.addScaledVector(shared.uTide.value, dt)
+      dust.update(dt, swim)
+      shared.uFish.value.copy(swim.pos)
+      shared.uSplash.value.z += dt
+      tail.copy(swim.pos).addScaledVector(forward, -1.25)
+      trail.update(tail, speed, eye)
+      stream.update(dt)
+      bubbles.update(dt, eye)
+      if (speed > 9 && swim.leap !== 2 && (puff += dt) > 0.05) { puff = 0; bubbles.emit(tail, 1, 0.5, 0.1) }
+
+      const wakes = shared.uWake.value
+      for (const w of wakes) w.w *= Math.exp(-2.6 * dt)
+      if ((clock += dt) > 0.16) { clock = 0; slot = (slot + 1) % WAKES }
+      wakes[slot].set(swim.pos.x, swim.pos.y, swim.pos.z, 0.5 + Math.min(0.8, speed / 9))
+    },
+  }
+}
