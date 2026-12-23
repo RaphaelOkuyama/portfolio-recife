@@ -1,0 +1,208 @@
+// Shape of the sea floor, what is solid, and where the current runs. No rendering here.
+import { t as say } from './lang.js'
+import { CatmullRomCurve3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
+
+const { smoothstep, lerp } = MathUtils
+
+export const SURFACE = 14
+export const START = new Vector3(0, -3.5, 0)
+export const SHIP = new Vector3(10, 0, 120)
+const EDGE = { z: 75, rx: 64, rz: 118 }
+const CAVE = { x: -34, z: 84, dx: -0.76, dz: 0.65, length: 26, radius: 6.5 }
+
+export function random(seed) {
+  let s = seed
+  return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646
+}
+
+export const pathX = (z) => 9 * Math.sin(z * 0.045)
+const edge = (x, z) => Math.hypot(x / EDGE.rx, (z - EDGE.z) / EDGE.rz)
+
+const caveDistance = (x, z) => {
+  const t = MathUtils.clamp((x - CAVE.x) * CAVE.dx + (z - CAVE.z) * CAVE.dz, -4, CAVE.length + 4)
+  return Math.hypot(x - CAVE.x - CAVE.dx * t, z - CAVE.z - CAVE.dz * t)
+}
+
+const depth = (z) => -9 - 25 * smoothstep(z, 45, 150)
+const CAVE_FLOOR = depth(CAVE.z) - 1
+SHIP.y = depth(SHIP.z)
+
+const currentLine = [[22, 36], [34, 56], [32, 76], [21, 94], [13, 108]]
+const nearCurrent = (x, z) => Math.min(...currentLine.map(([a, b]) => Math.hypot(x - a, z - b)))
+
+export const mounds = (() => {
+  const rand = random(11)
+  const list = []
+  for (let tries = 0; list.length < 26 && tries < 4000; tries++) {
+    const z = -14 + rand() * 118
+    const side = rand() < 0.5 ? -1 : 1
+    const r = 4 + rand() * 5.5
+    const x = pathX(z) + side * (r + 4.5 + rand() ** 1.4 * 34)
+    const clear = edge(x, z) < 0.86 && caveDistance(x, z) > r + 11 && nearCurrent(x, z) > r + 6 &&
+      Math.hypot(x - SHIP.x, z - SHIP.z) > r + 20 && Math.hypot(x, z) > r + 5 &&
+      list.every((m) => Math.hypot(x - m.x, z - m.z) > (r + m.r) * 0.8)
+    if (clear) list.push({ x, z, r, h: 1.6 + rand() * r * 0.55 })
+  }
+  return list
+})()
+
+export function rockiness(x, z) {
+  let k = 0
+  for (const m of mounds) {
+    const d = Math.hypot(x - m.x, z - m.z) / m.r
+    if (d < 1.6) k = Math.max(k, Math.exp(-(d ** 4)))
+  }
+  return Math.max(k, smoothstep(edge(x, z), 0.95, 1.1))
+}
+
+export function floor(x, z) {
+  let y = depth(z) + Math.sin(x * 0.07) * 1.1 + Math.cos(z * 0.06 + x * 0.03) * 1.2 + Math.sin(x * 0.21 + z * 0.17) * 0.3
+  for (const m of mounds) {
+    const d = Math.hypot(x - m.x, z - m.z) / m.r
+    if (d < 1.6) y += m.h * Math.exp(-(d ** 4)) * (1 + 0.18 * Math.sin(x * 0.9) * Math.cos(z * 1.1))
+  }
+  y += 16 * smoothstep(edge(x, z), 0.86, 1.15)
+  y = lerp(SHIP.y, y, smoothstep(Math.hypot(x - SHIP.x, z - SHIP.z), 14, 26))
+  return lerp(CAVE_FLOOR, y, smoothstep(caveDistance(x, z), 9, 18))
+}
+
+export const cave = {
+  ...CAVE,
+  mouth: new Vector3(CAVE.x, CAVE_FLOOR + 2, CAVE.z),
+  end: new Vector3(CAVE.x + CAVE.dx * CAVE.length, CAVE_FLOOR + 2, CAVE.z + CAVE.dz * CAVE.length),
+}
+// How deep inside the cave a point is, 0 to 1. The shader has the same formula.
+const axis = cave.end.clone().sub(cave.mouth)
+const probe = new Vector3()
+export function caveDark(p) {
+  const t = probe.copy(p).sub(cave.mouth).dot(axis) / axis.lengthSq()
+  const d = probe.copy(cave.mouth).addScaledVector(axis, MathUtils.clamp(t, 0, 1)).distanceTo(p)
+  return smoothstep(t, 0, 0.35) * (1 - smoothstep(d, 8, 9))
+}
+// Point on a ring around the cave axis.
+export const caveRing = (along, radius, angle, out = new Vector3()) => out.set(
+  CAVE.x + CAVE.dx * along - CAVE.dz * Math.cos(angle) * radius,
+  cave.mouth.y + Math.sin(angle) * radius,
+  CAVE.z + CAVE.dz * along + CAVE.dx * Math.cos(angle) * radius,
+)
+
+export const colliders = []
+for (let along = 1; along <= CAVE.length; along += 2.8) {
+  for (let i = 0; i <= 9; i++) {
+    colliders.push({ c: caveRing(along, CAVE.radius + 2.6, -0.35 + (i / 9) * (Math.PI + 0.7)), r: 2.8 })
+  }
+}
+for (const [r, n] of [[0, 1], [4.2, 7]]) {
+  for (let i = 0; i < n; i++) colliders.push({ c: caveRing(CAVE.length + 2.6, r, (i / 6) * Math.PI), r: 2.9 })
+}
+
+// The ship, in its own frame: +z runs from the broken mouth to the stern, y = 0 is the sand inside.
+export const ship = {
+  frame: new Matrix4().compose(SHIP, new Quaternion().setFromEuler(new Euler(0, -0.243, 0.06, 'YXZ')), new Vector3(1, 1, 1)),
+  mouth: -9, stern: 15,
+  walls: [-1, 7],
+  doors: [[1.2, 2.7, 2.4], [-1.2, 2.7, 2.4]], // x, y, radius
+  window: [0, 5.4, 2.3],
+  hatches: [[-2, -5], [1.8, 3]], // x, z
+  hatch: 1.9,
+  finds: [[-1.6, 7.6, 1.6], [-2.6, 10.6, 11.4]], // small discoveries on the decks
+  height: (z) => (z > 7 ? 9.4 : 6.4),
+  half: (y, z) => 5.8 * (1 - 0.22 * smoothstep(z, 8, 15)) * (0.74 + 0.26 * Math.sin(MathUtils.clamp((y + 1.5) / 6, 0, 1) * 1.9)),
+}
+const unship = ship.frame.clone().invert()
+export const inShip = (x, y, z, out = new Vector3()) => out.set(x, y, z).applyMatrix4(ship.frame)
+// 0 outside, 1 well inside the hull.
+export function indoors(p) {
+  const { x, y, z } = probe.copy(p).applyMatrix4(unship)
+  if (z > ship.stern || y > ship.height(z) || Math.abs(x) > ship.half(y, z)) return 0
+  return smoothstep(z, ship.mouth - 1, ship.mouth + 3)
+}
+{
+  // Walls are sheets of overlapping balls, small enough to slide along.
+  const R = 0.8, STEP = 1.05
+  const ball = (x, y, z) => colliders.push({ c: inShip(x, y, z), r: R, small: true, ship: true })
+  const hole = (x, y, [a, b, r]) => Math.hypot(x - a, y - b) < r + R * 0.6
+  const across = (z, y, open) => {
+    const w = ship.half(y, z)
+    for (let x = -w; x <= w; x += STEP) if (!hole(x, y, open)) ball(x, y, z)
+  }
+  for (let z = ship.mouth + 0.5; z <= ship.stern; z += STEP) {
+    for (let y = 0; y <= ship.height(z); y += STEP) for (const s of [-1, 1]) ball(s * ship.half(y, z), y, z)
+    const y = ship.height(z), w = ship.half(y, z)
+    for (let x = -w; x <= w; x += STEP) {
+      if (!ship.hatches.some(([a, b]) => Math.max(Math.abs(x - a), Math.abs(z - b)) < ship.hatch + R * 0.6)) ball(x, y, z)
+    }
+  }
+  ship.walls.forEach((z, i) => { for (let y = 0; y <= ship.height(z + 0.1); y += STEP) across(z, y, ship.doors[i]) })
+  for (let y = 0; y <= ship.height(15); y += STEP) across(ship.stern, y, ship.window)
+}
+
+export const current = new CatmullRomCurve3(currentLine.map(([x, z]) => new Vector3(x, floor(x, z) + 5.5, z)))
+const REACH = 5.5
+const line = current.getSpacedPoints(70)
+
+// Writes the direction of the current at p and returns its strength, 0 to 1.
+export function flow(p, out) {
+  let best = Infinity, at = 0
+  for (let i = 0; i < line.length; i++) {
+    const d = line[i].distanceToSquared(p)
+    if (d < best) { best = d; at = i }
+  }
+  const d = Math.sqrt(best)
+  if (d > REACH) return 0
+  const a = Math.min(at, line.length - 2)
+  out.copy(line[a + 1]).sub(line[a]).normalize()
+  // A light pull to the middle keeps the ride inside the stream.
+  out.addScaledVector(probe.copy(line[at]).sub(p), 0.09).normalize()
+  return smoothstep(REACH - d, 0, 2.5) * (1 - smoothstep(at, line.length - 9, line.length - 1))
+}
+
+export function boundary(p, out) {
+  const e = edge(p.x, p.z)
+  out.set(-p.x / EDGE.rx, 0, -(p.z - EDGE.z) / EDGE.rz).normalize()
+  return Math.max(0, e - 0.93) * 60
+}
+
+// The octopus lives on top of the mound closest to the turtle's route.
+export const DEN = (() => {
+  const m = mounds.reduce((a, b) => (Math.hypot(b.x + 15, b.z - 54) < Math.hypot(a.x + 15, a.z - 54) ? b : a))
+  return new Vector3(m.x, floor(m.x, m.z), m.z)
+})()
+
+// Route of the turtle, with what it says on the way.
+const denSide = new Vector3(pathX(DEN.z) - DEN.x, 0, 0).setLength(8)
+const stops = [
+  [3, 9, say('Vem comigo, Aka. Eu mostro o recife.', 'Come with me, Aka. I will show you the reef.')],
+  [pathX(26), 26],
+  [DEN.x + denSide.x, DEN.z - 6],
+  [DEN.x + denSide.x * 0.9, DEN.z, say('O polvo guarda um projeto. Chegue perto.', 'The octopus keeps a project. Get close.')],
+  [cave.mouth.x - cave.dx * 9, cave.mouth.z - cave.dz * 9, say('Nesta gruta está o trabalho mais difícil.', 'The hardest work is in this cave.')],
+  [-10, 92],
+  [6, 104, say('Aqui fica o navio. Cada cabine é um projeto.', 'Here is the ship. Each cabin is a project.')],
+  [-14, 122],
+  [0, 146, say('Fim do passeio. Os contatos ficam nos baús.', 'End of the tour. The contacts are in the chests.')],
+]
+export const tour = (() => {
+  const rough = new CatmullRomCurve3(stops.map(([x, z]) => new Vector3(x, 0, z)), false, 'centripetal')
+  const n = 90
+  const points = rough.getSpacedPoints(n)
+  for (const p of points) {
+    let top = -Infinity
+    for (let a = 0; a < 8; a++) top = Math.max(top, floor(p.x + Math.cos(a) * 1.8, p.z + Math.sin(a) * 1.8))
+    // Lower under the first arch.
+    p.y = top + lerp(1.9, 2.9, smoothstep(Math.hypot(p.x - pathX(26), p.z - 26), 3, 8))
+  }
+  const curve = new CatmullRomCurve3(points.filter((_, i) => i % 3 === 0))
+  const length = curve.getLength()
+  const line = curve.getSpacedPoints(240)
+  // Distance along the route of the point closest to p, and how far away that is.
+  const nearest = (p) => {
+    let at = 0, best = Infinity
+    line.forEach((q, i) => { const d = q.distanceToSquared(p); if (d < best) { best = d; at = i } })
+    return { along: (at / 240) * length, off: Math.sqrt(best) }
+  }
+  const says = stops.filter((s) => s[2]).map(([x, z, text]) => ({ text, along: nearest(new Vector3(x, floor(x, z) + 3, z)).along }))
+  return { curve, length, line, nearest, says }
+})()
+
+export const world = { floor, ceiling: SURFACE - 1, surface: SURFACE, boundary, colliders, flow }

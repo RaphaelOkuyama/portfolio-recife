@@ -1,0 +1,97 @@
+# Portfólio subaquático: direção e plano
+
+## Conceito
+Prancha de naturalista viva: guache que se move, luz em 3 tons, grão de papel, silhuetas grandes.
+O visitante é sempre um grama-brasileiro. Não há escolha de cor.
+
+## Paleta
+| Uso | Sombra | Cor | Luz |
+|---|---|---|---|
+| Peixe, frente (roxo) | `#4A1C74` | `#8E3FA8` | `#C07AD6` |
+| Peixe, trás (amarelo) | `#DB8412` | `#FFC21A` | `#FFE873` |
+| Anêmona (rosa-claro) | `#C9627F` | `#F59BB0` | `#FFD3DA` |
+| Coral | `#A93240` | `#F2603F` | `#FF9A73` |
+| Areia (esfriada na etapa 2) | `#A08C82` | `#DCC9AC` | `#F3EAD3` |
+| Esponja | `#E0805F` | `#FFC3A1` | `#FFE6D3` |
+| Leque-do-mar | `#4F1838` | `#93304F` | `#CF5C6B` |
+| Alga, musgo | `#1F5648` | `#3F8F62` | `#8CC67E` |
+| Coral-mesa | `#136478` | `#2FA9B0` | `#8FE0CF` |
+| Rocha | `#1F3F5C` | `#3E6E7C` | `#7FB5A0` |
+| Alface-do-mar | `#4C8A3C` | `#97CC5E` | `#DDF3A2` |
+| Alga vermelha | `#6E1733` | `#C8324A` | `#F77E6E` |
+
+Água: rasa `#3FB8A6`, média `#12707A`, funda `#0B2A45`. Plâncton, trilha e rastro: `#B9F5D0`.
+O amarelo vivo e o roxo são reservados ao peixe.
+
+Tipografia: Bagel Fat One (títulos e nome), Atkinson Hyperlegible (textos).
+
+## Etapas
+Cada etapa é testada no navegador, mostrada rodando e só avança com aprovação.
+
+1. **Peixe, câmera e física.** Sombreamento em 3 tons já no peixe. Água, areia e pedras são provisórias.
+2. **Cenário e iluminação.** Corais, algas e anêmonas reativas; raios de sol, cáusticas, bolhas e plâncton;
+   mergulho de entrada a partir da superfície (substitui o loader); rastro de luz do peixe;
+   dia e noite pela hora do visitante; correnteza até o local do navio; volume da gruta escura.
+3. **Animais.** Tartaruga-guia, cardume, polvo, arraia, baleia e águas-vivas que empurram sem punir.
+4. **Conteúdo.** Navio com cabines, gruta com o projeto mais difícil, nome no fundo, baús de contato, garrafas,
+   3 chaves e baú secreto, painéis HTML, mapa, trilha de bolhas, som com mudo, página "ver tudo"
+   (inclui o projeto da gruta).
+5. **Celular e performance.** Joystick, botões, níveis de qualidade.
+
+6. **Recife mais vivo.** Algas vermelhas, alface-do-mar, coral-repolho, gorgônias, vermes-pluma que se encolhem,
+   pólipos, estrelas, ouriços e peixinhos moradores; nome apoiado sobre a areia; navio com cordame, segundo mastro,
+   leme, canhões, âncora, carga e corais; salto fora da água ao subir rápido.
+
+7. **Mar vivo.** O peixe se chama Aka. Cardumes acompanham o visitante sem tapar a vista; curiosos examinam corais;
+   caranguejos e camarões; cardume gigante no horizonte; tartaruga viajante com marcas e histórias; águas-vivas que
+   iluminam o caminho; organismos que acendem por perto; ondulação única para plantas, partículas e animais; areia
+   levantada; bolhas das rochas e da gruta; raios conforme hora e profundidade; tempestade rara; 5 tesouros nas ruínas.
+
+Etapas 1 a 7 construídas. `?tempestade` no endereço chama a tempestade na hora. `?hora=21.5` no endereço mostra outra hora do dia; `?qualidade=0` (melhor) a `3` (mais leve) fixa um nível.
+
+"Reduzir movimento" é respeitado desde a etapa 1. No mergulho de entrada, vira um corte suave.
+
+## Modelos 3D
+Peixe e todos os animais são gerados em código. Nenhum modelo foi baixado.
+
+## Conteúdo
+Todo o texto fica em `src/content.js`; as imagens, em `public/work/`, vieram dos repositórios públicos do Raphael.
+
+| Lugar | Conteúdo |
+|---|---|
+| Navio, 3 cabines | IMACARDIOS, AETHER, Apartamento 3D |
+| Toca do polvo | Dungeon.exe |
+| Fundo da gruta | PredictIQ (TCC) |
+| 4 garrafas | Sobre mim |
+| 3 baús na frente do nome | E-mail, GitHub, LinkedIn |
+| 5 tesouros: convés (2), areia em volta do navio (2), proa quebrada | Uma curiosidade técnica de cada projeto |
+| Baú secreto, atrás do nome | Significado de Okuyama, começo como padeiro, controle da hora do mar |
+
+Chaves: sob o arco a oeste, dentro da proa quebrada, no alto do mastro.
+
+## Qualidade automática
+Celulares e máquinas fracas começam no nível 1. Se os quadros ficam lentos, o site desce um nível; quando voltam a
+ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o halo (só nos níveis 0 e 1). As cores e o traço não mudam.
+
+## Técnicas gráficas
+| Técnica | Situação |
+|---|---|
+| Displacement | Já havia: o relevo da areia e das rochas é geometria deslocada |
+| Alpha masking | Já havia: corais em leque |
+| Texturas procedurais | Já havia: todos os materiais |
+| Sistema de partículas | Já havia: plâncton, bolhas, rastro |
+| Luz volumétrica | Já havia, em versão leve: feixes de sol pintados |
+| Sombras suaves | Adicionada: sombra do recife, do navio e do nome, calculada uma vez ao abrir |
+| Oclusão de ambiente | Adicionada: escurecimento no pé dos objetos, calculado uma vez ao abrir |
+| Emissive + bloom | Adicionada: halo em lanternas, plâncton, gruta, nome e chaves |
+| Reflexo planar | Fora: desenharia a cena duas vezes, e de baixo d'água a superfície quase não é vista |
+| Flow map | Fora: a correnteza já é desenhada por pinceladas que seguem a curva |
+
+## Publicação
+
+- Abertura com nome, cargo e "Ver projetos", para quem tem pressa.
+- Versão em inglês em `/en/`. Todo texto fica lado a lado no código, `t('português', 'inglês')`, e o `lang` da página escolhe.
+- Prévia do link em `public/previa.jpg` e `public/preview.jpg`, feitas com a própria cena.
+- Currículos em `public/curriculo.pdf` e `public/resume.pdf`. Para trocar, basta substituir os arquivos.
+- Visitas contadas pelo Vercel Web Analytics, sem cookies. Cada painel conta como uma página, por exemplo `/projeto/dungeon`.
+- O endereço do site está escrito em `index.html`, `en/index.html` e `README.md`. Se mudar, troque nos três.
