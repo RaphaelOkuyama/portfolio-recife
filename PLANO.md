@@ -102,3 +102,9 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Superfície com três trens de ondas, faces iluminadas, espuma nas cristas e o sol quebrado em lascas. Por baixo, uma janela redonda de céu.
 - Nuvens em duas camadas, recifes ao longe em recorte, luz que clareia a água na direção do sol e um traço de luz no contorno de rochas, plantas e animais.
 - Medido em 1920×945, qualidade máxima, por quadro (antes e depois): abertura 1,8 e 1,6 ms; recife 4,3 e 2,7 ms; navio 2,9 e 2,1 ms; nome 1,8 e 1,4 ms.
+
+## Habilidades, atalhos e passeio mais longo
+
+- "Ver tudo" ganhou atalhos no topo (Projetos, Habilidades, Sobre mim, Contatos e currículo) e a seção Habilidades, tirada do currículo.
+- No recife, as habilidades ficam numa garrafa a oeste, no caminho da gruta.
+- O passeio da tartaruga foi de 190 para 304 unidades e de 5 para 10 falas: três arcos, a correnteza, as garrafas e a volta por trás do navio.

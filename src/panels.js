@@ -1,5 +1,5 @@
 // HTML panels over the scene. They work without the 3D world, so "ver tudo" survives a missing WebGL.
-import { about, contacts, finds, projects, resume, secret } from './content.js'
+import { about, contacts, finds, projects, resume, secret, skills } from './content.js'
 import { english, t } from './lang.js'
 
 const el = (tag, props = {}, ...kids) => {
@@ -62,14 +62,22 @@ function treasure(setHour, hour) {
   return box
 }
 
+const skillList = () => el('dl', { className: 'skills' }, ...skills.map(([area, list]) =>
+  el('div', {}, el('dt', { textContent: area }), el('dd', { textContent: list }))))
+
 function everything() {
+  const [work, know, me, reach] = [t('Projetos', 'Projects'), t('Habilidades', 'Skills'), t('Sobre mim', 'About me'), t('Contatos', 'Contact')]
+  const jump = (text, id) => el('a', { href: `#${id}`, className: 'quiet', textContent: text })
   return el('div', { className: 'everything' },
     el('h1', { textContent: 'Raphael Okuyama' }),
     el('p', { className: 'lead', textContent: t('Desenvolvedor full-stack. Todos os projetos do recife, sem precisar nadar.', 'Full-stack developer. Every project in the reef, no swimming required.') }),
-    ...projects.map((p) => project(p)),
-    el('section', { className: 'about' }, el('h2', { textContent: t('Sobre mim', 'About me') }),
+    el('nav', { className: 'links', ariaLabel: t('Nesta página', 'On this page') },
+      jump(work, 'projetos'), jump(know, 'habilidades'), jump(me, 'sobre'), jump(reach, 'contatos'), outside(...resume, 'main')),
+    el('section', { id: 'projetos', className: 'work', ariaLabel: work }, ...projects.map((p) => project(p))),
+    el('section', { id: 'habilidades' }, el('h2', { textContent: know }), skillList()),
+    el('section', { id: 'sobre', className: 'about' }, el('h2', { textContent: me }),
       ...about.map((a) => el('div', {}, el('h3', { textContent: a.title }), el('p', { textContent: a.text })))),
-    el('section', { className: 'contacts' }, el('h2', { textContent: t('Contatos', 'Contact') }),
+    el('section', { id: 'contatos', className: 'contacts' }, el('h2', { textContent: reach }),
       el('ul', {}, ...contacts.map((c) => el('li', {}, `${c.name}: `, outside(c.text, c.url)))),
       el('p', { className: 'links' }, outside(...resume, 'main'), copyEmail())))
 }
@@ -104,6 +112,7 @@ dialog.addEventListener('pointerdown', (e) => { if (e.target === dialog && !docu
 
 export const openProject = (id) => show(project(projects.find((p) => p.id === id)), 'wide', `/projeto/${id}`)
 export const openAbout = (id) => show(letter(about.find((a) => a.id === id)), 'paper', `/sobre/${id}`)
+export const openSkills = () => show(el('article', { className: 'letter' }, el('h2', { textContent: t('O que sei usar', 'What I work with') }), skillList()), 'paper', '/habilidades')
 export const openContact = (id) => show(contact(id), 'paper', `/contato/${id}`)
 export function openFind(id, seen) {
   const f = finds.find((x) => x.id === id), n = finds.filter((x) => seen.has(x.id)).length

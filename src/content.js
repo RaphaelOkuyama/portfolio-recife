@@ -76,6 +76,16 @@ export const about = [
     'A team where I can build products end to end, from the data model to the screen someone uses. Full-time, contract or freelance.') },
 ]
 
+export const skills = [
+  [t('Linguagens', 'Languages'), 'TypeScript, JavaScript, Python, SQL, HTML5, CSS3'],
+  ['Front-end', 'React, Next.js, Tailwind CSS, shadcn/ui, Vite, Framer Motion, Three.js'],
+  ['Back-end', `Node.js, NestJS, Express, Fastify, FastAPI, ${t('APIs REST', 'REST APIs')}, WebSocket, Swagger/OpenAPI, Zod`],
+  [t('Banco de dados', 'Databases'), 'PostgreSQL, MySQL, MongoDB, Redis, Prisma'],
+  [t('Testes e DevOps', 'Testing and DevOps'), 'Jest, Vitest, Playwright, Supertest, pytest, Docker, Git, GitHub Actions, Vercel'],
+  [t('Segurança', 'Security'), 'JWT, OAuth, RBAC, 2FA, Argon2, Row-Level Security, multi-tenancy, LGPD'],
+  [t('Dados, IA e integrações', 'Data, AI and integrations'), 'RAG, LLM, machine learning, Pandas, Power BI, Excel, Gemini API, Stripe'],
+]
+
 // Small discoveries hidden in the ruins.
 export const finds = [
   { id: 'cadeado', title: t('Cadeado do cofre', 'Vault padlock'), project: 'IMACARDIOS', text: t('Row-Level Security põe a tranca dentro do PostgreSQL. Mesmo que a API erre, uma clínica não lê os exames da outra.',
