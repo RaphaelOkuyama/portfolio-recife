@@ -121,3 +121,4 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Custo medido em 1280×760, na melhor qualidade: de 0,14 a 0,22 ms a mais por quadro.
 - A baleia canta quando passa, com o som ligado.
 - Preloader: a tela enche de água conforme as etapas reais do carregamento, com o Aka na crista. Some sozinho se o código falhar. As imagens dos cards são baixadas logo depois.
+- Quando o Aka salta, os 4 golfinhos saltam junto, cada um com respingo próprio. Se estavam longe, sobem por baixo da água, fora da vista.

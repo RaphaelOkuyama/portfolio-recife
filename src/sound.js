@@ -58,7 +58,7 @@ export function createSound() {
     source.start(t, Math.random() * 2, seconds)
   }
   return {
-    splash: () => rumble(2600, 500, 0.9, 2.2),
+    splash: (loud = 2.2) => rumble(2600, 500, 0.9, loud),
     thunder: () => rumble(160, 45, 3.5, 2.6, 1.1),
     // The whale: three long, sliding notes, far away.
     song() {

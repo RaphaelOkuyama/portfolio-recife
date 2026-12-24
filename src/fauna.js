@@ -329,15 +329,43 @@ function populate(name, { make, n, size, home, look, radius, reach = 60 }) {
 }
 
 // Big swimmers that come by. With stay, they keep the visitor company for that many seconds before moving on.
-function passing(mesh, { first, again, speed, side, lift, stay }) {
-  const pos = mesh.position, goal = new Vector3()
-  let wait = first, clock = 0, yaw = 0, hand = 1
+// With delays, each one jumps out of the water that long after the visitor does.
+const JUMP = 9, FALL = 12, AIRTIME = (2 * JUMP) / FALL
+function passing(mesh, { first, again, speed, side, lift, stay, delays }) {
+  const pos = mesh.position, goal = new Vector3(), m = new Matrix4(), tilt = new Matrix4(), at = new Vector3()
+  const rest = Array.from({ length: mesh.count }, (_, i) => { mesh.getMatrixAt(i, m); return m.clone() })
+  let wait = first, clock = 0, yaw = 0, hand = 1, air = null
+  function jump(dt, spout) {
+    air += dt
+    if (air >= 0) mesh.visible = true
+    delays.forEach((delay, i) => {
+      const u = air - delay, climb = JUMP - FALL * u
+      const w = MathUtils.smoothstep(u, -0.35, 0) * (1 - MathUtils.smoothstep(u, AIRTIME, AIRTIME + 0.4))
+      m.multiplyMatrices(rest[i], tilt.makeRotationX(-Math.atan2(climb, 7) * w))
+      m.elements[13] = lerp(rest[i].elements[13], SURFACE + JUMP * u - (FALL / 2) * u * u - pos.y, w)
+      mesh.setMatrixAt(i, m)
+      if ([0, AIRTIME].some((t) => u >= t && u - dt < t)) spout?.(i, at.setFromMatrixPosition(m).applyAxisAngle(UP, yaw).add(pos))
+    })
+    mesh.instanceMatrix.needsUpdate = true
+    if (air > Math.max(...delays) + AIRTIME + 0.4) air = null
+  }
   mesh.visible = false
   return {
     mesh,
     pass() { wait = 0 },
-    update(dt, swim) {
-      if (!mesh.visible) {
+    update(dt, swim, spout) {
+      if (delays && air === null && swim.leap === 2 && swim.vel.y > 0) {
+        // From afar they come up beside the visitor, unseen until the camera has left the water too.
+        if (!mesh.visible || pos.distanceTo(swim.pos) > 25) {
+          yaw = swim.yaw
+          hand = Math.random() < 0.5 ? 1 : -1
+          mesh.visible = false
+          pos.set(swim.pos.x + Math.sin(yaw) * 11 + Math.cos(yaw) * 2 * hand, SURFACE - 3, swim.pos.z + Math.cos(yaw) * 11 - Math.sin(yaw) * 2 * hand)
+        }
+        clock = 0
+        air = -0.25
+      }
+      if (!mesh.visible && air === null) {
         if ((wait -= dt) > 0) return
         yaw = swim.yaw
         hand = Math.random() < 0.5 ? 1 : -1
@@ -348,7 +376,8 @@ function passing(mesh, { first, again, speed, side, lift, stay }) {
       clock += dt
       if (stay && clock < stay) {
         const f = Math.sin(swim.yaw), g = Math.cos(swim.yaw)
-        goal.set(swim.pos.x + f * 5 + g * side * hand, swim.pos.y + lift, swim.pos.z + g * 5 - f * side * hand).sub(pos)
+        const lead = air === null ? 5 : 11, out = (air === null ? side : 2) * hand
+        goal.set(swim.pos.x + f * lead + g * out, Math.min(swim.pos.y + lift, SURFACE - 2.5), swim.pos.z + g * lead - f * out).sub(pos)
         const far = goal.length()
         pos.addScaledVector(goal, Math.min(speed * dt, far * (1 - Math.exp(-1.6 * dt))) / (far + 0.001))
         yaw += angleDiff(far > 9 ? Math.atan2(goal.x, goal.z) : swim.yaw, yaw) * (1 - Math.exp(-2.5 * dt))
@@ -362,6 +391,7 @@ function passing(mesh, { first, again, speed, side, lift, stay }) {
       const y = clamp(stay && clock < stay ? pos.y : swim.pos.y + lift, top + 4, SURFACE - 2.5)
       pos.y = lerp(pos.y, y, 1 - Math.exp(-0.9 * dt))
       mesh.rotation.y = yaw
+      if (air !== null) jump(dt, spout)
       if (clock > (stay || 4) && pos.distanceTo(swim.pos) > 75) { mesh.visible = false; wait = again * (0.8 + Math.random() * 0.5) }
     },
   }
@@ -385,11 +415,11 @@ export function createFauna(reef) {
   const dolphins = passing(populate('dolphins', {
     make: dolphin, n: 4, size: [3.6, 4.4], reach: 0, home: inGroup([[0, 0, 0], [2.6, 0.7, -3], [-2.2, -0.5, -4.4], [0.8, 1.4, -7]]),
     look: { colors: ['stone', 'whale', 'foam'], skin: 8, way: 4, flat: 1, beat: 6, bend: 0.14 },
-  }), { first: 45, again: 110, speed: 15, side: 6, lift: 1.6, stay: 14 })
+  }), { first: 45, again: 110, speed: 15, side: 6, lift: 1.6, stay: 14, delays: [0.1, 0.35, 0.2, 0.5] })
   const whaleshark = passing(populate('whaleshark', {
     make: () => shark('wide'), n: 1, size: [15, 15], reach: 0, home: inGroup([[0, 0, 0]]),
     look: { colors: ['whale', 'whale', 'foam'], skin: 7, way: 4, beat: 1.4, bend: 0.12 },
   }), { first: 95, again: 200, speed: 9, side: 15, lift: 6, stay: 0 })
   group.add(dolphins.mesh, whaleshark.mesh)
-  return { group, dolphins, whaleshark, update(dt, swim) { dolphins.update(dt, swim); whaleshark.update(dt, swim) } }
+  return { group, dolphins, whaleshark, update(dt, swim, spout) { dolphins.update(dt, swim, spout); whaleshark.update(dt, swim) } }
 }
