@@ -8,7 +8,7 @@ import { ball, both, build, lathe, part, sweep, V, withGrow } from './shapes.js'
 import { t } from './lang.js'
 import { thin } from './reef.js'
 import { angleDiff } from './swim.js'
-import { cave, DEN, floor, mounds, pathX, random, SHIP, SURFACE, tour, WIDE } from './world.js'
+import { cave, DEN, floor, mounds, outer, pathX, random, SHIP, SURFACE, tour, WIDE } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
 const rand = random(71)
@@ -176,7 +176,8 @@ function createResidents(count) {
   }), count)
   const m = new Matrix4(), spots = mounds.filter((k) => Math.hypot(k.x - DEN.x, k.z - DEN.z) > 3)
   for (let i = 0; i < count; i++) {
-    const k = spots[Math.floor(i / 12) % spots.length]
+    // The last ones live on the outer rocks.
+    const k = i < 300 ? spots[Math.floor(i / 12) % spots.length] : outer[i % outer.length]
     const x = k.x + range(-0.5, 0.5) * k.r, z = k.z + range(-0.5, 0.5) * k.r, s = range(0.4, 0.75)
     mesh.setMatrixAt(i, m.makeScale(s, s, s).setPosition(x, floor(x, z) + range(1.4, 3.2), z))
   }
@@ -838,7 +839,7 @@ export function createAnimals(say, touched) {
     createSchool({ count: 150, body: 'jelly', tip: 'lagoon', spread: 3.4, size: 0.85, side: 7, route: loop(2 * WIDE, 34 * WIDE, 15 * WIDE, 20 * WIDE, 0.1, 5.5) }),
     createSchool({ count: 60, body: 'coral', tip: 'foam', spread: 2.3, size: 0.62, side: -5.5, route: loop(-8 * WIDE, 66 * WIDE, 14 * WIDE, 14 * WIDE, -0.115, 4.5) }),
   ]
-  group.add(turtle.mesh, octopus.mesh, octopus.pearl, jelly.mesh, ray.mesh, whale.mesh, createResidents(300), crabs(), shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
+  group.add(turtle.mesh, octopus.mesh, octopus.pearl, jelly.mesh, ray.mesh, whale.mesh, createResidents(385), crabs(), shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
   return {
     group, schools, ray, whale, shoal, curious: curious.list, turtle: turtle.mesh, tourDone: turtle.done, jellies: jelly.list,
     crowd(share) {

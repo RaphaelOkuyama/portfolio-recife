@@ -5,12 +5,15 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { build, lathe, sweep, V, withGrow } from './shapes.js'
 import { gouache, tones } from './gouache.js'
-import { arches, cave, caveDark, caveRing, colliders, current, DEN, floor, inShip, mounds, NAME_Z, pathX, random, rockiness, SECRETS, SHIP, ship, STATION, WIDE } from './world.js'
+import { arches, BONES, cave, caveDark, caveRing, chimneys, colliders, current, DEN, edge, EDGE, floor, inShip, mounds, NAME_Z, pathX, random, rockiness, SECRETS, SHIP, ship, STATION, TEMPLE, WIDE } from './world.js'
 
 const { lerp, smoothstep } = MathUtils
 const rand = random(29)
 const range = (a, b) => a + rand() * (b - a)
 const UP = new Vector3(0, 1, 0)
+// A second dice for what was planted later, so the reef people know keeps its layout.
+const late = random(61)
+const among = (a, b) => a + late() * (b - a)
 
 export function lumpy(geometry, amount) {
   geometry.deleteAttribute('uv')
@@ -181,8 +184,8 @@ const urchin = () => mergeGeometries([
 ])
 
 // Paint. kin: tones that some colonies of the species wear instead, and how many. thin: how much sun shines through.
-// tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece.
-export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'tip', flex = 0, extra = '', tipAt = 0.55, vertexHead = '', move = '' }) => gouache({
+// tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece. deep: glows by day too, down where the sun does not reach.
+export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'tip', flex = 0, extra = '', tipAt = 0.55, vertexHead = '', move = '', deep = false }) => gouache({
   flex, vertexHead, move,
   fixed: { uBody: tones(body), uKin: tones(kin[0]), uTip: tones(tip), uLit: { value: new Color(lit) } },
   paint: /* glsl */ `
@@ -199,7 +202,7 @@ export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'ti
     // No two colonies mix the paint quite the same.
     base *= 1.0 + (fract(vSeed * 29.3) - 0.5) * vec3(0.16, 0.10, -0.12);
     col = mix(base, threeTones(uTip, light), tip);
-    glow = alive(uLit, vWorld) * max(${where}, 0.09);
+    glow = ${deep ? 'uLit * (0.6 + 0.4 * sin(uTime * 0.8 + vSeed * 40.0 + vGrow * 3.0)) * smoothstep(-20.0, -29.0, vWorld.y)' : 'alive(uLit, vWorld)'} * max(${where}, 0.09);
     ${body === 'moss' ? '' : 'glow = max(glow, sparks(vObj * 6.0, vWorld));'}
   `,
 })
@@ -231,6 +234,30 @@ const rubble = () => mergeGeometries(Array.from({ length: 7 }, (_, i) => {
     .translate(Math.cos(a) * d, r * 0.75, Math.sin(a) * d)
 }).map((g) => (g.computeVertexNormals(), g)))
 
+// The deep past the ship. Lantern coral: thin stalks that carry lights.
+const lantern = () => mergeGeometries(Array.from({ length: 6 }, (_, i) => {
+  const a = i * 2.4, h = among(1.3, 3), d = among(0.3, 0.8), at = (t) => V(Math.cos(a) * d * t ** 1.5, h * t - 0.15, Math.sin(a) * d * t ** 1.5)
+  return mergeGeometries([
+    sweep([0, 0.35, 0.7, 1].map(at), (t) => 0.045 - t * 0.015, 5, 0, 0.5),
+    ...[0.5, 0.68, 0.85, 1].map((t, k) => { const p = at(t), r = 0.07 + 0.05 * t, s = k % 2 ? 0.1 : -0.1; return withGrow(new SphereGeometry(r, 7, 5).scale(1, 1.35, 1).translate(p.x + (t < 1 ? s : 0), p.y, p.z + (t < 1 ? s * 0.6 : 0)), () => 1) }),
+  ])
+}))
+// Giant tube worms, white tubes with a red plume, crowded around the warm chimneys.
+const tubes = () => mergeGeometries(Array.from({ length: 9 }, (_, i) => {
+  const a = i * 2.4, d = 0.17 * Math.sqrt(i), h = among(1, 2.4) * (1 - d * 0.5), x = Math.cos(a) * d, z = Math.sin(a) * d
+  return mergeGeometries([
+    sweep([V(x, -0.2, z), V(x * 1.5, h * 0.55, z * 1.5), V(x * 1.9, h, z * 1.9)], (t) => 0.075 + t * 0.025, 7, 0, 0.6),
+    sweep([V(x * 1.9, h, z * 1.9), V(x * 2.1, h + 0.16, z * 2.1), V(x * 2.4, h + 0.4, z * 2.4), V(x * 2.5, h + 0.5, z * 2.5)], (t) => (t > 0.9 ? 0.02 : 0.07 + 0.07 * Math.sin(t * 3.4)), 7, 0.8, 1),
+  ])
+}))
+// Glass sponge: a vase of lace.
+const glass = () => mergeGeometries(Array.from({ length: 3 }, (_, i) => {
+  const a = i * 2.1, h = among(1, 2.1), r = among(0.22, 0.34), d = i ? 0.45 : 0
+  return withGrow(lathe([[r * 0.3, -0.2], [r * 0.5, h * 0.2], [r, h * 0.6], [r * 0.9, h * 0.85], [r * 1.25, h]], 16), (x, y) => Math.max(0, y / h)).rotateZ(-Math.cos(a) * d * 0.5).rotateX(Math.sin(a) * d * 0.5).translate(Math.cos(a) * d, 0, Math.sin(a) * d)
+}))
+
+// n: how many, over the first rocks and the sand between them. ship: more on the wreck.
+// rim: more wherever the bay is emptiest, its outer rocks included. deep: the same past the ship.
 const KINDS = {
   staghorn: { far: 0.2, make: staghorn, n: 125, size: [0.9, 1.9], paint: () => painted('coral', 'peach', { lit: '#4FF0C4', kin: ['azure', 0.22], tipAt: 0.86 }), solid: [1.1, 0.75] },
   brain: { far: 0.3, make: brain, n: 48, size: [0.6, 1.7], solid: [0.1, 0.9], paint: () => painted('moss', 'moss', { lit: '#4DFF9A', where: '1.0 - edge(0.055, maze)',
@@ -273,7 +300,15 @@ const KINDS = {
   cloud: { far: 0.22, make: cloud, n: 110, patch: [3, 2.2], ship: 8, size: [0.7, 1.35], paint: () => painted('anemone', 'ruby', { lit: '#FF7FC0', flex: 0.35, tipAt: 2, extra: 'light += (noise(vObj * 16.0) - 0.62) * 0.75 * step(0.7, vGrow);', kin: ['peach', 0.45] }) },
   pillars: { far: 0.24, make: pillars, n: 60, patch: [2, 3], size: [0.8, 1.7], solid: [0.8, 0.6], paint: () => painted('lagoon', 'foam', { lit: '#5FE0FF', kin: ['lime', 0.45], tipAt: 0.93, extra: 'light += 0.2 * edge(0.6, noise(vObj * 12.0)) - 0.06;' }) },
   rubble: { make: rubble, n: 420, patch: [5, 4.5], sandy: true, light: true, size: [0.7, 1.7], paint: () => painted('sand', 'foam', { lit: '#3C6F8C', kin: ['anemone', 0.3], tipAt: 2 }) },
+  lantern: { far: 0.17, make: lantern, n: 0, deep: 120, patch: [4, 2.4], size: [0.8, 1.6], paint: () => painted('whale', 'jelly', { lit: '#58E6FF', kin: ['wine', 0.3], deep: true, flex: 0.3, tipAt: 0.8 }) },
+  tubes: { far: 0.16, make: tubes, n: 0, deep: 64, patch: [5, 2.6], warm: true, size: [0.7, 1.35], paint: () => painted('foam', 'ruby', { lit: '#FF3B52', deep: true, flex: 0.12, tipAt: 0.7, where: 'tip * 0.55' }) },
+  glass: { make: glass, n: 0, deep: 64, patch: [3, 2.2], size: [0.8, 1.7], paint: () => painted('jelly', 'foam', { lit: '#8FD8FF', deep: true, tipAt: 0.94, where: 'max(tip, 0.16)', extra: `
+    vec2 lace = fract(vec2(atan(vNormalW.x, vNormalW.z) * 3.5 + vObj.y * 4.0, atan(vNormalW.x, vNormalW.z) * 3.5 - vObj.y * 4.0)) - 0.5;
+    if (max(abs(lace.x), abs(lace.y)) < 0.3 && vGrow < 0.93) discard;` }) },
 }
+// The same species again where the bay was bare.
+for (const [name, rim, deep = 0] of [['staghorn', 46], ['brain', 18], ['sponges', 22, 14], ['table', 16], ['anemone', 20], ['fan', 24, 26], ['kelp', 42], ['grass', 420], ['bush', 80, 24], ['lettuce', 60], ['cabbage', 24],
+  ['whips', 26, 30], ['worms', 30], ['crust', 80, 50], ['starfish', 12, 8], ['urchin', 16, 8], ['cloud', 34, 22], ['pillars', 20], ['rubble', 110, 130]]) Object.assign(KINDS[name], { rim, deep })
 
 const onSand = (tries) => {
   for (let i = 0; i < tries; i++) {
@@ -382,9 +417,19 @@ function scatter(group) {
   // Big corals keep clear of each other, so each one reads on its own.
   const taken = []
   const crowded = (x, z, r) => taken.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r)
+  // The octopus keeps its doorstep clear, and nothing hides the statue, the pearl or the cleaning station.
+  const kept = (x, z) => Math.hypot(x - DEN.x, z - DEN.z) > 5.4 && Math.hypot(x - STATION.x, z - STATION.z) > 2.4 &&
+    [[SECRETS.statue, 10], [SECRETS.pearl, 6]].every(([[a, b], r]) => Math.hypot(x - a, z - b) > r)
+  const lay = (mesh, i, x, z, s, upright, turn) => {
+    normal.set(floor(x - 0.5, z) - floor(x + 0.5, z), 1, floor(x, z - 0.5) - floor(x, z + 0.5)).normalize()
+    tilt.setFromUnitVectors(UP, normal.lerp(UP, upright ? 1 : 0.45).normalize())
+    q.setFromAxisAngle(UP, turn).premultiply(tilt)
+    mesh.setMatrixAt(i, m.compose(at.set(x, floor(x, z) - 0.06, z), q, scale.setScalar(s)))
+  }
+  const meshes = {}, spots = []
   for (const [name, kind] of Object.entries(KINDS)) {
     const wrecked = kind.ship ?? 0
-    const mesh = new InstancedMesh(kind.make(), kind.paint(), kind.n + wrecked)
+    const mesh = meshes[name] = new InstancedMesh(kind.make(), kind.paint(), kind.n + wrecked + (kind.rim ?? 0) + (kind.deep ?? 0))
     mesh.name = name
     let patch = null
     for (let i = 0; i < kind.n; i++) {
@@ -411,16 +456,10 @@ function scatter(group) {
         else taken.push({ x: spot[0], z: spot[1], r: s })
       }
       const [x, z] = spot
-      // The octopus keeps its doorstep clear, and nothing hides the statue, the pearl or the cleaning station.
-      const kept = Math.hypot(x - DEN.x, z - DEN.z) > 5.4 && Math.hypot(x - STATION.x, z - STATION.z) > 2.4 &&
-        [[SECRETS.statue, 10], [SECRETS.pearl, 6]].every(([[a, b], r]) => Math.hypot(x - a, z - b) > r)
-      s *= kept
-      const y = floor(x, z)
-      normal.set(floor(x - 0.5, z) - floor(x + 0.5, z), 1, floor(x, z - 0.5) - floor(x, z + 0.5)).normalize()
-      tilt.setFromUnitVectors(UP, normal.lerp(UP, name === 'kelp' ? 1 : 0.45).normalize())
-      q.setFromAxisAngle(UP, rand() * 6.28).premultiply(tilt)
-      mesh.setMatrixAt(i, m.compose(at.set(x, y - 0.06, z), q, scale.setScalar(s)))
-      if (kind.solid && s) colliders.push({ c: new Vector3(x, y + kind.solid[0] * s, z), r: kind.solid[1] * s, small: true })
+      s *= kept(x, z)
+      lay(mesh, i, x, z, s, name === 'kelp', rand() * 6.28)
+      if (s && name !== 'grass' && name !== 'rubble') spots.push([x, z])
+      if (kind.solid && s) colliders.push({ c: new Vector3(x, floor(x, z) + kind.solid[0] * s, z), r: kind.solid[1] * s, small: true })
     }
     // The wreck is a reef of its own: two in five on its deck, the rest around the hull and by the name.
     for (let i = 0; i < wrecked; i++) {
@@ -435,6 +474,44 @@ function scatter(group) {
       }
       mesh.setMatrixAt(kind.n + i, m.compose(at, q, scale.setScalar(s)))
     }
+  }
+  // Of a dozen places, the one farthest from anything already growing.
+  const barest = (free) => {
+    let best, room = -1
+    for (let n = 0; n < 12;) {
+      const x = among(-0.9, 0.9) * EDGE.rx, z = EDGE.z + among(-0.9, 0.9) * EDGE.rz
+      if (edge(x, z) > 0.9 || !free(x, z)) continue
+      n++
+      const near = spots.reduce((d, [a, b]) => Math.min(d, (a - x) ** 2 + (b - z) ** 2), Infinity)
+      if (near > room) { room = near; best = [x, z] }
+    }
+    return best
+  }
+  const shallow = (x, z) => z < 172 && isFree(x, z) && kept(x, z)
+  // The name, the chests, the writing, the temple and the bones stay in plain sight.
+  const abyss = (x, z) => z > 158 && isFree(x, z) && kept(x, z) && !(Math.abs(x) < 26 && z > 194 && z < 230) && !(Math.abs(x - SECRETS.okuyama[0]) < 17 && Math.abs(z - SECRETS.okuyama[1]) < 10) &&
+    Math.hypot(x - TEMPLE[0], z - TEMPLE[1]) > 11 && !(Math.abs(x - BONES[0]) < 11 && Math.abs(z - BONES[1]) < 4.5)
+  for (const [zone, free] of [['rim', shallow], ['deep', abyss]]) for (const [name, kind] of Object.entries(KINDS)) {
+    const [many, wide] = name === 'grass' ? [28, 3.4] : name === 'kelp' ? [6, 3] : kind.patch ?? [2, 2.4]
+    let start = kind.n + (kind.ship ?? 0) + (zone === 'deep' ? kind.rim ?? 0 : 0), patch
+    for (let i = 0; i < (kind[zone] ?? 0); i++) {
+      if (i % many === 0) {
+        const c = kind.warm && chimneys[Math.floor(late() * chimneys.length)]
+        patch = c ? [c.x, c.z] : barest(free)
+      }
+      const a = late() * 6.28, r = wide * Math.sqrt(late()), x = patch[0] + Math.cos(a) * r, z = patch[1] + Math.sin(a) * r
+      let s = among(...kind.size)
+      if (!free(x, z) || (kind.solid && crowded(x, z, s * 0.8))) s = 0
+      lay(meshes[name], start + i, x, z, s, name === 'kelp', late() * 6.28)
+      if (!s) continue
+      if (name !== 'grass' && name !== 'rubble') spots.push([x, z])
+      if (!kind.solid) continue
+      taken.push({ x, z, r: s })
+      colliders.push({ c: new Vector3(x, floor(x, z) + kind.solid[0] * s, z), r: kind.solid[1] * s, small: true })
+    }
+  }
+  for (const [name, kind] of Object.entries(KINDS)) {
+    const mesh = meshes[name]
     mesh.frustumCulled = false
     mesh.geometry.computeBoundingSphere()
     let far = null

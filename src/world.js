@@ -19,7 +19,8 @@ export function random(seed) {
 }
 
 export const pathX = (z) => 9 * WIDE * Math.sin((z / WIDE) * 0.045)
-const edge = (x, z) => Math.hypot(x / EDGE.rx, (z - EDGE.z) / EDGE.rz)
+// 0 at the heart of the bay, 1 on its rim.
+export const edge = (x, z) => Math.hypot(x / EDGE.rx, (z - EDGE.z) / EDGE.rz)
 
 const caveDistance = (x, z) => {
   const t = MathUtils.clamp((x - CAVE.x) * CAVE.dx + (z - CAVE.z) * CAVE.dz, -4, CAVE.length + 4)
@@ -49,9 +50,25 @@ export const mounds = (() => {
   return list
 })()
 
+// Rocks near the rim and by the entrance: x, z, radius, height. A list of its own, so nobody's home among the others moves.
+export const outer = [
+  [-18, -30, 5.5, 3], [8, -34, 5, 2.4], [30, -20, 5.5, 3.2], [-54, 26, 5.5, 3], [-62, 42, 6, 3.6], [-66, 64, 6.5, 4], [-69, 86, 6.5, 3.4],
+  [-34, 150, 6, 3.4], [-58, 154, 6, 3], [66, 92, 6.5, 3.8], [64, 118, 6.5, 3.4], [46, 132, 6, 3.6], [66, 140, 5.5, 3],
+].map(([x, z, r, h]) => ({ x, z, r, h }))
+// The rocks that reach each square of the floor: animals ask for the floor hundreds of times per frame.
+const CELL = 8, NONE = [], squares = new Map(), square = (x, z) => Math.floor(x / CELL) * 1000 + Math.floor(z / CELL)
+for (const m of [...mounds, ...outer]) {
+  const reach = m.r * 1.6 + CELL
+  for (let x = m.x - reach; x <= m.x + reach; x += CELL) for (let z = m.z - reach; z <= m.z + reach; z += CELL) {
+    const key = square(x, z)
+    squares.set(key, [...(squares.get(key) ?? NONE), m])
+  }
+}
+const hills = (x, z) => squares.get(square(x, z)) ?? NONE
+
 export function rockiness(x, z) {
   let k = 0
-  for (const m of mounds) {
+  for (const m of hills(x, z)) {
     const dx = x - m.x, dz = z - m.z, d = (dx * dx + dz * dz) / (m.r * m.r)
     if (d < 2.56) k = Math.max(k, Math.exp(-d * d))
   }
@@ -60,8 +77,7 @@ export function rockiness(x, z) {
 
 export function floor(x, z) {
   let y = depth(z) + Math.sin(x * 0.07) * 1.1 + Math.cos(z * 0.06 + x * 0.03) * 1.2 + Math.sin(x * 0.21 + z * 0.17) * 0.3
-  for (const m of mounds) {
-    // Squared distances: animals ask for the floor hundreds of times per frame.
+  for (const m of hills(x, z)) {
     const dx = x - m.x, dz = z - m.z, d = (dx * dx + dz * dz) / (m.r * m.r)
     if (d < 2.56) y += m.h * Math.exp(-d * d) * (1 + 0.18 * Math.sin(x * 0.9) * Math.cos(z * 1.1))
   }
@@ -164,8 +180,20 @@ export function flow(p, out) {
 export function boundary(p, out) {
   const e = edge(p.x, p.z)
   out.set(-p.x / EDGE.rx, 0, -(p.z - EDGE.z) / EDGE.rz).normalize()
-  return Math.max(0, e - 0.93) * 60
+  return Math.max(0, e - 1) * 60
 }
+// Past this someone comes to bring the visitor back, see escape.js. The push above only catches what leaps over it.
+export const LIMIT = 0.95
+
+// What lies in the deep, past the ship. A temple, chimneys (x, z, height, width) and the bones of a whale.
+export const TEMPLE = [39, 199], BONES = [-14, 170]
+export const chimneys = (() => {
+  const rand = random(83)
+  return [[-54, 168], [52, 181], [-42, 205]].flatMap(([x, z]) => Array.from({ length: 5 }, (_, i) => {
+    const a = i * 2.4, d = i ? 1.6 + rand() * 1.8 : 0
+    return { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, h: (i ? 1.8 : 5) + rand() * 2, r: 0.55 + rand() * 0.35 }
+  }))
+})()
 
 // The octopus lives on top of the mound closest to the turtle's route.
 export const DEN = (() => {

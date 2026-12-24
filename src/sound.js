@@ -66,6 +66,10 @@ export function createSound() {
   }
   return {
     splash: (loud = 2.2) => rumble(2600, 500, 0.9, loud),
+    // Something huge moves, a mouth shuts, a trident strikes the ground.
+    deep: (long = 3) => rumble(60, 38, long, 3),
+    gulp: () => rumble(700, 60, 0.8, 3),
+    blow() { rumble(420, 40, 2.6, 3.4); rumble(1800, 200, 1.6, 1.4, 0.05) },
     thunder: () => rumble(160, 45, 3.5, 2.6, 1.1),
     // The whale: three long, sliding notes, far away.
     song() {

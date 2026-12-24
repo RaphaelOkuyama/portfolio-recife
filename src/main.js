@@ -9,6 +9,8 @@ import { shared } from './gouache.js'
 import { applyDaylight, callStorm, weather } from './daylight.js'
 import { createWreck } from './wreck.js'
 import { createSecrets } from './secrets.js'
+import { createDeep } from './deep.js'
+import { createEscape } from './escape.js'
 import { t } from './lang.js'
 import { progress } from './loader.js'
 import { createMap } from './map.js'
@@ -56,11 +58,12 @@ const animals = createAnimals((text) => {
 await progress(0.5)
 const wreck = createWreck()
 const secrets = createSecrets()
+const deep = createDeep()
 await progress(0.6)
 const reef = createReef()
 await progress(0.75)
 const fauna = createFauna(reef)
-scene.add(reef, wreck.group, secrets.group, animals.group, fauna.group, sea.group, fish.mesh)
+scene.add(reef, wreck.group, secrets.group, deep, animals.group, fauna.group, sea.group, fish.mesh)
 const solid = world.colliders.filter((c) => !c.small)
 
 // Controls
@@ -107,7 +110,7 @@ const waits = (place) => place?.kind === 'secret' && wreck.missing() > 0
 const framing = { place: null, time: 0, much: 0 }
 const FRAMING = 0.6
 function openNear() {
-  if (!near || stage !== 'swimming' || panelOpen() || photo.on() || waits(near)) return
+  if (!near || stage !== 'swimming' || panelOpen() || photo.on() || escape.holds() || waits(near)) return
   seen.add(near.id)
   if (near.kind === 'project') {
     if (framing.place || calm.matches) return showFramed(near.id)
@@ -152,7 +155,7 @@ const photo = createPhoto({
 })
 const photoButton = document.querySelector('#photo')
 function takePhoto() {
-  if (stage !== 'swimming' || framing.place || panelOpen() || photo.on()) return
+  if (stage !== 'swimming' || framing.place || panelOpen() || photo.on() || escape.holds()) return
   keys.clear()
   stick.rest()
   document.exitPointerLock?.()
@@ -170,7 +173,7 @@ addEventListener('keydown', (e) => {
 })
 
 function showNear() {
-  near = stage === 'swimming' ? wreck.near(swim.pos) : null
+  near = stage === 'swimming' && !escape.holds() ? wreck.near(swim.pos) : null
   const left = wreck.missing()
   prompt.classList.toggle('on', !!near)
   if (!near) return
@@ -287,6 +290,11 @@ addEventListener('resize', resize)
 
 // Camera rig
 const rig = { yaw: look.yaw, pitch: look.pitch, distance: 5.4, focus: swim.pos.clone(), roll: 0, air: 0 }
+const escape = createEscape({
+  swim, look, rig, sea, sound, dusk: document.querySelector('.dusk'), calm: () => calm.matches,
+  hide: [sea.group, reef, wreck.group, secrets.group, deep, animals.group, fauna.group],
+})
+scene.add(escape.group)
 const view = new Vector3()
 const input = { dir: new Vector3(), speed: SPEED.cruise }
 const away = new Vector3()
@@ -296,7 +304,7 @@ function update(dt) {
   shared.uTime.value += dt
   shared.uSway.value = calm.matches ? 0.35 : 1
   const below = stage === 'swimming'
-  const free = below && !panelOpen() && !framing.place
+  const free = below && !panelOpen() && !framing.place && !escape.holds()
   const ahead = free ? keys.has('KeyW') - keys.has('KeyS') + stick.y : 0
   const strafe = free ? keys.has('KeyD') - keys.has('KeyA') + stick.x : 0
 
@@ -308,7 +316,8 @@ function update(dt) {
   if (stick.x || stick.y) input.speed *= Math.max(0.35, Math.hypot(stick.x, stick.y))
   input.twirl = !calm.matches
   const flew = swim.leap === 2
-  stepSwim(swim, input, dt, world)
+  escape.update(dt, free)
+  if (!escape.holds()) stepSwim(swim, input, dt, world)
   if (flew !== (swim.leap === 2)) {
     sea.splash(swim.pos)
     sea.burst(away.copy(swim.pos).setY(SURFACE - 1))
@@ -339,7 +348,7 @@ function update(dt) {
   rig.pitch += (look.pitch - rig.pitch) * ease(18, dt)
   rig.focus.lerp(swim.pos, ease(8, dt))
   rig.distance = lerp(rig.distance, lerp(5.2 + Math.min(1, v / SPEED.cruise) * 0.8, 3.8, snug), ease(2.5, dt))
-  rig.roll = lerp(rig.roll, calm.matches || swim.leap === 2 ? 0 : swim.roll * 0.12, ease(5, dt))
+  rig.roll = lerp(rig.roll, calm.matches || swim.leap === 2 || escape.holds() ? 0 : swim.roll * 0.12, ease(5, dt))
 
   heading(rig.yaw, rig.pitch, view)
   camera.position.copy(rig.focus).addScaledVector(view, -rig.distance)
@@ -407,7 +416,7 @@ function plunge(dt) {
 }
 
 await progress(0.85)
-bakeShade(renderer, scene, [reef, wreck.group, secrets.group], weak ? 1024 : 2048)
+bakeShade(renderer, scene, [reef, wreck.group, secrets.group, deep], weak ? 1024 : 2048)
 
 // Includes the ray and the whale, still hidden, so their first visit does not stutter.
 await renderer.compileAsync(scene, camera)
@@ -433,4 +442,4 @@ renderer.setAnimationLoop((now) => {
   draw()
 })
 
-if (import.meta.env.DEV) window.__recife = { scene, animals, fauna, wreck, secrets, seen, startDive, callStorm, shared, camera, stage: () => stage, swim, look, rig, keys, stick, renderer, level: () => level, update, render: draw }
+if (import.meta.env.DEV) window.__recife = { scene, animals, fauna, wreck, secrets, seen, escape, startDive, callStorm, shared, camera, stage: () => stage, swim, look, rig, keys, stick, renderer, level: () => level, update, render: draw }

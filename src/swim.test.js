@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Matrix4, Vector3 } from 'three'
 import { createSwim, stepSwim, SPEED } from './swim.js'
-import { cave, caveDark, current, EDGE, floor, pathX, inShip, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
+import { cave, caveDark, current, edge, EDGE, floor, mounds, outer, pathX, inShip, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
 import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
 import { shared } from './gouache.js'
 import { coarse, createReef } from './reef.js'
@@ -12,6 +12,8 @@ import { createFauna } from './fauna.js'
 import { createWreck } from './wreck.js'
 import { about, contacts, finds, projects } from './content.js'
 import { createSecrets, writing } from './secrets.js'
+import { createDeep } from './deep.js'
+import { createEscape, refuge } from './escape.js'
 import { muffle } from './sound.js'
 
 const open = { floor: () => -1000, ceiling: 1000, boundary: () => 0, flow: () => 0, colliders: [] }
@@ -96,6 +98,14 @@ test('the path stays open from the start to the ship, inside the bounds', () => 
   }
 })
 
+test('the floor counts every rock that reaches a point', () => {
+  for (const m of [...mounds, ...outer]) for (let a = 0; a < 6.28; a += 0.5) for (const k of [0, 0.7, 1.5]) {
+    const x = m.x + Math.cos(a) * m.r * k, z = m.z + Math.sin(a) * m.r * k
+    const all = Math.max(...[...mounds, ...outer].map((o) => { const d = ((x - o.x) ** 2 + (z - o.z) ** 2) / o.r ** 2; return d < 2.56 ? Math.exp(-d * d) : 0 }))
+    assert.ok(rockiness(x, z) >= all - 1e-9, `${x} ${z}`)
+  }
+})
+
 test('daylight blends without jumps, midnight included', () => {
   for (let h = 0; h < 24; h += 0.1) {
     const a = skyAt(h), b = skyAt((h + 0.1) % 24)
@@ -172,7 +182,7 @@ test('fauna: everyone lives above the sand, under the surface and inside the bay
       mesh.getMatrixAt(i, m)
       at.setFromMatrixPosition(m)
       assert.ok(at.y >= floor(at.x, at.z) - 0.01 && at.y <= SURFACE, `${mesh.name} at ${at.toArray()}`)
-      assert.ok(world.boundary(at, new Vector3()) < 4, `${mesh.name} out of the bay`)
+      assert.ok(edge(at.x, at.z) < 1, `${mesh.name} out of the bay`)
       if (path[i * 4 + 1] && path[i * 4] > 2) for (let a = 0; a < 6.3; a += 0.4) {
         assert.ok(at.y > floor(at.x + Math.cos(a) * path[i * 4], at.z + Math.sin(a) * path[i * 4]) + 0.5, `${mesh.name} swims into the ground`)
       }
@@ -289,6 +299,42 @@ test('the storm comes, strikes and gives the light back', () => {
   }
   assert.ok(bolts >= 2 && bolts <= 6 && dimmest < sun * 0.3)
   assert.ok(Math.abs(shared.uSunny.value - sun) < 1e-6 && shared.uFlash.value < 0.01)
+})
+
+test('every body wave runs from the head to the tail', async () => {
+  const { readFileSync } = await import('node:fs')
+  const code = ['animals', 'fauna', 'escape'].map((f) => readFileSync(`src/${f}.js`, 'utf8')).join('\n')
+  // Heads are at +z, so sin(time + z) travels toward the tail and sin(time - z) swims backward.
+  const waves = code.match(/sin\([^()]*(uTime|beat)[^()]*[+-] p\.z \* [\d.]+\)/g)
+  assert.ok(waves.length >= 8, `${waves.length} waves`)
+  for (const w of waves) assert.ok(w.includes('+ p.z'), w)
+})
+
+test('whoever leaves the bay is brought back to open water, from any side and more than once', () => {
+  createReef()
+  createDeep()
+  const big = world.colliders.filter((c) => !c.small)
+  const none = () => {}, dusk = { style: {} }, went = new Set()
+  for (const calm of [false, true]) for (let a = 0; a < 6.28; a += 0.21) {
+    const s = createSwim(new Vector3(Math.cos(a) * EDGE.rx * 0.93, 0, EDGE.z + Math.sin(a) * EDGE.rz * 0.93)), look = { yaw: 0, pitch: 0 }
+    s.pos.y = Math.min(SURFACE - 2, floor(s.pos.x, s.pos.z) + 5)
+    const escape = createEscape({ swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, gulp: none, blow: none, splash: none }, dusk, calm: () => calm })
+    for (let time = 0; time < 2; time++) {
+      const out = new Vector3(Math.cos(a) * EDGE.rx, 0, Math.sin(a) * EDGE.rz).normalize(), input = { dir: out, speed: SPEED.fast }
+      let left = 0, held = 0
+      while (!escape.holds() && left++ < 60 * 20) { escape.update(1 / 60, true); if (!escape.holds()) stepSwim(s, input, 1 / 60, world) }
+      assert.ok(escape.holds(), `no one came at ${a}`)
+      while (escape.holds() && held++ < 60 * 12) escape.update(1 / 60, false)
+      went.add(escape.god.visible + ' ' + escape.gulper.visible)
+      assert.ok(held < 60 * 9, `held for ${held / 60} s`)
+      assert.ok(edge(s.pos.x, s.pos.z) < 0.86, `left at ${s.pos.toArray()}`)
+      assert.ok(s.pos.y > floor(s.pos.x, s.pos.z) + 0.5 && s.pos.y < SURFACE - 1, `at ${s.pos.toArray()}`)
+      for (const { c, r } of big) assert.ok(s.pos.distanceTo(c) > r + 0.5, `inside a rock at ${a}`)
+    }
+    const at = refuge(s.pos)
+    assert.ok(Number.isFinite(at.x + at.y + at.z) && dusk.style.opacity <= 1)
+  }
+  assert.equal(went.size, 2)
 })
 
 test('secrets: off the route, inside the bay, and the characters lie clear on open sand', () => {
