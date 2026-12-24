@@ -412,6 +412,8 @@ function sand() {
       float grain = (noise(vec3(vWorld.xz * vec2(1.2, 4.0), 0.0)) - 0.5) * 0.12;
       float dune = light * 0.58 + sin(vWorld.z * 1.5 + vWorld.x * 0.5 + wind) * 0.15 * near + grain + web * 0.32 * near;
       col = threeTones(uTone, dune);
+      // The web of light stays visible even where the sand is already pale.
+      col = mix(col, uTone[2] * 1.12, web * 0.5 * near);
       float rough = (noise(vWorld * vec3(1.0, 2.5, 1.0)) - 0.5) * 0.3;
       vec3 rock = threeTones(uRock, light + rough + web * 0.3);
       rock = mix(rock, threeTones(uMoss, light + rough - 0.12), edge(0.62, noise(vWorld * 0.55) * 0.7 + N.y * 0.35));

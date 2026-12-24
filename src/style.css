@@ -42,6 +42,7 @@ kbd {
   transition: opacity .35s, visibility .35s;
 }
 .intro h1 { font: 400 clamp(2.9rem, 8vw, 6.5rem)/.92 'Bagel Fat One', sans-serif; text-wrap: balance; }
+.intro h1 { text-shadow: 0 0 .45em rgb(11 42 69 / .6), 0 0 .12em rgb(11 42 69 / .45); }
 /* The sun's reflection moves behind this line, so it carries its own dark ground. */
 .intro p {
   width: fit-content; margin-top: 1rem; padding: .6rem 1.1rem .7rem; font-size: clamp(1.125rem, 2vw, 1.5rem); line-height: 1.35;
@@ -84,6 +85,8 @@ kbd {
 }
 .tools :is(button, a) { text-decoration: none; }
 .tools :is(button, a):hover, .close:hover, .quiet:hover { background: #fff; }
+/* Dark against the pale sky, light under water. */
+body:not(.under) .tools :is(button, a):not(:hover) { color: var(--foam); background: var(--ink); }
 .chart { position: fixed; right: var(--right); top: var(--top); text-align: right; opacity: 0; transition: opacity .5s; pointer-events: none; }
 .under .chart { opacity: 1; }
 #map { display: block; width: 132px; height: 236px; margin-left: auto; }
