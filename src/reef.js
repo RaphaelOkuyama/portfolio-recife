@@ -1,5 +1,5 @@
 import {
-  Box3, BufferGeometry, Color, Float32BufferAttribute, Frustum, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry,
+  Box3, BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, Frustum, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry,
   MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, Sphere, SphereGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -39,7 +39,9 @@ function staghorn() {
     const mid = from.clone().lerp(to, 0.5).add(bend)
     const last = level === DEPTH
     const end = to.clone().addScaledVector(dir, radius * 0.7)
-    parts.push(sweep([from, mid, to, end], (t) => radius * (t > 0.9 ? 0.05 : lerp(1, 0.72, t)), 6, (level - 1) / DEPTH, level / DEPTH))
+    // One bent branch with a round tip, not a stack of prisms.
+    const line = new CatmullRomCurve3([from, mid, to]).getPoints(5)
+    parts.push(sweep([...line, to.clone().lerp(end, 0.6), end], (t) => radius * (t > 0.99 ? 0.08 : t > 0.8 ? 0.55 : lerp(1.05, 0.78, t) + 0.05 * Math.sin(t * 19 + level)), level < 3 ? 8 : 6, (level - 1) / DEPTH, level / DEPTH))
     if (last) return
     const n = level === 1 ? 4 : rand() < 0.45 ? 3 : 2
     const spin = rand() * 6.28
@@ -135,10 +137,10 @@ function bush() {
 }
 // Ruffled leaves around a centre: sea lettuce when soft, cabbage coral when stiff.
 const ruffle = (n, tall, open, waves) => () => mergeGeometries(Array.from({ length: n }, (_, i) => {
-  const pos = [], grow = [], index = [], A = 9, R = 4, turn = i * 2.4, lean = open * (0.4 + (i / n) * 0.9), wide = range(0.8, 1.2)
+  const pos = [], grow = [], index = [], A = 24, R = 6, turn = i * 2.4, lean = open * (0.4 + (i / n) * 0.9), wide = range(0.8, 1.2)
   for (let r = 0; r <= R; r++) for (let a = 0; a <= A; a++) {
     const t = r / R, k = (a / A - 0.5) * 2
-    const x = k * wide * t * (1 - 0.25 * k * k * t), out = t * lean + 0.1 + Math.sin(a * waves + i) * 0.13 * t * t
+    const x = k * wide * t * (1 - 0.25 * k * k * t), out = t * lean + 0.1 + Math.sin((a / A) * 9 * waves + i) * 0.15 * t * t
     pos.push(x * Math.cos(turn) - out * Math.sin(turn), tall * t * (1 - 0.28 * k * k) - 0.08, x * Math.sin(turn) + out * Math.cos(turn))
     grow.push(t)
     if (r < R && a < A) { const q = r * (A + 1) + a, w = q + A + 1; index.push(q, w, q + 1, q + 1, w, w + 1) }
@@ -162,7 +164,7 @@ const worms = () => mergeGeometries(Array.from({ length: 5 }, (_, i) => {
 // Low crust of polyps that spreads over the rock.
 const crust = () => mergeGeometries(Array.from({ length: 11 }, (_, i) => {
   const a = i * 2.4, d = 0.24 * Math.sqrt(i), r = range(0.14, 0.24)
-  return withGrow(new SphereGeometry(r, 8, 4, 0, 6.2832, 0, 1.75).translate(Math.cos(a) * d, 0.02, Math.sin(a) * d), (x, y) => y / r)
+  return withGrow(new SphereGeometry(r, 12, 6, 0, 6.2832, 0, 1.75).translate(Math.cos(a) * d, 0.02, Math.sin(a) * d), (x, y) => y / r)
 }))
 function starfish() {
   const pos = [0, 0.16, 0], grow = [0], index = []
@@ -193,6 +195,12 @@ export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'ti
     if (distance(cameraPosition, vWorld) < 1.4 + 2.2 * noise(vWorld * 3.0)) discard;
     light += (vSeed - 0.5) * 0.12 + web * 0.4 + (vGrow - 0.4) * 0.16;
     light += (noise(vWorld * vec3(3.0, 7.0, 3.0)) - 0.5) * 0.16;
+    float near = smoothstep(24.0, 9.0, distance(cameraPosition, vWorld));
+    // Cups of the polyps, or veins on what is soft.
+    if (near > 0.0) {
+      float cup = noise(vObj * 21.0 + vSeed * 9.0);
+      light += near * (0.17 * edge(0.64, cup) - 0.10 * (1.0 - edge(0.26, cup)));
+    }
     float tip = edge(${tipAt.toFixed(2)}, vGrow + (noise(vWorld * 5.0) - 0.5) * 0.22);
     // Less light reaches down between the branches.
     light -= 0.2 * (1.0 - smoothstep(0.0, 0.45, vGrow));
@@ -201,6 +209,9 @@ export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'ti
     vec3 base = ${kin[1] ? `fract(vSeed * 13.7) < ${kin[1].toFixed(2)} ? threeTones(uKin, light) : ` : ''}threeTones(uBody, light);
     // No two colonies mix the paint quite the same.
     base *= 1.0 + (fract(vSeed * 29.3) - 0.5) * vec3(0.16, 0.10, -0.12);
+    // Cool and deep at the foot, warm toward the light; and each corner of the bay leans to a hue of its own.
+    base *= mix(vec3(0.80, 0.82, 1.04), vec3(1.10, 1.04, 0.95), smoothstep(0.0, 0.8, vGrow));
+    base *= 1.0 + sin(vWorld.x * 0.09 + 2.0 * sin(vWorld.z * 0.05)) * vec3(0.10, -0.03, -0.08);
     col = mix(base, threeTones(uTip, light), tip);
     glow = ${deep ? 'uLit * (0.6 + 0.4 * sin(uTime * 0.8 + vSeed * 40.0 + vGrow * 3.0)) * smoothstep(-20.0, -29.0, vWorld.y)' : 'alive(uLit, vWorld)'} * max(${where}, 0.09);
     ${body === 'moss' ? '' : 'glow = max(glow, sparks(vObj * 6.0, vWorld));'}
@@ -282,7 +293,7 @@ const KINDS = {
   kelp: { make: () => clump(5, 0.7, () => ribbon(range(5, 8.5), 0.26, 22, 0.35)), n: 108, size: [0.7, 1.3], paint: () => painted('moss', 'moss', { lit: '#46D890', kin: ['lime', 0.25], thin: 0.45, where: 'smoothstep(0.55, 0.95, fract(vGrow * 5.0 - uTime * 0.16 + vSeed)) * (0.35 + 0.65 * edge(0.55, N.y * 0.5 + 0.5))', flex: 1.5 }) },
   grass: { make: () => clump(9, 0.5, () => ribbon(range(0.6, 1.4), 0.05, 5, 0.08)), n: 1500, light: true, size: [0.8, 1.6], paint: () => painted('moss', 'moss', { lit: '#5FE8A0', kin: ['lime', 0.3], thin: 0.35, where: 'edge(0.8, vGrow) * 0.6', flex: 0.35 }) },
   bush: { make: bush, n: 230, patch: [7, 2.2], ship: 16, light: true, size: [0.8, 1.7], paint: () => painted('ruby', 'coral', { lit: '#FF6A78', thin: 0.4, where: 'tip * 0.6', flex: 0.5, tipAt: 0.8 }) },
-  lettuce: { make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'lime', { lit: '#8CFF9A', thin: 0.35, where: 'edge(0.9, vGrow)', flex: 0.3 }) },
+  lettuce: { far: 0.22, make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'lime', { lit: '#8CFF9A', thin: 0.35, where: 'edge(0.9, vGrow)', flex: 0.3 }) },
   cabbage: { far: 0.24, make: ruffle(9, 0.8, 1.1, 1.4), n: 70, patch: [3, 2.6], ship: 4, size: [0.9, 1.9], solid: [0.4, 0.7], paint: () => painted('peach', 'foam', { lit: '#5AC8FF', kin: ['lagoon', 0.45], thin: 0.25, tipAt: 0.9 }) },
   whips: { far: 0.2, make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', kin: ['ruby', 0.4], flex: 0.55, tipAt: 0.93 }) },
   worms: { far: 0.17, make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', { lit: '#7FE8FF',
@@ -348,7 +359,7 @@ export function coarse(g, cell) {
 // Draws only the plants in sight. Far ones use a lighter shape and shrink into the fog instead of popping.
 const plants = [], ground = []
 const frustum = new Frustum(), sight = new Matrix4(), one = new Matrix4(), ball = new Sphere()
-const FAR = 40, HAZE = 170
+const FAR = 32, HAZE = 170
 const was = { at: new Vector3(Infinity), turn: new Quaternion(), zoom: 0, detail: 0 }
 export function cullPlants(camera, detail) {
   camera.updateMatrixWorld()
@@ -529,13 +540,21 @@ function scatter(group) {
   }
 }
 
+// Small strokes over rock and moss, for whoever swims close.
+const DABS = /* glsl */ `float dabs(vec3 at) {
+  float near = smoothstep(30.0, 10.0, distance(cameraPosition, at));
+  if (near <= 0.0) return 0.0;
+  float dab = noise(at * vec3(3.8, 5.6, 3.8));
+  return near * (0.20 * edge(0.60, dab) - 0.06 - 0.10 * (1.0 - edge(0.2, dab)));
+}`
 const stone = () => gouache({
+  head: DABS,
   fixed: { uTone: tones('rock'), uMoss: tones('moss') },
   paint: /* glsl */ `
     float inside = caveDark(vWorld);
-    light += (noise(vWorld * vec3(1.2, 3.5, 1.2)) - 0.5) * 0.28 + web * 0.3;
+    light += (noise(vWorld * vec3(1.2, 3.5, 1.2)) - 0.5) * 0.28 + web * 0.3 + dabs(vWorld);
     float moss = edge(0.6, N.y * 0.75 + noise(vWorld * 0.9) * 0.4) * (1.0 - inside);
-    col = mix(threeTones(uTone, light), threeTones(uMoss, light - 0.1), moss);
+    col = mix(threeTones(uTone, light), threeTones(uMoss, light - 0.1) * (0.9 + 0.35 * noise(vWorld * 0.6 + 3.0)), moss);
     glow = colonies(vWorld) * max(inside * 0.8, NIGHT * 0.5);
   `,
 })
@@ -591,7 +610,7 @@ function sand() {
     fixed: { uTone: tones('sand'), uRock: tones('rock'), uMoss: tones('moss'), uPink: tones('anemone'), uRuby: tones('wine') },
     vertexHead: 'attribute float aFoot; varying float vFoot;',
     move: 'vFoot = aFoot;',
-    head: 'varying float vFoot;',
+    head: `${DABS} varying float vFoot;`,
     paint: /* glsl */ `
       float wind = noise(vec3(vWorld.xz * 0.12, 3.0)) * 6.0;
       float near = smoothstep(60.0, 10.0, distance(cameraPosition, vWorld));
@@ -609,8 +628,9 @@ function sand() {
       float split = (texture(uWeb, (beam + 0.16) / 9.0).r - texture(uWeb, (beam - 0.16) / 9.0).r) * near * uSunny * smoothstep(-24.0, -8.0, vWorld.y);
       col += clamp(split, -0.6, 0.6) * vec3(0.16, 0.03, -0.14);
       float rough = (noise(vWorld * vec3(1.0, 2.5, 1.0)) - 0.5) * 0.3;
+      if (vGrow > 0.1) rough += dabs(vWorld);
       vec3 rock = threeTones(uRock, light + rough + web * 0.3);
-      rock = mix(rock, threeTones(uMoss, light + rough - 0.12), edge(0.62, noise(vWorld * 0.55) * 0.7 + N.y * 0.35));
+      rock = mix(rock, threeTones(uMoss, light + rough - 0.12) * (0.88 + 0.4 * noise(vWorld * 0.6 + 3.0)), edge(0.62, noise(vWorld * 0.55) * 0.7 + N.y * 0.35));
       // Pink and red crusts, so no rock is a single green.
       float wide = noise(vWorld * 0.42 + 20.0) * 0.72, fine = noise(vWorld * 2.1) * 0.28;
       rock = mix(rock, threeTones(uPink, light + rough), edge(0.72, wide + fine));

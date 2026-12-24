@@ -1,9 +1,10 @@
 import {
+  CatmullRomCurve3,
   Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, SphereGeometry, Vector3, Euler,
   Float32BufferAttribute,
 } from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { gouache, night, shared, tones } from './gouache.js'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { FISHY, gouache, night, shared, tones } from './gouache.js'
 import { ball, both, build, lathe, part, sweep, V, withGrow } from './shapes.js'
 import { t } from './lang.js'
 import { thin } from './reef.js'
@@ -14,6 +15,8 @@ const { clamp, lerp, smoothstep } = MathUtils
 const rand = random(71)
 const range = (a, b) => a + rand() * (b - a)
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
+
+const bent = (points, n) => new CatmullRomCurve3(points).getPoints(n)
 
 const PARTS = 'attribute float aPart; varying float vRaw;'
 // Interpolation leaves the value slightly off, so round it before comparing.
@@ -35,17 +38,31 @@ const TALES = [
   t('A leste do navio mora uma ostra maior do que eu.', 'East of the ship lives an oyster bigger than me.'),
 ]
 
+// A high dome with a keel and a flared rim over a rounder, shallower belly.
+function carapace() {
+  const g = ball(1, 0, 0, 0, 1.22, 1, 1.6, 44)
+  g.deleteAttribute('normal')
+  const shell = mergeVertices(g), p = shell.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), flare = 1 + 0.09 * Math.exp(-((y / 0.16) ** 2))
+    p.setXYZ(i, x * flare, y > 0 ? y ** 1.12 * 1.08 + 0.07 * y * Math.exp(-((x / 0.2) ** 2)) : y * 0.5, z * flare)
+  }
+  shell.computeVertexNormals()
+  return shell
+}
 // Turtle: swims ahead along the route, waits for the visitor and says a line at each stop. Then it travels on its own.
 function createTurtle(say) {
   const geometry = mergeGeometries([
-    part(0, ball(1, 0, 0, 0, 1.25, 0.56, 1.6, 36)),
-    part(1, sweep([V(0, -0.02, 1.2), V(0, 0.08, 1.7), V(0, 0.16, 2.05)], (t) => lerp(0.34, 0.24, t), 12)),
+    part(0, carapace()),
+    // Shoulders, hips and neck, so the limbs come out of a body.
+    part(1, ball(0.5, 0, -0.12, 1.02, 1.75, 0.72, 1, 20)), part(1, ball(0.42, 0, -0.14, -1.1, 1.6, 0.7, 1, 18)),
+    part(1, sweep([V(0, -0.06, 1.1), V(0, 0.06, 1.65), V(0, 0.16, 2.05)], (t) => lerp(0.44, 0.27, t), 16)),
     part(1, ball(0.37, 0, 0.17, 2.18, 0.86, 0.84, 1.3)),
     part(1, sweep([V(0, -0.05, -1.4), V(0, -0.08, -1.75), V(0, -0.1, -2)], (t) => lerp(0.16, 0.01, t), 8)),
-    ...both((s) => part(2, sweep([V(0.75, 0, 0.9), V(1.4, 0, 1.1), V(2, 0, 0.75), V(2.4, 0, 0.1), V(2.6, 0, -0.45)].map((p) => p.setX(p.x * s)),
-      (t) => 0.5 * Math.sin(Math.PI * (0.22 + t * 0.74)), 12).scale(1, 0.24, 1))),
-    ...both((s) => part(3, sweep([V(0.6, 0, -1.05), V(1.05, 0, -1.55), V(1.3, 0, -2.1)].map((p) => p.setX(p.x * s)),
-      (t) => 0.32 * Math.sin(Math.PI * (0.25 + t * 0.7)), 10).scale(1, 0.24, 1))),
+    ...both((s) => part(2, sweep(bent([V(0.75, 0, 0.9), V(1.4, 0, 1.1), V(2, 0, 0.75), V(2.4, 0, 0.1), V(2.6, 0, -0.45)].map((p) => p.setX(p.x * s)), 14),
+      (t) => 0.5 * Math.sin(Math.PI * (0.22 + t * 0.74)), 16).scale(1, 0.5, 1))),
+    ...both((s) => part(3, sweep(bent([V(0.6, 0, -1.05), V(1.05, 0, -1.55), V(1.3, 0, -2.1)].map((p) => p.setX(p.x * s)), 10),
+      (t) => 0.32 * Math.sin(Math.PI * (0.25 + t * 0.7)), 14).scale(1, 0.5, 1))),
     ...both((s) => part(4, ball(0.085, s * 0.285, 0.26, 2.36, 0.6, 1, 1, 12))),
   ])
   const uBeat = { value: 0 }
@@ -73,6 +90,11 @@ function createTurtle(say) {
         vec2 h = abs(dot(a, a) < dot(b, b) ? a : b);
         float hex = max(dot(h, vec2(0.5, 0.866)), h.x);
         col = threeTones(uShell, light - 0.12 * edge(0.25, hex) + 0.08);
+        // Each scute has its own tone and rays that run out from its middle.
+        vec2 own = dot(a, a) < dot(b, b) ? a : b, id = q - own;
+        float fan = noise(vec3(atan(own.x, own.y) * 2.6 + id.x * 9.0, id.y * 7.0, 2.0));
+        col *= 0.94 + 0.16 * hash(vec3(floor(id * 4.0 + 0.5), 1.0));
+        col = mix(col, uShell[2], edge(0.6, fan) * smoothstep(0.46, 0.16, hex) * 0.55);
         col = mix(col, uShell[0] * 0.6, edge(0.452, hex));
         glow = alive(uPlankton * 0.55, vWorld) * edge(0.452, hex);
         // Marks of its journeys.
@@ -90,6 +112,8 @@ function createTurtle(say) {
         vec3 g = vObj * 5.5;
         float spot = length(fract(g.xz + 0.37 * floor(g.zx)) - 0.5) - 0.3 * hash(floor(vec3(g.x, 1.0, g.z)));
         col = mix(uSkin[0], skin, edge(0.0, spot));
+        // Dark plates along the front of the flippers, a pale underside.
+        col = mix(threeTones(uSkin, light * 1.5 + 0.12) * vec3(1.0, 0.98, 0.93), col, edge(-0.05, N.y + 0.25));
       }
     `,
   }))
@@ -133,10 +157,11 @@ function createTurtle(say) {
 }
 
 // School: every fish holds a place around a moving centre and steers away from the visitor.
-const smallFish = () => {
-  const pts = [0.5, 0.36, 0.1, -0.2, -0.42].map((z) => V(0, 0, z))
+// plain: for the crowds that are only seen from afar.
+const smallFish = (plain = false) => {
+  const pts = (plain ? [0.5, 0.36, 0.1, -0.2, -0.42] : [0.5, 0.46, 0.38, 0.26, 0.12, -0.03, -0.18, -0.31, -0.42]).map((z) => V(0, 0, z))
   return mergeGeometries([
-    sweep(pts, (t) => 0.02 + 0.165 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.06)) ** 0.8, 8, 0, 0.3).scale(0.42, 1, 1),
+    sweep(pts, (t) => 0.02 + 0.165 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.06)) ** 0.8, plain ? 8 : 12, 0, 0.3).scale(0.42, 1, 1),
     build([0, 0.03, -0.38, 0, 0.24, -0.72, 0, 0, -0.56, 0, -0.24, -0.72, 0, -0.03, -0.38], [0.8, 1, 1, 1, 0.8], [0, 1, 2, 0, 2, 4, 2, 3, 4]),
     build([0, 0.17, 0.2, 0, 0.32, -0.08, 0, 0.13, -0.24], [0.8, 1, 1], [0, 1, 2]),
   ])
@@ -161,14 +186,14 @@ function createResidents(count) {
       p = vec3(p.x * way.z + p.z * way.x, p.y, p.z * way.z - p.x * way.x) + at / size;
       n = vec3(n.x * way.z + n.z * way.x, n.y, n.z * way.z - n.x * way.x);
     `,
-    head: 'uniform vec3 uA[3], uB[3], uC[3];',
+    head: `${FISHY} uniform vec3 uA[3], uB[3], uC[3];`,
     paint: /* glsl */ `
       light += 0.12 + web * 0.2;
       float kind = fract(vSeed * 11.0);
       vec3 base = kind < 0.45 ? threeTones(uA, light) : threeTones(uB, light);
       // Two pale bands on some, a pale tail on the others.
       float band = kind < 0.45 ? 1.0 - edge(0.05, min(abs(vObj.z - 0.2), abs(vObj.z + 0.12))) : edge(0.6, vGrow);
-      col = mix(base, threeTones(uC, light), band);
+      col = fishy(mix(base, threeTones(uC, light), band), vObj, N, step(0.5, vGrow), vWorld);
       glow = alive(kind < 0.45 ? vec3(0.95, 0.45, 0.4) : uPlankton, vWorld) * band * 0.6;
       col = mix(vec3(0.012, 0.006, 0.035), col, edge(0.035, length(vObj.zy - vec2(0.33, 0.045))));
     `,
@@ -264,10 +289,11 @@ function createCurious(count) {
   const mesh = new InstancedMesh(smallFish(), gouache({
     uniforms: { uBody: tones('peach'), uBand: tones('wine') },
     move: 'p.x += sin(uTime * 7.0 + float(gl_InstanceID) * 2.0 + p.z * 5.0) * 0.08 * (0.6 - p.z);',
-    head: 'uniform vec3 uBody[3], uBand[3];',
+    head: `${FISHY} uniform vec3 uBody[3], uBand[3];`,
     paint: /* glsl */ `
       light += 0.12 + web * 0.2;
       col = mix(threeTones(uBand, light), threeTones(uBody, light), edge(0.05, min(abs(vObj.z - 0.33), abs(vObj.z + 0.08))) * (1.0 - edge(0.9, vGrow)));
+      col = fishy(col, vObj, N, step(0.5, vGrow), vWorld);
       float eye = length(vObj.zy - vec2(0.33, 0.045));
       col = mix(vec3(0.012, 0.006, 0.035), mix(vec3(1.0), col, edge(0.055, eye)), edge(0.034, eye));
     `,
@@ -324,7 +350,7 @@ function createCurious(count) {
 
 // A school of hundreds crossing at the edge of sight. The shape ripples in the shader; only the whole moves here.
 function createShoal(count) {
-  const mesh = new InstancedMesh(smallFish(), gouache({
+  const mesh = new InstancedMesh(smallFish(true), gouache({
     uniforms: { uBody: tones('whale'), uTip: tones('jelly') },
     move: /* glsl */ `
       vec3 slot = instanceMatrix[3].xyz;
@@ -371,10 +397,11 @@ function createSchool({ count, body, tip, route, spread, size, side }) {
   const mesh = new InstancedMesh(smallFish(), gouache({
     uniforms: { uBody: tones(body), uTip: tones(tip) },
     move: 'p.x += sin(uTime * 13.0 + float(gl_InstanceID) * 1.7 + p.z * 5.0) * 0.09 * (0.6 - p.z);',
-    head: 'uniform vec3 uBody[3], uTip[3];',
+    head: `${FISHY} uniform vec3 uBody[3], uTip[3];`,
     paint: /* glsl */ `
       light += 0.12 + web * 0.2;
       col = mix(threeTones(uBody, light), threeTones(uTip, light), max(edge(0.6, vGrow), 1.0 - edge(0.035, abs(vObj.y - 0.02))));
+      col = fishy(col, vObj, N, step(0.5, vGrow), vWorld);
       float eye = length(vObj.zy - vec2(0.33, 0.045));
       col = mix(vec3(0.012, 0.006, 0.035), col, edge(0.035, eye));
       col = mix(vec3(1.0), col, edge(0.016, length(vObj.zy - vec2(0.34, 0.055))));
@@ -562,7 +589,7 @@ function createJellies(count) {
     const a = (i / 5) * 6.283
     return part(2, sweep([0, 0.33, 0.66, 1].map((t) => V(Math.cos(a) * 0.2 * (1 + Math.sin(t * 5)), 0.6 - t * 2, Math.sin(a) * 0.2 * (1 + Math.sin(t * 5)))), (t) => 0.15 * (1 - t) + 0.03 + 0.04 * Math.sin(t * 14), 6))
   })
-  const bell = part(0, withGrow(lathe([[0, 1], [0.32, 0.96], [0.62, 0.82], [0.86, 0.56], [0.99, 0.22], [1, 0.02], [0.93, 0.03], [0.84, 0.3], [0.6, 0.62], [0, 0.78]], 32), () => 0))
+  const bell = part(0, withGrow(lathe([...bent([V(0, 1, 0), V(0.32, 0.96, 0), V(0.62, 0.82, 0), V(0.86, 0.56, 0), V(0.99, 0.22, 0), V(1, 0.02, 0)], 12).map((p) => [Math.max(0, p.x), p.y]), [0.93, 0.03], [0.84, 0.3], [0.6, 0.62], [0, 0.78]], 32), () => 0))
   const geometry = mergeGeometries([bell, ...ring, ...inner])
   const hit = new InstancedBufferAttribute(new Float32Array(count), 1)
   geometry.setAttribute('aHit', hit)

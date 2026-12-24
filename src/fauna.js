@@ -2,7 +2,7 @@
 // and nothing per frame on the processor. aPart: 0 body, 1 fins, 2 legs or arms, 3 eye, 4 second colour, 5 ink.
 import { CatmullRomCurve3, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, TorusGeometry, Vector3, Vector4 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { gouache, shared, tones } from './gouache.js'
+import { FISHY, gouache, shared, tones } from './gouache.js'
 import { ball, both, build, lathe, part, sweep, V, withGrow } from './shapes.js'
 import { angleDiff } from './swim.js'
 import { thin } from './reef.js'
@@ -17,17 +17,19 @@ const smooth = (points, n = 16) => new CatmullRomCurve3(points).getPoints(n)
 // Shapes. Fish look toward +z and are one unit long.
 const fin = (points) => part(1, build(points.flat(), points.map((_, i) => (i ? 1 : 0)), points.slice(2).flatMap((_, i) => [0, i + 1, i + 2])))
 const eyes = (x, y, z, r = 0.035) => both((s) => part(3, ball(r, s * x, y, z, 0.6, 1, 1, 8)))
+// The same fin with its outline drawn as one curve.
+const curved = (points, n = 14) => fin([points[0], ...smooth(points.slice(1).map((p) => V(...p)), n).map((p) => p.toArray())])
 // tall and wide shape the trunk; nose moves its thickest point; tail is the spread of the tail fin.
 function fish({ tall = 0.2, wide = 0.42, nose = 0.4, tail = 0.2, top = 0.14, low = 0.1, side = 0.16, fork = 0.1, eye = 0.045 }) {
-  const N = 11, path = Array.from({ length: N }, (_, i) => V(0, 0, 0.5 - (i / (N - 1)) * 0.86))
+  const N = 20, path = Array.from({ length: N }, (_, i) => V(0, 0, 0.5 - (i / (N - 1)) * 0.86))
   const girth = (t) => Math.max(0.012, tall * (t < nose ? Math.sin((t / nose) * Math.PI / 2) ** 0.7 : lerp(0.2, 1, Math.cos(((t - nose) / (1 - nose)) * Math.PI / 2) ** 0.9)))
   const at = (z) => girth((0.5 - z) / 0.86)
   return mergeGeometries([
-    part(0, sweep(path, girth, 12, 0, 0.3).scale(wide, 1, 1)),
-    fin([[0, 0, -0.3], [0, tail, -0.6], [0, tail * 0.4, -0.6 + fork], [0, -tail * 0.4, -0.6 + fork], [0, -tail, -0.6]]),
-    fin([[0, at(-0.05) * 0.7, -0.05], [0, at(0.2) * 0.9, 0.2], [0, at(0.08) + top, 0.02], [0, at(-0.1) + top * 0.9, -0.14], [0, at(-0.26), -0.27]]),
-    fin([[0, -at(-0.1) * 0.7, -0.1], [0, -at(0.05) * 0.9, 0.05], [0, -at(-0.08) - low, -0.12], [0, -at(-0.24), -0.26]]),
-    ...both((s) => fin([[s * tall * wide * 0.9, -0.02, 0.16], [s * (tall * wide + side * 0.7), 0.03, 0.06], [s * (tall * wide + side), -0.05, -0.02], [s * (tall * wide + side * 0.4), -0.09, 0.02]])),
+    part(0, sweep(path, girth, 16, 0, 0.3).scale(wide, 1, 1)),
+    curved([[0, 0, -0.3], [0, tail, -0.6], [0, tail * 0.4, -0.6 + fork], [0, -tail * 0.4, -0.6 + fork], [0, -tail, -0.6]]),
+    curved([[0, at(-0.05) * 0.7, -0.05], [0, at(0.2) * 0.9, 0.2], [0, at(0.08) + top, 0.02], [0, at(-0.1) + top * 0.9, -0.14], [0, at(-0.26), -0.27]]),
+    curved([[0, -at(-0.1) * 0.7, -0.1], [0, -at(0.05) * 0.9, 0.05], [0, -at(-0.08) - low, -0.12], [0, -at(-0.24), -0.26]]),
+    ...both((s) => curved([[s * tall * wide * 0.9, -0.02, 0.16], [s * (tall * wide + side * 0.7), 0.03, 0.06], [s * (tall * wide + side), -0.05, -0.02], [s * (tall * wide + side * 0.4), -0.09, 0.02]])),
     ...eyes(girth(0.17) * wide * 0.92, at(0.36) * 0.25, 0.36, eye),
   ])
 }
@@ -213,7 +215,7 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
     if (uLife.x == 0.0) p += shift / size;
     else if (uLife.x == 3.0) p += shift / size;
   `,
-  head: 'varying float vRaw; uniform vec3 uA[3], uB[3], uC[3]; uniform int uSkin;',
+  head: `${FISHY} varying float vRaw; uniform vec3 uA[3], uB[3], uC[3]; uniform int uSkin;`,
   paint: /* glsl */ `
     float kind = floor(vRaw + 0.5);
     if (kind == 5.0 && noise(vWorld * 2.2 + uTime * 0.3) < 0.42) discard;
@@ -254,9 +256,13 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
     } else if (uSkin == 10) { // freckles
       col = mix(col, kind == 0.0 ? b : a, edge(0.66, noise(q * 17.0)));
     }
+    // Those that swim with the tail are the ones with scales.
+    ${flat || way || skin === 8 ? '' : 'if (kind < 1.5) col = fishy(col, q, N, kind, vWorld);'}
     if (kind == 3.0) {
       vec3 eye = normalize(cameraPosition - vWorld);
-      col = mix(vec3(1.0, 0.98, 0.92), vec3(0.012, 0.006, 0.035), edge(0.62, dot(N, eye)));
+      float into = dot(N, eye);
+      col = mix(vec3(1.0, 0.98, 0.92), uB[2] * 0.8, edge(0.36, into));
+      col = mix(col, vec3(0.012, 0.006, 0.035), edge(0.62, into));
       col = mix(col, vec3(1.0), edge(0.93, dot(N, normalize(eye + vec3(0.0, 0.8, 0.0)))));
     }
     if (kind == 5.0) col = vec3(0.03, 0.02, 0.08);

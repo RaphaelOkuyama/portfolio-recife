@@ -93,6 +93,26 @@ export const block = `layout(std140) uniform Sea {\n${packed.map(([name, { value
 // What every material that uses the block needs.
 export const wired = { uniforms: { uNoise, uWeb, uShade }, uniformsGroups: [seaBlock] }
 
+// The finish of a fish seen up close: dark back and pale belly, scales, gill cover, rays in the fins and a cold sheen
+// where the body turns away. q: the point on a fish one unit long that looks toward +z. fin: 1 on the fins.
+export const FISHY = /* glsl */ `
+  vec3 fishy(vec3 c, vec3 q, vec3 N, float fin, vec3 world) {
+    vec3 eye = cameraPosition - world;
+    float d = length(eye), near = smoothstep(26.0, 9.0, d);
+    c *= mix(1.1, 0.84, smoothstep(-0.12, 0.2, q.y) * (1.0 - fin));
+    if (near <= 0.0) return c;
+    vec2 g = vec2(q.z * 24.0, q.y * 24.0);
+    g.x += 0.5 * mod(floor(g.y), 2.0);
+    float scale = edge(0.40, length((fract(g) - vec2(0.62, 0.5)) * vec2(0.8, 1.0))) * step(q.z, 0.2);
+    float gill = 1.0 - edge(0.009, abs(length((q.zy - vec2(0.36, 0.0)) * vec2(1.0, 0.8)) - 0.17) + step(0.24, q.z));
+    float ray = q.z < -0.3 ? atan(q.y, -0.2 - q.z) * 5.5 : (q.z + abs(q.y) * 0.45) * 22.0;
+    ray = 1.0 - edge(0.13, abs(fract(ray) - 0.5));
+    c *= 1.0 - near * mix(max(scale * 0.13, gill * 0.3), ray * 0.24, fin);
+    float turned = 1.0 - abs(dot(N, eye / d));
+    return c + near * (1.0 - fin) * edge(0.5, turned + N.y * 0.25) * (0.05 + 0.05 * cos(vec3(3.0, 0.6, 0.0) + q.z * 7.0));
+  }
+`
+
 // 0 from dawn to dusk, 1 at night. The shaders have the same formula.
 export const night = () => MathUtils.smoothstep(shared.uGlow.value, 0.7, 1)
 

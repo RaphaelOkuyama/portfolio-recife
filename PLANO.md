@@ -168,3 +168,14 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Quadro: os valores comuns do mar vão num bloco só por imagem (`block` e `wired` em `src/gouache.js`), em vez de um envio por material. Todo material que usa `common` precisa de `...wired`. Luzes de lanterna, água-viva e do Aka só são calculadas onde alcançam.
 - Imagem conferida por comparação de pixels com a versão anterior, sete lugares, dia e noite: iguais, fora as bolhas, que são sorteadas.
 - Placa de vídeo em 2560×1520, melhor qualidade, antes e depois: recife 2,56 e 2,44 ms; aberto 2,70 e 2,53; navio 2,69 e 2,56; nome 1,73 e 1,64. O que resta é a pintura de cada ponto; cortar mais mudaria a imagem.
+
+## Links por projeto, menu do celular e animais com mais detalhe
+
+- Endereço por projeto: `/#imacardios`, `/#dungeon`, `/#predictiq`, `/#aether`, `/#apartamento` (também em `/en/`). Abre o cartão direto. Todo painel é um passo no histórico, então o botão voltar fecha (`remember` em `src/panels.js`). Sem WebGL, o link rola até o projeto.
+- Visitas: o script da Vercel não conta mais sozinho (`disableAutoTrack`), para a troca de endereço não contar em dobro. Quem conta é `visit`.
+- Mouse: só é preso quando o mergulho termina (`arrive` em `src/main.js`). Na abertura fica sempre à vista.
+- Celular em pé: "Ver tudo" e "Mais"; som, foto e idioma ficam dentro de "Mais". Na abertura tudo continua à vista.
+- Tartaruga: casco alto com quilha e aba, ombros e quadris, nadadeiras com o dobro da espessura, placas com tons próprios.
+- Peixes: corpo liso, nadadeiras curvas, escamas, guelra, raios, dorso escuro e brilho frio (`FISHY` em `src/gouache.js`), só de perto.
+- Corais e rochas: galhos curvos com ponta redonda, folhas onduladas, pólipos de perto, pé frio e ponta quente, cor que muda conforme o canto da baía, pinceladas nas rochas (`DABS`).
+- Placa em 2560×1520, melhor qualidade, antes e depois: recife 2,31 e 2,51 ms; aberto 2,53 e 2,43; navio 2,56 e 2,74; nome 1,64 e 1,68.
