@@ -134,3 +134,9 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Segredos (`src/secrets.js`): ostra com pérola a leste do navio, estátua meio enterrada a oeste da entrada, 奥山 em corais a oeste do nome. Sem contador nem prêmio.
 - Estação de limpeza (`src/fauna.js`): camarões e bodiões limpam uma garoupa, que fecha a boca se o Aka chega perto demais.
 - Custo medido em 1280×760, na melhor qualidade: cerca de 4% a mais por quadro (de 1,56 para 1,63 ms no recife).
+
+## Recife mais bonito e mais leve
+
+- Beleza: colônias da mesma espécie em cores diferentes (`kin` em `src/reef.js`), base escura entre os galhos, sol atravessando folhas finas, corais-mesa com dois andares e anéis, areia sem manchas fortes e com marcas de onda, teia de luz com borda quente e fria. Três novidades: coral-nuvem, coral-pilar e pedrinhas.
+- Leveza: a teia de luz é pintada uma vez por quadro numa textura (`createWeb` em `src/light.js`), corais a mais de 40 unidades usam malha leve (`far`, tamanho do cubo que junta vértices), areia e fundo são desenhados por último, cores fixas ficam escritas no shader (`fixed`), e a lista de plantas à vista só é refeita quando a câmera se move.
+- Medido girando a câmera, melhor qualidade, por quadro, antes e depois. 1280×760: recife 1,57 e 1,43 ms; aberto 1,43 e 1,22; navio 1,35 e 1,11; nome 0,88 e 0,58. 2560×1440: 3,4 e 3,0; 3,1 e 2,5; 3,1 e 2,4; 2,0 e 1,5.

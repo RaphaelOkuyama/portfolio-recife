@@ -14,7 +14,7 @@ import { progress } from './loader.js'
 import { createMap } from './map.js'
 import { createSound } from './sound.js'
 import { createPhoto } from './photo.js'
-import { bakeShade, createBloom } from './light.js'
+import { bakeShade, createBloom, createWeb } from './light.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createTouch, touching } from './touch.js'
 import { onPanel, openAbout, openAll, openContact, openFind, openMap, openProject, openSecret, openSkills, panelOpen, visit } from './panels.js'
@@ -268,7 +268,8 @@ function resize() {
   stale = true
 }
 const bloom = createBloom(renderer)
-const draw = () => (quality.halo ? bloom.render(scene, camera) : renderer.render(scene, camera))
+const web = createWeb(renderer)
+const draw = () => { web(); quality.halo ? bloom.render(scene, camera) : renderer.render(scene, camera) }
 let baseFov = 55
 let stale = true
 let quality, level

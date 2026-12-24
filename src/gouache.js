@@ -57,24 +57,25 @@ export const shared = {
   uFish: { value: START.clone() },
   uWake: { value: Array.from({ length: WAKES }, () => new Vector4()) },
   uRay: { value: new Vector4(0, 999, 0, 0) }, // position of the ray and its heading
-  uLamp: { value: [inShip(-2.2, 4.6, -5), inShip(2.2, 4.6, 3), inShip(0, 6.4, 10.6)] },
+  uWeb: { value: null }, // the web of light under the waves, painted once per frame, see light.js
   uShade: { value: null }, // the reef's depth seen from the sun, see light.js
   uShadeAt: { value: new Matrix4() },
   uSplash: { value: new Vector3(0, 0, 99) }, // where the fish last crossed the surface (x, z) and how long ago
   uTide: { value: new Vector2() }, // push of the swell right now, the same for plants, specks and animals
   uCarried: { value: new Vector2() }, // how far the swell has carried loose things
-  uStream: { value: current.points },
   uJelly: { value: Array.from({ length: 4 }, () => new Vector4(0, 999, 0, 0)) }, // nearest jellyfish and how much they light
   uBeam: { value: new Vector3(0, -1, 0) }, // where the painted rays fall; uSun stays still because the shadows are baked from it
   uStorm: { value: 0 },
   uFlash: { value: 0 },
   uMask: { value: 0 }, // 1 while alpha carries the glow for the bloom
-  uMouth: { value: cave.mouth },
-  uEnd: { value: cave.end },
   uPlankton: { value: new Color(PALETTE.plankton) },
 }
 // 0 from dawn to dusk, 1 at night. The shaders have the same formula.
 export const night = () => MathUtils.smoothstep(shared.uGlow.value, 0.7, 1)
+
+// What never changes is written into the shader, so it is not sent again with every draw.
+const vec3 = (v) => `vec3(${(v.isColor ? [v.r, v.g, v.b] : [v.x, v.y, v.z]).map((n) => n.toFixed(5)).join()})`
+const constant = (name, v) => (Array.isArray(v) ? `const vec3 ${name}[${v.length}] = vec3[${v.length}](${v.map(vec3).join()});` : `const vec3 ${name} = ${vec3(v)};`)
 
 export const common = /* glsl */ `
   #define SURFACE ${SURFACE.toFixed(1)}
@@ -82,11 +83,16 @@ export const common = /* glsl */ `
   uniform float uTime, uSunny, uGlow, uMask, uStorm, uFlash;
   uniform vec4 uJelly[4];
   uniform sampler2DShadow uShade;
+  uniform sampler2D uWeb;
   uniform highp sampler3D uNoise;
   uniform mat4 uShadeAt;
-  uniform vec3 uBeam, uSun, uTint, uFish, uMouth, uEnd, uPlankton;
+  uniform vec3 uBeam, uTint, uFish;
+  ${constant('uSun', shared.uSun.value)}
+  ${constant('uPlankton', shared.uPlankton.value)}
+  ${constant('uMouth', cave.mouth)}
+  ${constant('uEnd', cave.end)}
+  ${constant('uLamp', [inShip(-2.2, 4.6, -5), inShip(2.2, 4.6, 3), inShip(0, 6.4, 10.6)])}
   uniform vec4 uRay;
-  uniform vec3 uLamp[3];
   uniform vec3 uWater[3];
   uniform vec3 uSky[2];
 
@@ -162,18 +168,6 @@ export const common = /* glsl */ `
     float spot = length(fract(g) - 0.5) - 0.13 - 0.12 * hash(id + 9.0);
     return uPlankton * (1.0 - edge(0.0, spot)) * step(0.72, pick) * (0.6 + 0.4 * sin(uTime * 0.8 + pick * 60.0));
   }
-  // Web of light that the waves focus on the sea floor.
-  float caustic(vec2 uv) {
-    vec2 p = mod(uv * 6.28318, 6.28318) - 250.0;
-    vec2 i = p;
-    float c = 0.0;
-    for (int n = 0; n < 3; n++) {
-      float t = uTime * 0.45 * (1.0 - 3.5 / float(n + 1));
-      i = p + vec2(cos(t - i.x) + sin(t + i.y), sin(t - i.y) + cos(t + i.x));
-      c += 1.0 / length(vec2(p.x * 0.005 / sin(i.x + t), p.y * 0.005 / cos(i.y + t)));
-    }
-    return pow(abs(1.17 - pow(c / 3.0, 1.4)), 8.0);
-  }
   // How much of the sun the reef hides from this point. Soft by averaging a small disc.
   float shadeBias = 0.55;
   float shaded(vec3 world) {
@@ -236,7 +230,7 @@ const vertexShader = (head, move) => /* glsl */ `
     uniform float uFlex, uSway;
     uniform vec4 uWake[${WAKES}];
     uniform vec2 uTide;
-    uniform vec3 uStream[${current.points.length}];
+    ${constant('uStream', current.points)}
     // Pull of the ocean current on whatever grows near it.
     vec2 streamAt(vec2 at) {
       vec2 pull = vec2(0.0);
@@ -307,8 +301,9 @@ const vertexShader = (head, move) => /* glsl */ `
 `
 
 // paint: GLSL that receives N and light, must set vec3 col, and may set vec3 glow.
+// fixed: colours that never change and are not shared with another material, by name.
 // move: GLSL that may change the local position p and normal n; vertexHead declares what it needs.
-export const gouache = ({ paint, uniforms = {}, defines = {}, head = '', vertexHead = '', move = '', flex = 0 }) =>
+export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head = '', vertexHead = '', move = '', flex = 0 }) =>
   new ShaderMaterial({
     side: DoubleSide,
     defines,
@@ -323,13 +318,14 @@ export const gouache = ({ paint, uniforms = {}, defines = {}, head = '', vertexH
       #ifndef FISH
         varying float vGrow;
       #endif
+      ${Object.entries(fixed).map(([name, { value }]) => constant(name, value)).join('\n')}
       ${head}
       void main() {
         vec3 N = normalize(vNormalW) * (gl_FrontFacing ? 1.0 : -1.0);
         float light = dot(N, uSun) * 0.5 + 0.5;
         // Slide along the sun direction so the web wraps around shapes.
         vec2 beam = vWorld.xz - uSun.xz / uSun.y * vWorld.y;
-        float web = edge(0.62, caustic(beam / 9.0)) * uSunny
+        float web = edge(0.62, texture(uWeb, beam / 9.0).r) * uSunny
           * smoothstep(-24.0, -8.0, vWorld.y) * smoothstep(0.0, 0.5, N.y) * (1.0 - caveDark(vWorld));
         vec3 col, glow = vec3(0.0);
         ${paint}
