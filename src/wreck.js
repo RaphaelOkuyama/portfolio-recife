@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { gouache, shared, tones } from './gouache.js'
 import { t as say } from './lang.js'
 import { build, lathe, sweep, withGrow } from './shapes.js'
-import { cave, caveRing, colliders, DEN, floor, inShip, pathX, random, ship } from './world.js'
+import { arches, cave, caveRing, colliders, DEN, floor, inShip, NAME_Z, pathX, random, SHIP, ship, WIDE } from './world.js'
 import letters from './letters.json' with { type: 'json' }
 
 const { lerp, smoothstep } = MathUtils
@@ -314,7 +314,7 @@ function createShip() {
   }
   bowParts.push(part(3, beam([V(0, -1, 6.6), V(0, 1.5, 7.9), V(0, 6.3, 8.6)], 0.26)), part(3, beam([V(0, 5.8, 7), V(0, 7.4, 11), V(0, 8.6, 14)], (t) => 0.26 - 0.16 * t)))
   const bow = new Mesh(mergeGeometries(bowParts), wood(0, 1))
-  bow.position.copy(onFloor(25, 114, 1.8))
+  bow.position.copy(onFloor(SHIP.x + 15, SHIP.z - 6, 1.8))
   bow.rotation.set(-0.12, 0.7, 0.95, 'YXZ')
   bow.updateMatrixWorld()
   for (const s of [-1, 1]) {
@@ -434,7 +434,7 @@ function createName() {
     const shapes = glyph(letters[c].d)
     const g = new ExtrudeGeometry(shapes, { depth: 1.5 / K, bevelSize: 0.22 / K, bevelThickness: 0.3 / K, bevelSegments: 4, curveSegments: 7 })
     // Seen by someone swimming toward +z, the word runs toward -x.
-    const x = -middle, z = 165 - (x / 20) ** 2 * 3.5
+    const x = -middle, z = NAME_Z - (x / 20) ** 2 * 3.5
     // Rests on the highest sand under the letter, so no slope swallows it.
     const top = Math.max(...[-0.45, 0, 0.45].map((k) => floor(x + k * w, z)))
     const place = new Matrix4().compose(
@@ -518,7 +518,7 @@ export function createWreck() {
   show(home(), cabin(CABINS[2]), 'apartamento', say('Abrir Apartamento 3D', 'Open 3D Apartment'))
 
   const lost = (x, z) => { const p = inShip(x, 0, z); return onFloor(p.x, p.z, 1.3) }
-  const spots = { cadeado: inShip(...ship.finds[0]), bussola: inShip(...ship.finds[1]), engrenagem: lost(-12, -2.5), vitral: lost(12, 0), pergaminho: onFloor(31, 120, 1.3) }
+  const spots = { cadeado: inShip(...ship.finds[0]), bussola: inShip(...ship.finds[1]), engrenagem: lost(-12, -2.5), vitral: lost(12, 0), pergaminho: onFloor(SHIP.x + 21, SHIP.z, 1.3) }
   for (const [id, pos] of Object.entries(spots)) show(FINDS[id](), pos, id, say('Ver tesouro', 'See the treasure'), 'find', 2.8, false)
 
   const machine = relic()
@@ -528,7 +528,7 @@ export function createWreck() {
   colliders.push({ c: machine.mesh.position.clone(), r: 1.4, small: true })
   add('predictiq', 'project', machine.mesh.position, 5.5, say('Abrir PredictIQ', 'Open PredictIQ'))
 
-  const notes = [['agora', pathX(15) - 3.6, 15], ['antes', pathX(41) + 3.6, 41], ['fora', pathX(76) + 4, 76], ['busca', -7, 136], ['habilidades', -39.5, 60]]
+  const notes = [['agora', pathX(15 * WIDE) - 3.6, 15 * WIDE], ['antes', pathX(41 * WIDE) + 3.6, 41 * WIDE], ['fora', pathX(76 * WIDE) + 4, 76 * WIDE], ['busca', -7 * WIDE, 136 * WIDE], ['habilidades', -39 * WIDE, 60 * WIDE]]
   for (const [id, x, z] of notes) {
     const mesh = bottle()
     mesh.position.copy(onFloor(x, z, 1.5))
@@ -548,12 +548,12 @@ export function createWreck() {
     colliders.push({ c: onFloor(x, z, 0.5 * size), r: 0.75 * size, small: true })
     add(id, kind, onFloor(x, z, 1), 3.4 + size * 0.9, label, onMap)
   }
-  put('email', 'contact', 9, 152, 1.5, say('Abrir baú do e-mail', 'Open the email chest'))
-  put('github', 'contact', 0, 154, 1.5, say('Abrir baú do GitHub', 'Open the GitHub chest'))
-  put('linkedin', 'contact', -9, 152, 1.5, say('Abrir baú do LinkedIn', 'Open the LinkedIn chest'))
-  put('secret', 'secret', 3, 172, 2.1, say('Abrir baú secreto', 'Open the secret chest'), false)
+  put('email', 'contact', 11, NAME_Z - 13, 1.5, say('Abrir baú do e-mail', 'Open the email chest'))
+  put('github', 'contact', 0, NAME_Z - 11, 1.5, say('Abrir baú do GitHub', 'Open the GitHub chest'))
+  put('linkedin', 'contact', -11, NAME_Z - 13, 1.5, say('Abrir baú do LinkedIn', 'Open the LinkedIn chest'))
+  put('secret', 'secret', 3, NAME_Z + 7, 2.1, say('Abrir baú secreto', 'Open the secret chest'), false)
 
-  const keys = [onFloor(-24, 44, 2.2), hull.bowKey, hull.nest].map((pos) => {
+  const keys = [onFloor(...arches[2], 2.2), hull.bowKey, hull.nest].map((pos) => {
     const mesh = key()
     mesh.userData.noShade = true
     mesh.position.copy(pos)

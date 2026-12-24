@@ -8,7 +8,7 @@ import { build, lathe, sweep, withGrow } from './shapes.js'
 import { t } from './lang.js'
 import { thin } from './reef.js'
 import { angleDiff } from './swim.js'
-import { cave, DEN, floor, mounds, pathX, random, SHIP, SURFACE, tour } from './world.js'
+import { cave, DEN, floor, mounds, pathX, random, SHIP, SURFACE, tour, WIDE } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
 const rand = random(71)
@@ -601,7 +601,7 @@ function createJellies(count) {
   mesh.name = 'jellies'
   const list = []
   for (let tries = 0; list.length < count - 7 && tries < 3000; tries++) {
-    const z = range(46, 142), x = pathX(z) + range(-26, 24)
+    const z = range(46, 142) * WIDE, x = pathX(z) + range(-26, 24) * WIDE
     const home = V(x, floor(x, z) + range(5.5, 13), z)
     // Never over the turtle's route, so nobody is pushed while following it.
     if (Math.hypot(x - SHIP.x, z - SHIP.z) < 21 || home.y > 6 || tour.nearest(home).off < 5.5 || list.some((j) => j.home.distanceTo(home) < 6)) continue
@@ -610,7 +610,7 @@ function createJellies(count) {
   // A few more stand on both sides of the way down, like lamps.
   for (let i = 0, side = 1; i < tour.line.length && list.length < count; i += 9) {
     const p = tour.line[i], b = tour.line[Math.min(i + 1, tour.line.length - 1)]
-    if (p.z < 78) continue
+    if (p.z < 78 * WIDE) continue
     const out = V(b.z - p.z, 0, p.x - b.x).setLength(6.5 * side).add(p)
     out.y = Math.max(p.y + 2.5, floor(out.x, out.z) + 4.5)
     if (Math.hypot(out.x - SHIP.x, out.z - SHIP.z) < 21 || out.distanceTo(cave.mouth) < 9 || tour.nearest(out).off < 5 || list.some((j) => j.home.distanceTo(out) < 5)) continue
@@ -830,8 +830,8 @@ export function createAnimals(say, touched) {
     return [x, floor(x, z) + lift + Math.sin(a * 3) * 1.5, z]
   }
   const schools = [
-    createSchool({ count: 150, body: 'jelly', tip: 'lagoon', spread: 3.4, size: 0.85, side: 7, route: loop(2, 34, 15, 20, 0.13, 5.5) }),
-    createSchool({ count: 60, body: 'coral', tip: 'foam', spread: 2.3, size: 0.62, side: -5.5, route: loop(-8, 66, 14, 14, -0.15, 4.5) }),
+    createSchool({ count: 150, body: 'jelly', tip: 'lagoon', spread: 3.4, size: 0.85, side: 7, route: loop(2 * WIDE, 34 * WIDE, 15 * WIDE, 20 * WIDE, 0.1, 5.5) }),
+    createSchool({ count: 60, body: 'coral', tip: 'foam', spread: 2.3, size: 0.62, side: -5.5, route: loop(-8 * WIDE, 66 * WIDE, 14 * WIDE, 14 * WIDE, -0.115, 4.5) }),
   ]
   group.add(turtle.mesh, octopus.mesh, octopus.pearl, jelly.mesh, ray.mesh, whale.mesh, createResidents(300), crabs(), shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
   return {

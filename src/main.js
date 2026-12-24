@@ -13,7 +13,7 @@ import { createSound } from './sound.js'
 import { bakeShade, createBloom } from './light.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createTouch, touching } from './touch.js'
-import { onPanel, openAbout, openAll, openContact, openFind, openProject, openSecret, openSkills, panelOpen } from './panels.js'
+import { onPanel, openAbout, openAll, openContact, openFind, openMap, openProject, openSecret, openSkills, panelOpen } from './panels.js'
 import { caveDark, indoors, START, SURFACE, world } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
@@ -86,6 +86,8 @@ const promptKey = prompt.querySelector('kbd')
 const keyCount = document.querySelector('#keys')
 const chart = createMap(document.querySelector('#map'), wreck.places)
 const sound = createSound()
+const openChart = () => { if (stage === 'swimming') openMap(chart.whole(swim, seen)) }
+document.querySelector('.map').addEventListener('click', openChart)
 const seen = new Set()
 let near = null
 const waits = (place) => place?.kind === 'secret' && wreck.missing() > 0
@@ -126,6 +128,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') openNear()
   if (e.code === 'KeyM') toggleSound()
   if (e.code === 'KeyV') openAll()
+  if (e.code === 'KeyC') openChart()
 })
 
 function showNear() {

@@ -4,7 +4,7 @@ import {
   InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Points, ShaderMaterial, SphereGeometry, SrcAlphaFactor, Vector3, ZeroFactor,
 } from 'three'
 import { common, shared, tones, WAKES } from './gouache.js'
-import { cave, caveRing, current, floor, mounds, random, rockiness, SURFACE } from './world.js'
+import { cave, caveRing, current, floor, mounds, random, rockiness, SURFACE, WIDE } from './world.js'
 
 const rand = random(5)
 const OUT = '\n#include <colorspace_fragment>\n'
@@ -217,7 +217,7 @@ function createBubbles() {
     }
   }
   // Air escapes between the rocks and from the cave, each spot at its own rhythm.
-  const spots = [[7, 14], [-14, 31], [17, 52], [-9, 74], [3, 100], ...mounds.map((m) => [m.x + m.r * 0.7, m.z - m.r * 0.6])]
+  const spots = [...[[7, 14], [-14, 31], [17, 52], [-9, 74], [3, 100]].map(([x, z]) => [x * WIDE, z * WIDE]), ...mounds.map((m) => [m.x + m.r * 0.7, m.z - m.r * 0.6])]
   const vents = [...spots.map(([x, z]) => new Vector3(x, floor(x, z), z)), ...[1, 9, 19].map((k) => caveRing(k, 2.5, k)), cave.mouth.clone()]
   let clock = 0
   const update = (dt, eye) => {

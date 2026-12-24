@@ -108,3 +108,9 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - "Ver tudo" ganhou atalhos no topo (Projetos, Habilidades, Sobre mim, Contatos e currículo) e a seção Habilidades, tirada do currículo.
 - No recife, as habilidades ficam numa garrafa a oeste, no caminho da gruta.
 - O passeio da tartaruga foi de 190 para 304 unidades e de 5 para 10 falas: três arcos, a correnteza, as garrafas e a volta por trás do navio.
+
+## Recife maior, mapa novo e cards no celular
+
+- Tudo cresceu por um fator (`WIDE`, 1,3): área 70% maior. Pedras, navio, gruta e nome mantêm o tamanho. Pedras não se encostam e corais grandes têm lugar próprio.
+- O mapa virou uma escotilha redonda que segue o Aka. Tocar nela ou apertar C abre o recife inteiro, numerado, com a lista dos lugares e o que já foi visitado.
+- No celular, o botão Fechar flutuava ao lado do card e encolhia a imagem. Agora tem linha própria e só o conteúdo rola.

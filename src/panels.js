@@ -99,7 +99,7 @@ function show(content, kind, path) {
   title.id = 'panel-title'
   document.body.classList.add('reading')
   if (!dialog.open) dialog.showModal()
-  dialog.scrollTop = 0
+  dialog.scrollTop = body.scrollTop = 0
   listeners.open()
 }
 dialog.addEventListener('close', () => {
@@ -112,6 +112,19 @@ dialog.addEventListener('pointerdown', (e) => { if (e.target === dialog && !docu
 
 export const openProject = (id) => show(project(projects.find((p) => p.id === id)), 'wide', `/projeto/${id}`)
 export const openAbout = (id) => show(letter(about.find((a) => a.id === id)), 'paper', `/sobre/${id}`)
+export function openMap({ big, list }) {
+  const name = (id) => projects.find((p) => p.id === id)?.name ?? about.find((a) => a.id === id)?.title ?? contacts.find((c) => c.id === id)?.name ?? t('Habilidades', 'Skills')
+  Object.assign(big, { role: 'img', ariaLabel: t('Mapa do recife, com os lugares numerados como na lista', 'Map of the reef, with the places numbered as in the list') })
+  const found = list.filter((p) => p.seen).length
+  show(el('article', { className: 'atlas' }, big, el('div', {},
+    el('h2', { textContent: t('Mapa do recife', 'Map of the reef') }),
+    el('p', { textContent: t(`Você visitou ${found} de ${list.length} lugares. A seta amarela é o Aka.`, `You have visited ${found} of ${list.length} places. The yellow arrow is Aka.`) }),
+    el('ol', {}, ...list.map((p) => {
+      const mark = el('b', { textContent: p.n })
+      mark.style.background = p.color
+      return el('li', {}, mark, name(p.id), ...(p.seen ? [el('small', { textContent: t('visitado', 'visited') })] : []))
+    })))), 'wide', '/mapa')
+}
 export const openSkills = () => show(el('article', { className: 'letter' }, el('h2', { textContent: t('O que sei usar', 'What I work with') }), skillList()), 'paper', '/habilidades')
 export const openContact = (id) => show(contact(id), 'paper', `/contato/${id}`)
 export function openFind(id, seen) {
