@@ -6,16 +6,19 @@ const { smoothstep, lerp } = MathUtils
 
 export const SURFACE = 14
 export const START = new Vector3(0, -3.5, 0)
-export const SHIP = new Vector3(10, 0, 120)
-const EDGE = { z: 75, rx: 64, rz: 118 }
-const CAVE = { x: -34, z: 84, dx: -0.76, dz: 0.65, length: 26, radius: 6.5 }
+// How far apart places are. Rocks, the ship and the cave keep their size, so more of it is more open water.
+export const WIDE = 1.3
+export const SHIP = new Vector3(10 * WIDE, 0, 120 * WIDE)
+export const NAME_Z = 165 * WIDE
+export const EDGE = { z: 75 * WIDE, rx: 64 * WIDE, rz: 118 * WIDE }
+const CAVE = { x: -34 * WIDE, z: 84 * WIDE, dx: -0.76, dz: 0.65, length: 26, radius: 6.5 }
 
 export function random(seed) {
   let s = seed
   return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646
 }
 
-export const pathX = (z) => 9 * Math.sin(z * 0.045)
+export const pathX = (z) => 9 * WIDE * Math.sin((z / WIDE) * 0.045)
 const edge = (x, z) => Math.hypot(x / EDGE.rx, (z - EDGE.z) / EDGE.rz)
 
 const caveDistance = (x, z) => {
@@ -23,24 +26,24 @@ const caveDistance = (x, z) => {
   return Math.hypot(x - CAVE.x - CAVE.dx * t, z - CAVE.z - CAVE.dz * t)
 }
 
-const depth = (z) => -9 - 25 * smoothstep(z, 45, 150)
+const depth = (z) => -9 - 25 * smoothstep(z, 45 * WIDE, 150 * WIDE)
 const CAVE_FLOOR = depth(CAVE.z) - 1
 SHIP.y = depth(SHIP.z)
 
-const currentLine = [[22, 36], [34, 56], [32, 76], [21, 94], [13, 108]]
+const currentLine = [[22, 36], [34, 56], [32, 76], [21, 94]].map(([x, z]) => [x * WIDE, z * WIDE]).concat([[SHIP.x + 2, SHIP.z - 9]])
 const nearCurrent = (x, z) => Math.min(...currentLine.map(([a, b]) => Math.hypot(x - a, z - b)))
 
 export const mounds = (() => {
   const rand = random(11)
   const list = []
-  for (let tries = 0; list.length < 26 && tries < 4000; tries++) {
-    const z = -14 + rand() * 118
+  for (let tries = 0; list.length < 34 && tries < 9000; tries++) {
+    const z = (-14 + rand() * 118) * WIDE
     const side = rand() < 0.5 ? -1 : 1
     const r = 4 + rand() * 5.5
-    const x = pathX(z) + side * (r + 4.5 + rand() ** 1.4 * 34)
+    const x = pathX(z) + side * (r + 4.5 + rand() ** 1.4 * 34 * WIDE)
     const clear = edge(x, z) < 0.86 && caveDistance(x, z) > r + 11 && nearCurrent(x, z) > r + 6 &&
       Math.hypot(x - SHIP.x, z - SHIP.z) > r + 20 && Math.hypot(x, z) > r + 5 &&
-      list.every((m) => Math.hypot(x - m.x, z - m.z) > (r + m.r) * 0.8)
+      list.every((m) => Math.hypot(x - m.x, z - m.z) > (r + m.r) * 1.3)
     if (clear) list.push({ x, z, r, h: 1.6 + rand() * r * 0.55 })
   }
   return list
@@ -139,7 +142,7 @@ export function indoors(p) {
 
 export const current = new CatmullRomCurve3(currentLine.map(([x, z]) => new Vector3(x, floor(x, z) + 5.5, z)))
 const REACH = 5.5
-const line = current.getSpacedPoints(70)
+const line = current.getSpacedPoints(90)
 
 // Writes the direction of the current at p and returns its strength, 0 to 1.
 export function flow(p, out) {
@@ -153,7 +156,7 @@ export function flow(p, out) {
   const a = Math.min(at, line.length - 2)
   out.copy(line[a + 1]).sub(line[a]).normalize()
   // A light pull to the middle keeps the ride inside the stream.
-  out.addScaledVector(probe.copy(line[at]).sub(p), 0.09).normalize()
+  out.addScaledVector(probe.copy(line[at]).sub(p), 0.15).normalize()
   return smoothstep(REACH - d, 0, 2.5) * (1 - smoothstep(at, line.length - 9, line.length - 1))
 }
 
@@ -165,40 +168,41 @@ export function boundary(p, out) {
 
 // The octopus lives on top of the mound closest to the turtle's route.
 export const DEN = (() => {
-  const m = mounds.reduce((a, b) => (Math.hypot(b.x + 15, b.z - 54) < Math.hypot(a.x + 15, a.z - 54) ? b : a))
+  const m = mounds.reduce((a, b) => (Math.hypot(b.x + 15 * WIDE, b.z - 54 * WIDE) < Math.hypot(a.x + 15 * WIDE, a.z - 54 * WIDE) ? b : a))
   return new Vector3(m.x, floor(m.x, m.z), m.z)
 })()
 
 // Route of the turtle, with what it says on the way.
 const denSide = new Vector3(pathX(DEN.z) - DEN.x, 0, 0).setLength(8)
-export const arches = [[pathX(26), 26], [pathX(62) - 1, 62], [-24, 44]]
+const wide = (x, z, text) => [x * WIDE, z * WIDE, text]
+export const arches = [[pathX(26 * WIDE), 26 * WIDE], [pathX(62 * WIDE) - 1, 62 * WIDE], [-24 * WIDE, 44 * WIDE]]
 const stops = [
   [3, 9, say('Vem comigo, Aka. Eu mostro o recife.', 'Come with me, Aka. I will show you the reef.')],
   arches[0],
-  [11, 37],
-  [18, 45, say('Esta correnteza leva direto ao navio. Eu prefiro o caminho bonito.', 'This current goes straight to the ship. I prefer the scenic route.')],
-  [8, 52],
+  wide(11, 37),
+  wide(18, 45, say('Esta correnteza leva direto ao navio. Eu prefiro o caminho bonito.', 'This current goes straight to the ship. I prefer the scenic route.')),
+  wide(8, 52),
   arches[1],
-  [0, 73, say('As garrafas contam a história de quem fez este recife.', 'The bottles tell the story of who made this reef.')],
-  [-7, 67],
+  wide(0, 73, say('As garrafas contam a história de quem fez este recife.', 'The bottles tell the story of who made this reef.')),
+  wide(-7, 67),
   [DEN.x + denSide.x, DEN.z, say('O polvo guarda um projeto. Chegue perto.', 'The octopus keeps a project. Get close.')],
-  [-16, 49],
+  wide(-16, 49),
   arches[2],
-  [-32, 39, say('A chave sob o arco é uma de três. Juntas, abrem um baú escondido.', 'The key under the arch is one of three. Together they open a hidden chest.')],
-  [-38, 48],
-  [-36, 60, say('Nesta garrafa está tudo o que Raphael sabe usar.', 'This bottle holds everything Raphael knows how to use.')],
+  wide(-32, 39, say('A chave sob o arco é uma de três. Juntas, abrem um baú escondido.', 'The key under the arch is one of three. Together they open a hidden chest.')),
+  wide(-38, 48),
+  wide(-36, 60, say('Nesta garrafa está tudo o que Raphael sabe usar.', 'This bottle holds everything Raphael knows how to use.')),
   [cave.mouth.x - cave.dx * 9, cave.mouth.z - cave.dz * 9, say('Nesta gruta está o trabalho mais difícil.', 'The hardest work is in this cave.')],
-  [-10, 92],
-  [6, 102, say('Aqui fica o navio. Cada cabine é um projeto.', 'Here is the ship. Each cabin is a project.')],
-  [23, 103],
-  [31, 118, say('Há tesouros pequenos no convés e na areia em volta.', 'There are small treasures on the deck and in the sand around it.')],
-  [25, 135],
-  [8, 141],
-  [0, 147, say('Fim do passeio. Os contatos ficam nos baús.', 'End of the tour. The contacts are in the chests.')],
+  wide(-10, 92),
+  [SHIP.x - 4, SHIP.z - 18, say('Aqui fica o navio. Cada cabine é um projeto.', 'Here is the ship. Each cabin is a project.')],
+  [SHIP.x + 13, SHIP.z - 17],
+  [SHIP.x + 21, SHIP.z - 2, say('Há tesouros pequenos no convés e na areia em volta.', 'There are small treasures on the deck and in the sand around it.')],
+  [SHIP.x + 15, SHIP.z + 15],
+  [SHIP.x - 2, SHIP.z + 21],
+  [0, NAME_Z - 18, say('Fim do passeio. Os contatos ficam nos baús.', 'End of the tour. The contacts are in the chests.')],
 ]
 export const tour = (() => {
   const rough = new CatmullRomCurve3(stops.map(([x, z]) => new Vector3(x, 0, z)), false, 'centripetal')
-  const n = 150, fine = 400
+  const n = 195, fine = 500
   const points = rough.getSpacedPoints(n)
   for (const p of points) {
     let top = -Infinity

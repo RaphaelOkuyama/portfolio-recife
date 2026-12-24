@@ -5,7 +5,7 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { build, lathe, sweep, withGrow } from './shapes.js'
 import { gouache, tones } from './gouache.js'
-import { arches, cave, caveDark, caveRing, colliders, current, DEN, floor, inShip, mounds, pathX, random, rockiness, SHIP, ship } from './world.js'
+import { arches, cave, caveDark, caveRing, colliders, current, DEN, floor, inShip, mounds, NAME_Z, pathX, random, rockiness, SHIP, ship, WIDE } from './world.js'
 
 const { lerp, smoothstep } = MathUtils
 const rand = random(29)
@@ -233,8 +233,8 @@ const KINDS = {
 
 const onSand = (tries) => {
   for (let i = 0; i < tries; i++) {
-    const z = range(-16, 108)
-    const x = pathX(z) + (rand() < 0.5 ? -1 : 1) * range(3, 40)
+    const z = range(-16, 108) * WIDE
+    const x = pathX(z) + (rand() < 0.5 ? -1 : 1) * range(3, 40 * WIDE)
     if (rockiness(x, z) < 0.2 && isFree(x, z)) return [x, z]
   }
   return null
@@ -289,13 +289,16 @@ export const thin = (mesh, radius, reach) => plants.push({ mesh, all: mesh.insta
 
 function scatter(group) {
   const at = new Vector3(), q = new Quaternion(), tilt = new Quaternion(), normal = new Vector3(), m = new Matrix4(), scale = new Vector3()
+  // Big corals keep clear of each other, so each one reads on its own.
+  const taken = []
+  const crowded = (x, z, r) => taken.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r)
   for (const [name, kind] of Object.entries(KINDS)) {
     const wrecked = kind.ship ?? 0
     const mesh = new InstancedMesh(kind.make(), kind.paint(), kind.n + wrecked)
     mesh.name = name
     let patch = null
     for (let i = 0; i < kind.n; i++) {
-      let spot
+      let spot, s = range(...kind.size)
       if (name === 'grass') {
         // Meadows: a new patch now and then, blades around it.
         if (i % 45 === 0 || !patch) patch = onSand(60) ?? [0, 20]
@@ -312,16 +315,21 @@ function scatter(group) {
         const r = wide * Math.sqrt(rand()), a = rand() * 6.28
         spot = [patch[0] + Math.cos(a) * r, patch[1] + Math.sin(a) * r]
       } else spot = rand() < 0.86 ? onRock() : onSand(30) ?? onRock()
+      if (!kind.light && !kind.patch && name !== 'kelp') {
+        for (let k = 0; k < 14 && crowded(...spot, s); k++) spot = rand() < 0.7 ? onRock() : onSand(30) ?? onRock()
+        if (crowded(...spot, s * 0.7)) s = 0
+        else taken.push({ x: spot[0], z: spot[1], r: s })
+      }
       const [x, z] = spot
       // The octopus keeps its doorstep clear.
       const kept = Math.hypot(x - DEN.x, z - DEN.z) > 5.4
-      const s = range(...kind.size) * kept
+      s *= kept
       const y = floor(x, z)
       normal.set(floor(x - 0.5, z) - floor(x + 0.5, z), 1, floor(x, z - 0.5) - floor(x, z + 0.5)).normalize()
       tilt.setFromUnitVectors(UP, normal.lerp(UP, name === 'kelp' ? 1 : 0.45).normalize())
       q.setFromAxisAngle(UP, rand() * 6.28).premultiply(tilt)
       mesh.setMatrixAt(i, m.compose(at.set(x, y - 0.06, z), q, scale.setScalar(s)))
-      if (kind.solid && kept) colliders.push({ c: new Vector3(x, y + kind.solid[0] * s, z), r: kind.solid[1] * s, small: true })
+      if (kind.solid && s) colliders.push({ c: new Vector3(x, y + kind.solid[0] * s, z), r: kind.solid[1] * s, small: true })
     }
     // The wreck is a reef of its own: two in five on its deck, the rest around the hull and by the name.
     for (let i = 0; i < wrecked; i++) {
@@ -330,7 +338,7 @@ function scatter(group) {
       if (i % 5 < 2) onDeck(at)
       else {
         const side = rand() < 0.5 ? -1 : 1
-        if (i % 5 === 4) at.set(side * range(23, 30), 0, range(154, 172))
+        if (i % 5 === 4) at.set(side * range(23, 30), 0, NAME_Z + range(-11, 7))
         else inShip(side * range(7.4, 12), 0, range(-5, 17), at)
         at.y = floor(at.x, at.z) - 0.06
       }
@@ -381,14 +389,17 @@ function tiles(g, material) {
   return group
 }
 
+// The sheet of sand, with one grid point per unit.
+const SAND = { x: 114, z0: -82, z1: 268 }
+
 // Ambient occlusion worked out once per grid point, from everything solid standing on the floor.
 function darkenFeet({ position, aFoot }) {
-  const p = new Vector3(), W = 191, REACH = 1.7
+  const p = new Vector3(), W = SAND.x * 2 + 1, REACH = 1.7
   for (const { c, r } of colliders) {
     const end = r + REACH
     for (let z = Math.ceil(c.z - end); z <= c.z + end; z++) for (let x = Math.ceil(c.x - end); x <= c.x + end; x++) {
-      if (x < -95 || x > 95 || z < -70 || z > 210) continue
-      const i = (z + 70) * W + x + 95
+      if (x < -SAND.x || x > SAND.x || z < SAND.z0 || z > SAND.z1) continue
+      const i = (z - SAND.z0) * W + x + SAND.x
       const near = 1 - smoothstep(p.fromBufferAttribute(position, i).distanceTo(c), r * 0.7, end)
       if (near > aFoot.getX(i)) aFoot.setX(i, near)
     }
@@ -396,7 +407,7 @@ function darkenFeet({ position, aFoot }) {
 }
 
 function sand() {
-  const g = new PlaneGeometry(190, 280, 190, 280).rotateX(-Math.PI / 2).translate(0, 0, 70)
+  const g = new PlaneGeometry(SAND.x * 2, SAND.z1 - SAND.z0, SAND.x * 2, SAND.z1 - SAND.z0).rotateX(-Math.PI / 2).translate(0, 0, (SAND.z0 + SAND.z1) / 2)
   const p = g.attributes.position
   for (let i = 0; i < p.count; i++) p.setY(i, floor(p.getX(i), p.getZ(i)))
   g.computeVertexNormals()

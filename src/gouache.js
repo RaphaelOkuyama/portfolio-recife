@@ -1,5 +1,5 @@
 import { Color, Data3DTexture, DoubleSide, LinearFilter, Matrix4, RedFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three'
-import { cave, current, inShip, random, START, SURFACE } from './world.js'
+import { cave, current, EDGE, inShip, random, START, SURFACE } from './world.js'
 
 export const PALETTE = {
   purple: ['#4A1C74', '#8E3FA8', '#C07AD6'],
@@ -25,6 +25,8 @@ export const PALETTE = {
 
 export const tones = (name) => ({ value: PALETTE[name].map((c) => new Color(c)) })
 export const WAKES = 5
+// Half width, half height and depth of the picture the shadows are read from.
+export const SHADE = { x: EDGE.rx, y: EDGE.rz, deep: 340 }
 
 // Random values on a 64-step lattice that repeats; the shaders blend between them.
 function lattice() {
@@ -160,8 +162,8 @@ export const common = /* glsl */ `
   float shaded(vec3 world) {
     vec3 q = (uShadeAt * vec4(world, 1.0)).xyz;
     if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return 0.0;
-    q.z -= shadeBias / 259.0;
-    vec2 r = vec2(0.34 / 124.0, 0.34 / 236.0);
+    q.z -= shadeBias / ${(SHADE.deep - 1).toFixed(1)};
+    vec2 r = vec2(0.4 / ${(SHADE.x * 2).toFixed(1)}, 0.4 / ${(SHADE.y * 2).toFixed(1)});
     float lit = texture(uShade, q) + texture(uShade, q + vec3(r.x, r.y * 0.4, 0.0)) + texture(uShade, q + vec3(-r.x * 0.4, r.y, 0.0))
       + texture(uShade, q - vec3(r.x, r.y * 0.4, 0.0)) + texture(uShade, q - vec3(-r.x * 0.4, r.y, 0.0));
     return smoothstep(0.1, 0.9, 1.0 - lit / 5.0 + (noise(world * 2.6) - 0.5) * 0.25);

@@ -3,18 +3,18 @@ import {
   DepthTexture, LessEqualCompare, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, RedFormat, Scene, ShaderMaterial,
   SRGBColorSpace, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget,
 } from 'three'
-import { shared } from './gouache.js'
+import { shared, SHADE } from './gouache.js'
+import { EDGE } from './world.js'
 
 const CASTS = 1
-const DEEP = 260
 
 // The sun never moves and neither does the reef, so one picture taken from the sun serves the whole visit.
 export function bakeShade(renderer, scene, casters, size) {
   for (const root of casters) root.traverse((o) => { if (o.isMesh && !o.userData.noShade) o.layers.enable(CASTS) })
-  const eye = new OrthographicCamera(-62, 62, 118, -118, 1, DEEP)
-  eye.position.set(0, -15, 74).addScaledVector(shared.uSun.value, 130)
+  const eye = new OrthographicCamera(-SHADE.x, SHADE.x, SHADE.y, -SHADE.y, 1, SHADE.deep)
+  eye.position.set(0, -15, EDGE.z).addScaledVector(shared.uSun.value, SHADE.deep / 2)
   eye.up.set(0, 0, 1)
-  eye.lookAt(0, -15, 74)
+  eye.lookAt(0, -15, EDGE.z)
   eye.layers.set(CASTS)
   const depthTexture = new DepthTexture(size, size * 2, UnsignedIntType)
   depthTexture.compareFunction = LessEqualCompare
