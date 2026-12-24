@@ -52,8 +52,8 @@ export const mounds = (() => {
 export function rockiness(x, z) {
   let k = 0
   for (const m of mounds) {
-    const d = Math.hypot(x - m.x, z - m.z) / m.r
-    if (d < 1.6) k = Math.max(k, Math.exp(-(d ** 4)))
+    const dx = x - m.x, dz = z - m.z, d = (dx * dx + dz * dz) / (m.r * m.r)
+    if (d < 2.56) k = Math.max(k, Math.exp(-d * d))
   }
   return Math.max(k, smoothstep(edge(x, z), 0.95, 1.1))
 }
@@ -61,8 +61,9 @@ export function rockiness(x, z) {
 export function floor(x, z) {
   let y = depth(z) + Math.sin(x * 0.07) * 1.1 + Math.cos(z * 0.06 + x * 0.03) * 1.2 + Math.sin(x * 0.21 + z * 0.17) * 0.3
   for (const m of mounds) {
-    const d = Math.hypot(x - m.x, z - m.z) / m.r
-    if (d < 1.6) y += m.h * Math.exp(-(d ** 4)) * (1 + 0.18 * Math.sin(x * 0.9) * Math.cos(z * 1.1))
+    // Squared distances: animals ask for the floor hundreds of times per frame.
+    const dx = x - m.x, dz = z - m.z, d = (dx * dx + dz * dz) / (m.r * m.r)
+    if (d < 2.56) y += m.h * Math.exp(-d * d) * (1 + 0.18 * Math.sin(x * 0.9) * Math.cos(z * 1.1))
   }
   y += 16 * smoothstep(edge(x, z), 0.86, 1.15)
   y = lerp(SHIP.y, y, smoothstep(Math.hypot(x - SHIP.x, z - SHIP.z), 14, 26))

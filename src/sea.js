@@ -39,7 +39,8 @@ const backdrop = () => {
       vec3 c = cameraPosition.y > SURFACE ? skyColor(dir) : distantWater(dir);
       gl_FragColor = vec4(c * (1.0 + paper()), 1.0 - uMask); ${OUT} }`,
   })))
-  m.renderOrder = -1
+  // After everything solid, so hidden water is never painted.
+  m.renderOrder = 2
   return m
 }
 

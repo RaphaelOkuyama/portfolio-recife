@@ -3,7 +3,7 @@ import {
   MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, Sphere, SphereGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { build, lathe, sweep, withGrow } from './shapes.js'
+import { build, lathe, sweep, V, withGrow } from './shapes.js'
 import { gouache, tones } from './gouache.js'
 import { arches, cave, caveDark, caveRing, colliders, current, DEN, floor, inShip, mounds, NAME_Z, pathX, random, rockiness, SECRETS, SHIP, ship, STATION, WIDE } from './world.js'
 
@@ -64,17 +64,19 @@ function sponges() {
   }
   return mergeGeometries(parts)
 }
-function table() {
+function plate(low, wide, turn) {
   const g = lathe([[0.32, -0.3], [0.2, 0.4], [0.3, 0.8], [1.1, 1.05], [1.75, 1.18], [1.8, 1.25], [1.7, 1.28], [0.9, 1.2], [0, 1.16]], 40)
   const p = g.attributes.position
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z), a = Math.atan2(z, x)
-    const k = 1 + 0.1 * Math.sin(a * 5) * r * 0.6 + 0.05 * Math.sin(a * 13) * r * 0.6
-    p.setXYZ(i, x * k, p.getY(i) + Math.sin(a * 3) * r * r * 0.03, z * k)
+    const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z), a = Math.atan2(z, x) + turn
+    const k = (1 + 0.1 * Math.sin(a * 5) * r * 0.6 + 0.05 * Math.sin(a * 13) * r * 0.6) * wide
+    p.setXYZ(i, x * k, p.getY(i) * lerp(1, wide, 0.4) + Math.sin(a * 3) * r * r * 0.03 + low, z * k)
   }
   g.computeVertexNormals()
-  return withGrow(g, (x, y, z) => Math.min(1, Math.hypot(x, z) / 1.8))
+  return withGrow(g, (x, y, z) => Math.min(1, Math.hypot(x, z) / (1.8 * wide)))
 }
+// Two storeys, the upper one off centre.
+const table = () => mergeGeometries([plate(0, 1, 0), plate(0.62, 0.56, 2).translate(0.5, 0, -0.35)])
 function anemone() {
   const parts = [lathe([[0.62, -0.25], [0.5, 0.1], [0.58, 0.3], [0.45, 0.36], [0, 0.34]], 18)]
   parts[0] = withGrow(parts[0], () => 0)
@@ -178,33 +180,70 @@ const urchin = () => mergeGeometries([
   }),
 ])
 
-// Paint. tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece.
-export const painted = (body, tip, { lit, where = 'tip', flex = 0, extra = '', tipAt = 0.55, vertexHead = '', move = '' }) => gouache({
+// Paint. kin: tones that some colonies of the species wear instead, and how many. thin: how much sun shines through.
+// tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece.
+export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'tip', flex = 0, extra = '', tipAt = 0.55, vertexHead = '', move = '' }) => gouache({
   flex, vertexHead, move,
-  uniforms: { uBody: tones(body), uTip: tones(tip), uLit: { value: new Color(lit) } },
-  head: 'uniform vec3 uBody[3], uTip[3], uLit;',
+  fixed: { uBody: tones(body), uKin: tones(kin[0]), uTip: tones(tip), uLit: { value: new Color(lit) } },
   paint: /* glsl */ `
     // Plants dissolve before they can cover the lens.
     if (distance(cameraPosition, vWorld) < 1.4 + 2.2 * noise(vWorld * 3.0)) discard;
     light += (vSeed - 0.5) * 0.12 + web * 0.4 + (vGrow - 0.4) * 0.16;
     light += (noise(vWorld * vec3(3.0, 7.0, 3.0)) - 0.5) * 0.16;
     float tip = edge(${tipAt.toFixed(2)}, vGrow + (noise(vWorld * 5.0) - 0.5) * 0.22);
+    // Less light reaches down between the branches.
+    light -= 0.2 * (1.0 - smoothstep(0.0, 0.45, vGrow));
+    ${thin ? `light += ${thin.toFixed(2)} * uSunny * max(0.0, dot(normalize(vWorld - cameraPosition), uSun) + 0.35) * vGrow;` : ''}
     ${extra}
-    col = mix(threeTones(uBody, light), threeTones(uTip, light), tip);
+    vec3 base = ${kin[1] ? `fract(vSeed * 13.7) < ${kin[1].toFixed(2)} ? threeTones(uKin, light) : ` : ''}threeTones(uBody, light);
+    // No two colonies mix the paint quite the same.
+    base *= 1.0 + (fract(vSeed * 29.3) - 0.5) * vec3(0.16, 0.10, -0.12);
+    col = mix(base, threeTones(uTip, light), tip);
     glow = alive(uLit, vWorld) * max(${where}, 0.09);
     ${body === 'moss' ? '' : 'glow = max(glow, sparks(vObj * 6.0, vWorld));'}
   `,
 })
 
+// Soft coral: a pale trunk whose branches end in clouds of polyps.
+function cloud() {
+  const parts = [], puff = (at, r) => parts.push(withGrow(mergeVertices(new IcosahedronGeometry(r, 1).translate(at.x, at.y, at.z).deleteAttribute('normal').deleteAttribute('uv')), () => 1))
+  parts.push(sweep([V(0, -0.2, 0), V(0.04, 0.5, 0), V(0, 1.1, 0.03)], (t) => 0.17 - t * 0.09, 7, 0, 0.4))
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4, y = 0.45 + i * 0.085, d = 0.62 - i * 0.045
+    const tip = V(Math.cos(a) * d, y + 0.34, Math.sin(a) * d)
+    parts.push(sweep([V(0, y, 0), V(tip.x * 0.6, y + 0.1, tip.z * 0.6), tip], (t) => 0.06 - t * 0.025, 4, 0.2, 0.6))
+    for (let k = 0; k < 3; k++) puff(tip.clone().add(V(range(-0.14, 0.14), range(-0.06, 0.14), range(-0.14, 0.14))), range(0.11, 0.18))
+  }
+  puff(V(0, 1.3, 0), 0.22)
+  for (const g of parts) g.computeVertexNormals()
+  return mergeGeometries(parts)
+}
+// Pillar coral: blunt fingers of uneven height.
+const pillars = () => mergeGeometries(Array.from({ length: 8 }, (_, i) => {
+  const a = i * 2.4, d = 0.23 * Math.sqrt(i), h = range(1.1, 2.1) * (1 - d * 0.6), r = range(0.15, 0.21)
+  const foot = V(Math.cos(a) * d, -0.2, Math.sin(a) * d), top = V(Math.cos(a) * d * 1.7, h, Math.sin(a) * d * 1.7)
+  return sweep([0, 0.25, 0.5, 0.75, 0.9, 0.97, 1].map((t) => foot.clone().lerp(top, t)), (t) => r * (t > 0.99 ? 0.05 : t > 0.96 ? 0.62 : t > 0.85 ? 0.95 : 0.85 + 0.15 * Math.sin(t * 14 + i)), 8)
+}))
+// Pebbles and broken coral, so the sand is never empty.
+const rubble = () => mergeGeometries(Array.from({ length: 7 }, (_, i) => {
+  const a = i * 2.4, d = 0.3 * Math.sqrt(i) * range(0.8, 1.5), r = range(0.06, 0.17)
+  return withGrow(mergeVertices(new IcosahedronGeometry(r, 1).deleteAttribute('normal').deleteAttribute('uv')).scale(range(0.9, 1.5), range(0.7, 1), 1).rotateY(a), (x, y) => 0.4 + y / r * 0.3)
+    .translate(Math.cos(a) * d, r * 0.75, Math.sin(a) * d)
+}).map((g) => (g.computeVertexNormals(), g)))
+
 const KINDS = {
-  staghorn: { make: staghorn, n: 125, size: [0.9, 1.9], paint: () => painted('coral', 'peach', { lit: '#4FF0C4', tipAt: 0.86 }), solid: [1.1, 0.75] },
-  brain: { make: brain, n: 48, size: [0.6, 1.7], solid: [0.1, 0.9], paint: () => painted('moss', 'moss', { lit: '#4DFF9A', where: '1.0 - edge(0.055, maze)',
+  staghorn: { far: 0.2, make: staghorn, n: 125, size: [0.9, 1.9], paint: () => painted('coral', 'peach', { lit: '#4FF0C4', kin: ['azure', 0.22], tipAt: 0.86 }), solid: [1.1, 0.75] },
+  brain: { far: 0.3, make: brain, n: 48, size: [0.6, 1.7], solid: [0.1, 0.9], paint: () => painted('moss', 'moss', { lit: '#4DFF9A', where: '1.0 - edge(0.055, maze)',
     extra: 'float maze = abs(noise(vObj * 6.5 + vSeed * 9.0) - 0.5); light -= 0.34 * (1.0 - edge(0.055, maze));',
   }) },
-  sponges: { make: sponges, n: 64, ship: 5, size: [0.7, 1.5], paint: () => painted('peach', 'foam', { lit: '#FF8FB0', tipAt: 0.93 }), solid: [1, 0.6] },
-  table: { make: table, n: 44, size: [0.8, 1.7], paint: () => painted('lagoon', 'foam', { lit: '#55B8FF', tipAt: 0.97 }) },
-  anemone: { make: anemone, n: 70, ship: 5, size: [0.8, 1.6], paint: () => painted('anemone', 'foam', { lit: '#6BFFD0', tipAt: 0.92, flex: 0.45 }) },
-  fan: { make: fan, n: 74, ship: 6, size: [0.8, 1.7], paint: () => painted('wine', 'coral', { lit: '#FF6F86', where: 'max(tip, (1.0 - edge(0.07, veins)) * 0.5)', tipAt: 0.95, flex: 0.3, extra: /* glsl */ `
+  sponges: { far: 0.24, make: sponges, n: 64, ship: 5, size: [0.7, 1.5], paint: () => painted('peach', 'foam', { lit: '#FF8FB0', kin: ['anemone', 0.4], extra: 'light -= 0.16 * (1.0 - edge(0.1, abs(fract(atan(vNormalW.x, vNormalW.z) * 2.6) - 0.5)));', tipAt: 0.93 }), solid: [1, 0.6] },
+  table: { far: 0.3, make: table, n: 44, size: [0.8, 1.7], paint: () => painted('lagoon', 'foam', { lit: '#55B8FF', kin: ['peach', 0.4], tipAt: 0.95, extra: /* glsl */ `
+    // Growth rings and the cups of the polyps.
+    float turn = length(vObj.xz) + (noise(vObj * 2.4 + vSeed * 9.0) - 0.5) * 0.35;
+    light -= 0.2 * (1.0 - edge(0.09, abs(fract(turn * 3.4) - 0.5)));
+    light += 0.16 * edge(0.62, noise(vObj * 13.0)) - 0.04;` }) },
+  anemone: { far: 0.2, make: anemone, n: 70, ship: 5, size: [0.8, 1.6], paint: () => painted('anemone', 'foam', { lit: '#6BFFD0', kin: ['lagoon', 0.35], tipAt: 0.92, flex: 0.45 }) },
+  fan: { make: fan, n: 74, ship: 6, size: [0.8, 1.7], paint: () => painted('wine', 'coral', { lit: '#FF6F86', kin: ['ruby', 0.45], thin: 0.4, where: 'max(tip, (1.0 - edge(0.07, veins)) * 0.5)', tipAt: 0.95, flex: 0.3, extra: /* glsl */ `
     vec2 q = vObj.xy;
     float r = length(q * vec2(1.0, 0.95)), a = atan(q.x, q.y + 0.12);
     float rim = 1.95 + 0.3 * noise(vec3(a * 3.5, vSeed * 40.0, 0.0)) - abs(a) * 0.45;
@@ -213,23 +252,27 @@ const KINDS = {
     float mesh = abs(fract(r * 6.0 + wobble * 2.0) - 0.5);
     if (r > rim || (veins > 0.17 && mesh > 0.12)) discard;
     tip = edge(rim - 0.14, r);` }) },
-  kelp: { make: () => clump(5, 0.7, () => ribbon(range(5, 8.5), 0.26, 22, 0.35)), n: 108, size: [0.7, 1.3], paint: () => painted('moss', 'moss', { lit: '#46D890', where: 'smoothstep(0.55, 0.95, fract(vGrow * 5.0 - uTime * 0.16 + vSeed)) * (0.35 + 0.65 * edge(0.55, N.y * 0.5 + 0.5))', flex: 1.5 }) },
-  grass: { make: () => clump(9, 0.5, () => ribbon(range(0.6, 1.4), 0.05, 5, 0.08)), n: 1500, light: true, size: [0.8, 1.6], paint: () => painted('moss', 'moss', { lit: '#5FE8A0', where: 'edge(0.8, vGrow) * 0.6', flex: 0.35 }) },
-  bush: { make: bush, n: 230, patch: [7, 2.2], ship: 16, light: true, size: [0.8, 1.7], paint: () => painted('ruby', 'coral', { lit: '#FF6A78', where: 'tip * 0.6', flex: 0.5, tipAt: 0.8 }) },
-  lettuce: { make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'lime', { lit: '#8CFF9A', where: 'edge(0.9, vGrow)', flex: 0.3 }) },
-  cabbage: { make: ruffle(9, 0.8, 1.1, 1.4), n: 70, patch: [3, 2.6], ship: 4, size: [0.9, 1.9], solid: [0.4, 0.7], paint: () => painted('peach', 'foam', { lit: '#5AC8FF', tipAt: 0.9 }) },
-  whips: { make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', flex: 0.55, tipAt: 0.93 }) },
-  worms: { make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', { lit: '#7FE8FF',
+  kelp: { make: () => clump(5, 0.7, () => ribbon(range(5, 8.5), 0.26, 22, 0.35)), n: 108, size: [0.7, 1.3], paint: () => painted('moss', 'moss', { lit: '#46D890', kin: ['lime', 0.25], thin: 0.45, where: 'smoothstep(0.55, 0.95, fract(vGrow * 5.0 - uTime * 0.16 + vSeed)) * (0.35 + 0.65 * edge(0.55, N.y * 0.5 + 0.5))', flex: 1.5 }) },
+  grass: { make: () => clump(9, 0.5, () => ribbon(range(0.6, 1.4), 0.05, 5, 0.08)), n: 1500, light: true, size: [0.8, 1.6], paint: () => painted('moss', 'moss', { lit: '#5FE8A0', kin: ['lime', 0.3], thin: 0.35, where: 'edge(0.8, vGrow) * 0.6', flex: 0.35 }) },
+  bush: { make: bush, n: 230, patch: [7, 2.2], ship: 16, light: true, size: [0.8, 1.7], paint: () => painted('ruby', 'coral', { lit: '#FF6A78', thin: 0.4, where: 'tip * 0.6', flex: 0.5, tipAt: 0.8 }) },
+  lettuce: { make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'lime', { lit: '#8CFF9A', thin: 0.35, where: 'edge(0.9, vGrow)', flex: 0.3 }) },
+  cabbage: { far: 0.24, make: ruffle(9, 0.8, 1.1, 1.4), n: 70, patch: [3, 2.6], ship: 4, size: [0.9, 1.9], solid: [0.4, 0.7], paint: () => painted('peach', 'foam', { lit: '#5AC8FF', kin: ['lagoon', 0.45], thin: 0.25, tipAt: 0.9 }) },
+  whips: { far: 0.2, make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', kin: ['ruby', 0.4], flex: 0.55, tipAt: 0.93 }) },
+  worms: { far: 0.17, make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', { lit: '#7FE8FF',
     vertexHead: 'uniform vec3 uFish;',
     move: 'p.y -= aGrow * 0.42 * (1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish))); p.xz = mix(p.xz, p.xz * 0.75, 1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish)));',
     extra: 'tip *= step(0.5, fract(vObj.y * 9.0)) * step(0.5, vGrow);',
   }) },
-  crust: { make: crust, n: 260, patch: [6, 2], ship: 14, light: true, size: [0.8, 2.1], paint: () => painted('anemone', 'foam', { lit: '#FF86B4', where: 'edge(0.86, vGrow)',
+  crust: { far: 0.14, make: crust, n: 260, patch: [6, 2], ship: 14, light: true, size: [0.8, 2.1], paint: () => painted('anemone', 'foam', { lit: '#FF86B4', where: 'edge(0.86, vGrow)',
     // Each patch keeps one of three colours.
     extra: 'float hue = fract(vSeed * 7.0); light += 0.06; tip = hue < 0.33 ? 1.0 : edge(0.93, vGrow);',
   }) },
   starfish: { make: starfish, n: 46, patch: [2, 4], ship: 4, size: [0.8, 1.5], paint: () => painted('coral', 'peach', { lit: '#5FB4FF', extra: 'tip = 1.0 - edge(0.07, abs(length(fract(vObj.xz * 5.0) - 0.5) - 0.02) * 0.6 + vGrow * 0.05);' }) },
-  urchin: { make: urchin, n: 60, patch: [3, 1.6], ship: 4, size: [0.7, 1.4], paint: () => painted('wine', 'coral', { lit: '#4F8BFF', tipAt: 0.97 }) },
+  urchin: { far: 0.16, make: urchin, n: 60, patch: [3, 1.6], ship: 4, size: [0.7, 1.4], paint: () => painted('wine', 'coral', { lit: '#4F8BFF', tipAt: 0.97 }) },
+  // New species go last: the ones above keep their places.
+  cloud: { far: 0.22, make: cloud, n: 110, patch: [3, 2.2], ship: 8, size: [0.7, 1.35], paint: () => painted('anemone', 'ruby', { lit: '#FF7FC0', flex: 0.35, tipAt: 2, extra: 'light += (noise(vObj * 16.0) - 0.62) * 0.75 * step(0.7, vGrow);', kin: ['peach', 0.45] }) },
+  pillars: { far: 0.24, make: pillars, n: 60, patch: [2, 3], size: [0.8, 1.7], solid: [0.8, 0.6], paint: () => painted('lagoon', 'foam', { lit: '#5FE0FF', kin: ['lime', 0.45], tipAt: 0.93, extra: 'light += 0.2 * edge(0.6, noise(vObj * 12.0)) - 0.06;' }) },
+  rubble: { make: rubble, n: 420, patch: [5, 4.5], sandy: true, light: true, size: [0.7, 1.7], paint: () => painted('sand', 'foam', { lit: '#3C6F8C', kin: ['anemone', 0.3], tipAt: 2 }) },
 }
 
 const onSand = (tries) => {
@@ -251,34 +294,76 @@ const onRock = () => {
   return [m.x + Math.cos(a) * d, m.z + Math.sin(a) * d]
 }
 
-// Draws only the plants in sight. Far ones shrink into the fog instead of popping.
-const plants = []
+// The same piece with far fewer triangles: points that share a small cube become one.
+export function coarse(g, cell) {
+  const p = g.attributes.position, grow = g.attributes.aGrow, ids = new Map(), sum = [], index = []
+  const at = Array.from({ length: p.count }, (_, i) => {
+    const key = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v / cell)).join()
+    if (!ids.has(key)) { ids.set(key, sum.length); sum.push([0, 0, 0, 0, 0]) }
+    const s = sum[ids.get(key)]
+    ;[p.getX(i), p.getY(i), p.getZ(i), grow.getX(i), 1].forEach((v, k) => { s[k] += v })
+    return ids.get(key)
+  })
+  for (let i = 0; i < g.index.count; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => at[g.index.getX(i + k)])
+    if (a !== b && b !== c && c !== a) index.push(a, b, c)
+  }
+  return build(sum.flatMap((s) => [s[0] / s[4], s[1] / s[4], s[2] / s[4]]), sum.map((s) => s[3] / s[4]), index)
+}
+
+// Draws only the plants in sight. Far ones use a lighter shape and shrink into the fog instead of popping.
+const plants = [], ground = []
 const frustum = new Frustum(), sight = new Matrix4(), one = new Matrix4(), ball = new Sphere()
+const FAR = 40, HAZE = 170
+const was = { at: new Vector3(Infinity), turn: new Quaternion(), zoom: 0, detail: 0 }
 export function cullPlants(camera, detail) {
   camera.updateMatrixWorld()
+  // The list has some room around the view, so it holds until the lens moves a little.
+  const zoom = camera.projectionMatrix.elements[5]
+  if (camera.position.distanceTo(was.at) < 0.4 && camera.quaternion.angleTo(was.turn) < 0.015 && Math.abs(zoom - was.zoom) < 0.01 && was.detail === detail) return
+  was.at.copy(camera.position)
+  was.turn.copy(camera.quaternion)
+  Object.assign(was, { zoom, detail })
   frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-  for (const { mesh, all, ball: whole, reach, light, extra, kept } of plants) {
+  const { x, y, z } = camera.position, faces = frustum.planes
+  // Beyond the haze the sand has the colour of the water.
+  for (const { mesh, ball: b } of ground) mesh.visible = b.distanceToPoint(camera.position) < HAZE
+  for (const { mesh, far, all, balls, reach, light, extra, kept } of plants) {
     // Weak devices draw every other blade.
-    const step = light && detail < 0.7 ? 32 : 16
-    const out = mesh.instanceMatrix.array, end = reach * detail
-    let n = 0
-    for (let i = 0; i < all.length; i += step) {
-      ball.copy(whole).applyMatrix4(one.fromArray(all, i))
-      if (!ball.radius) continue
-      // Room for the sway and for leaning away from the fish.
-      ball.radius += 1.9
-      const grown = Math.min(1, (end - ball.center.distanceTo(camera.position)) / (end * 0.2))
-      if (grown <= 0 || !frustum.intersectsSphere(ball)) continue
-      for (let k = 0; k < 16; k++) out[n * 16 + k] = all[i + k] * (k < 12 ? grown : 1)
-      if (extra) for (let k = 0; k < 4; k++) extra.array[n * 4 + k] = kept[i / 4 + k]
-      n++
+    const step = light && detail < 0.7 ? 2 : 1, end = reach * detail
+    const near = { mesh, out: mesh.instanceMatrix.array, n: 0 }, distant = far && { mesh: far, out: far.instanceMatrix.array, n: 0 }
+    search: for (let i = 0; i < balls.length / 4; i += step) {
+      const bx = balls[i * 4], by = balls[i * 4 + 1], bz = balls[i * 4 + 2], r = balls[i * 4 + 3]
+      if (!r) continue
+      const d = Math.sqrt((bx - x) ** 2 + (by - y) ** 2 + (bz - z) ** 2), grown = Math.min(1, (end - d) / (end * 0.2))
+      if (grown <= 0) continue
+      for (const { normal: f, constant } of faces) if (f.x * bx + f.y * by + f.z * bz + constant < -r - 0.5 - d * 0.03) continue search
+      const to = distant && d > FAR ? distant : near, a = i * 16, b = to.n++ * 16
+      for (let k = 0; k < 16; k++) to.out[b + k] = all[a + k] * (k < 12 ? grown : 1)
+      if (extra) for (let k = 0; k < 4; k++) extra.array[b / 4 + k] = kept[i * 4 + k]
     }
     if (extra) extra.needsUpdate = true
-    mesh.count = n
-    mesh.instanceMatrix.clearUpdateRanges()
-    mesh.instanceMatrix.addUpdateRange(0, n * 16)
-    mesh.instanceMatrix.needsUpdate = true
+    for (const to of [near, distant]) {
+      if (!to) continue
+      to.mesh.count = to.n
+      to.mesh.visible = to.n > 0
+      to.mesh.instanceMatrix.clearUpdateRanges()
+      to.mesh.instanceMatrix.addUpdateRange(0, to.n * 16)
+      to.mesh.instanceMatrix.needsUpdate = true
+    }
   }
+}
+function plant(mesh, whole, rest) {
+  const all = mesh.instanceMatrix.array.slice()
+  // Nothing here moves, so where each one is gets worked out once.
+  const balls = new Float32Array(all.length / 4)
+  for (let i = 0; i < all.length; i += 16) {
+    ball.copy(whole).applyMatrix4(one.fromArray(all, i))
+    // Room for the sway and for leaning away from the fish.
+    ball.center.toArray(balls, i / 4)
+    balls[i / 4 + 3] = ball.radius && ball.radius + 1.9
+  }
+  plants.push({ mesh, all, balls, ...rest })
 }
 
 // A free spot on the planks, away from the hatches and the wheel.
@@ -290,7 +375,7 @@ function onDeck(out) {
 }
 // extra: a per-instance attribute of four numbers that has to move along with its instance.
 export const thin = (mesh, radius, reach, extra = null, light = true) =>
-  plants.push({ mesh, all: mesh.instanceMatrix.array.slice(), ball: new Sphere(new Vector3(), radius), reach, light, extra, kept: extra?.array.slice() })
+  plant(mesh, new Sphere(new Vector3(), radius), { reach, light, extra, kept: extra?.array.slice() })
 
 function scatter(group) {
   const at = new Vector3(), q = new Quaternion(), tilt = new Quaternion(), normal = new Vector3(), m = new Matrix4(), scale = new Vector3()
@@ -316,7 +401,7 @@ function scatter(group) {
       } else if (kind.patch) {
         // Drifts of one species, as colonies grow.
         const [many, wide] = kind.patch
-        if (i % many === 0 || !patch) patch = rand() < 0.8 ? onRock() : onSand(30) ?? onRock()
+        if (i % many === 0 || !patch) patch = !kind.sandy && rand() < 0.8 ? onRock() : onSand(30) ?? onRock()
         const r = wide * Math.sqrt(rand()), a = rand() * 6.28
         spot = [patch[0] + Math.cos(a) * r, patch[1] + Math.sin(a) * r]
       } else spot = rand() < 0.86 ? onRock() : onSand(30) ?? onRock()
@@ -352,14 +437,19 @@ function scatter(group) {
     }
     mesh.frustumCulled = false
     mesh.geometry.computeBoundingSphere()
-    plants.push({ mesh, all: mesh.instanceMatrix.array.slice(), ball: mesh.geometry.boundingSphere, reach: kind.light ? 90 : 120, light: kind.light })
+    let far = null
+    if (kind.far) {
+      far = new InstancedMesh(coarse(mesh.geometry, kind.far), mesh.material, mesh.count)
+      Object.assign(far, { count: 0, frustumCulled: false, name: `${name}, far` })
+      group.add(far)
+    }
+    plant(mesh, mesh.geometry.boundingSphere, { far, reach: kind.light ? 90 : 120, light: kind.light })
     group.add(mesh)
   }
 }
 
 const stone = () => gouache({
-  uniforms: { uTone: tones('rock'), uMoss: tones('moss') },
-  head: 'uniform vec3 uTone[3], uMoss[3];',
+  fixed: { uTone: tones('rock'), uMoss: tones('moss') },
   paint: /* glsl */ `
     float inside = caveDark(vWorld);
     light += (noise(vWorld * vec3(1.2, 3.5, 1.2)) - 0.5) * 0.28 + web * 0.3;
@@ -385,7 +475,9 @@ function tiles(g, material) {
     const box = new Box3()
     for (const i of index) box.expandByPoint(p.fromBufferAttribute(at, i))
     part.boundingSphere = box.getBoundingSphere(new Sphere())
-    group.add(Object.assign(new Mesh(part, material), { userData: { noShade: true } }))
+    const mesh = Object.assign(new Mesh(part, material), { userData: { noShade: true }, renderOrder: 1 })
+    ground.push({ mesh, ball: part.boundingSphere })
+    group.add(mesh)
   }
   return group
 }
@@ -414,18 +506,26 @@ function sand() {
   g.computeVertexNormals()
   g.setAttribute('aFoot', new Float32BufferAttribute(new Float32Array(p.count), 1))
   return tiles(withGrow(g, (x, y, z) => rockiness(x, z)), gouache({
-    uniforms: { uTone: tones('sand'), uRock: tones('rock'), uMoss: tones('moss'), uPink: tones('anemone'), uRuby: tones('wine') },
+    fixed: { uTone: tones('sand'), uRock: tones('rock'), uMoss: tones('moss'), uPink: tones('anemone'), uRuby: tones('wine') },
     vertexHead: 'attribute float aFoot; varying float vFoot;',
     move: 'vFoot = aFoot;',
-    head: 'uniform vec3 uTone[3], uRock[3], uMoss[3], uPink[3], uRuby[3]; varying float vFoot;',
+    head: 'varying float vFoot;',
     paint: /* glsl */ `
       float wind = noise(vec3(vWorld.xz * 0.12, 3.0)) * 6.0;
       float near = smoothstep(60.0, 10.0, distance(cameraPosition, vWorld));
       float grain = (noise(vec3(vWorld.xz * vec2(1.2, 4.0), 0.0)) - 0.5) * 0.12;
       float dune = light * 0.58 + sin(vWorld.z * 1.5 + vWorld.x * 0.5 + wind) * 0.15 * near + grain + web * 0.32 * near;
-      col = threeTones(uTone, dune);
+      // The hollows are only a little darker than the crests, with fine ripples up close.
+      col = mix(threeTones(uTone, max(dune, 0.5)), uTone[0], (1.0 - smoothstep(0.26, 0.50, dune)) * 0.42);
+      float close = smoothstep(26.0, 6.0, distance(cameraPosition, vWorld));
+      float ripple = sin(vWorld.z * 5.2 + vWorld.x * 1.4 + wind * 2.2 + noise(vWorld * 0.8) * 3.0);
+      col *= 1.0 - 0.15 * edge(0.62, ripple) * close;
+      col = mix(col, uTone[2], 0.4 * edge(0.86, -ripple) * close);
       // The web of light stays visible even where the sand is already pale.
-      col = mix(col, uTone[2] * 1.12, web * 0.5 * near);
+      col = mix(col, uTone[2] * 1.12, web * 0.6 * near);
+      // Water splits the light: a warm rim on one side of the web, a cold one on the other.
+      float split = (texture(uWeb, (beam + 0.16) / 9.0).r - texture(uWeb, (beam - 0.16) / 9.0).r) * near * uSunny * smoothstep(-24.0, -8.0, vWorld.y);
+      col += clamp(split, -0.6, 0.6) * vec3(0.16, 0.03, -0.14);
       float rough = (noise(vWorld * vec3(1.0, 2.5, 1.0)) - 0.5) * 0.3;
       vec3 rock = threeTones(uRock, light + rough + web * 0.3);
       rock = mix(rock, threeTones(uMoss, light + rough - 0.12), edge(0.62, noise(vWorld * 0.55) * 0.7 + N.y * 0.35));
@@ -474,8 +574,8 @@ function caveRock() {
 export function createReef() {
   const group = new Group()
   const rock = stone()
-  const ground = sand()
-  group.add(ground, new Mesh(caveRock(), rock))
+  const floorTiles = sand()
+  group.add(floorTiles, new Mesh(caveRock(), rock))
   for (const [x, z, R, turn] of [[...arches[0], 6, 0.2], [...arches[1], 8, -0.3], [...arches[2], 6, 1]]) {
     const m = new Mesh(lumpy(new TorusGeometry(R, 1.5, 20, 48, Math.PI), 0.35), rock)
     m.position.set(x, floor(x, z) - 0.8, z)
@@ -497,6 +597,6 @@ export function createReef() {
     colliders.push({ c: m.position, r })
   }
   scatter(group)
-  darkenFeet(ground.children[0].geometry.attributes)
+  darkenFeet(floorTiles.children[0].geometry.attributes)
   return group
 }

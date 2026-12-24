@@ -1,6 +1,6 @@
 // Light that is worth a texture: shadows painted once, and a halo around what glows.
 import {
-  DepthTexture, LessEqualCompare, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, RedFormat, Scene, ShaderMaterial,
+  DepthTexture, LessEqualCompare, LinearFilter, LinearMipmapLinearFilter, Mesh, OrthographicCamera, PlaneGeometry, RedFormat, RepeatWrapping, Scene, ShaderMaterial,
   SRGBColorSpace, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget,
 } from 'three'
 import { shared, SHADE } from './gouache.js'
@@ -40,6 +40,40 @@ export function bakeShade(renderer, scene, casters, size) {
     .multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse)
 }
 
+const pass = (uniforms, body) => new ShaderMaterial({
+  depthTest: false, depthWrite: false, uniforms,
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `varying vec2 vUv; ${body}`,
+})
+// Draws one material over a whole target.
+function painter(renderer) {
+  const sheet = new Mesh(new PlaneGeometry(2, 2)), stage = new Scene().add(sheet), flat = new OrthographicCamera()
+  sheet.frustumCulled = false
+  return (material, target) => {
+    sheet.material = material
+    renderer.setRenderTarget(target)
+    renderer.render(stage, flat)
+  }
+}
+
+// The web of light that the waves focus on whatever is below. It repeats, so one small picture per frame
+// serves every surface, and its smaller copies keep it calm in the distance.
+export function createWeb(renderer) {
+  const target = new WebGLRenderTarget(384, 384, { depthBuffer: false, format: RedFormat, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping, anisotropy: 4 })
+  const web = pass({ uTime: shared.uTime }, /* glsl */ `uniform float uTime; void main() {
+    vec2 p = vUv * 6.28318 - 250.0, i = p;
+    float c = 0.0;
+    for (int n = 0; n < 3; n++) {
+      float t = uTime * 0.45 * (1.0 - 3.5 / float(n + 1));
+      i = p + vec2(cos(t - i.x) + sin(t + i.y), sin(t - i.y) + cos(t + i.x));
+      c += 1.0 / length(vec2(p.x * 0.005 / sin(i.x + t), p.y * 0.005 / cos(i.y + t)));
+    }
+    gl_FragColor = vec4(pow(abs(1.17 - pow(c / 3.0, 1.4)), 8.0)); }`)
+  const draw = painter(renderer)
+  shared.uWeb.value = target.texture
+  return () => { draw(web, target); renderer.setRenderTarget(null) }
+}
+
 // Only what the shaders mark as glowing gets a halo. A plain bright-pass would also wash out the sand.
 export function createBloom(renderer) {
   // Marked as an XR target so colours are written exactly as they are for the screen, with the same shaders.
@@ -47,11 +81,6 @@ export function createBloom(renderer) {
   full.texture.colorSpace = SRGBColorSpace
   full.texture.internalFormat = 'RGBA8'
   const soft = [4, 14].map((by) => ({ by, a: new WebGLRenderTarget(1, 1, { depthBuffer: false }), b: new WebGLRenderTarget(1, 1, { depthBuffer: false }) }))
-  const pass = (uniforms, body) => new ShaderMaterial({
-    depthTest: false, depthWrite: false, uniforms,
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `varying vec2 vUv; ${body}`,
-  })
   const pick = pass({ uFrom: { value: null }, uStep: { value: new Vector2() } }, `uniform sampler2D uFrom; uniform vec2 uStep; void main() {
     vec3 c = vec3(0.0);
     for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) {
@@ -69,15 +98,7 @@ export function createBloom(renderer) {
     vec3 halo = (texture2D(uNear, vUv).rgb * 0.6 + texture2D(uWide, vUv).rgb * 1.1) * (0.55 + 0.45 * uGlow);
     vec3 c = texture2D(uFrom, vUv).rgb;
     gl_FragColor = vec4(1.0 - (1.0 - c) * (1.0 - min(halo, 1.0)), 1.0); }`)
-  const sheet = new Mesh(new PlaneGeometry(2, 2), join)
-  sheet.frustumCulled = false
-  const stage = new Scene().add(sheet)
-  const flat = new OrthographicCamera()
-  const draw = (material, target) => {
-    sheet.material = material
-    renderer.setRenderTarget(target)
-    renderer.render(stage, flat)
-  }
+  const draw = painter(renderer)
   const size = new Vector2()
   return {
     resize() {

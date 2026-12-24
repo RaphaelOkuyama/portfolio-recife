@@ -5,7 +5,7 @@ import { createSwim, stepSwim, SPEED } from './swim.js'
 import { cave, caveDark, current, EDGE, floor, pathX, inShip, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
 import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
 import { shared } from './gouache.js'
-import { createReef } from './reef.js'
+import { coarse, createReef } from './reef.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createAnimals } from './animals.js'
 import { createFauna } from './fauna.js'
@@ -318,5 +318,15 @@ test('every project card has a drawing and a recording that exists', async () =>
   for (const p of projects) {
     assert.ok(p.flow.length >= 3 && p.flow.flat().every(([name, text]) => name && text), p.id)
     assert.ok(existsSync(`public${p.demo}`), p.demo)
+  }
+})
+
+test('distant corals keep their size with far fewer triangles', () => {
+  const reef = createReef()
+  for (const [name, cell] of [['staghorn', 0.2], ['anemone', 0.2], ['pillars', 0.24]]) {
+    const g = reef.getObjectByName(name).geometry, light = coarse(g, cell)
+    light.computeBoundingSphere()
+    assert.ok(light.index.count > 90 && light.index.count < g.index.count * 0.6, `${name}: ${light.index.count} of ${g.index.count}`)
+    assert.ok(Math.abs(light.boundingSphere.radius - g.boundingSphere.radius) < cell, name)
   }
 })
