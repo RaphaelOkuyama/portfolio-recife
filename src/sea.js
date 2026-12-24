@@ -117,11 +117,11 @@ const surface = () => loose(new Mesh(new PlaneGeometry(900, 900).rotateX(-Math.P
 })))
 
 // Drops thrown up when the fish breaks the surface. The arc is worked out in the shader.
-function spray() {
+function spray(at) {
   const N = 170, g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(Array.from({ length: N * 3 }, rand), 3))
   return loose(new Points(g, new ShaderMaterial({
-    ...DULL, uniforms: shared,
+    ...DULL, uniforms: { ...shared, uSplash: at },
     vertexShader: `uniform vec3 uSplash; uniform float uScale; void main() {
       float a = position.x * 6.283, t = uSplash.z, out1 = 0.6 + position.y * 2.6;
       vec3 p = vec3(uSplash.x, ${SURFACE.toFixed(1)}, uSplash.y) + vec3(cos(a), 0.0, sin(a)) * (0.25 + out1 * t);
@@ -370,13 +370,17 @@ export function createSea() {
   const group = new Group()
   const bubbles = createBubbles(), trail = createTrail(), dust = createDust(), stream = createStream()
   const specks = plankton()
-  group.add(backdrop(), surface(), rays(), stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray())
+  group.add(backdrop(), surface(), rays(), stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray(shared.uSplash))
+  // One more splash for each dolphin.
+  const spouts = Array.from({ length: 4 }, () => ({ value: new Vector3(0, 0, 99) }))
+  group.add(...spouts.map(spray))
   const tail = new Vector3()
   let clock = 0, slot = 0, puff = 0
   return {
     group,
     crowd: (share) => specks.geometry.setDrawRange(0, Math.round(2200 * share)),
     splash(p) { shared.uSplash.value.set(p.x, p.z, 0) },
+    spout(i, p) { spouts[i].value.set(p.x, p.z, 0) },
     burst: (p) => bubbles.emit(p, 150, 5, 0.5),
     bubble: (p) => bubbles.emit(p, 3, 0.5, 0.3),
     update(dt, swim, forward, eye) {
@@ -389,6 +393,7 @@ export function createSea() {
       dust.update(dt, swim)
       shared.uFish.value.copy(swim.pos)
       shared.uSplash.value.z += dt
+      for (const s of spouts) s.value.z += dt
       tail.copy(swim.pos).addScaledVector(forward, -1.25)
       trail.update(tail, speed, eye)
       stream.update(dt)

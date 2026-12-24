@@ -155,6 +155,8 @@ function foundKey(pos) {
   keyCount.textContent = left ? t(`Chaves: ${3 - left} de 3`, `Keys: ${3 - left} of 3`) : t('As 3 chaves! Procure atrás do nome.', 'All 3 keys! Look behind the name.')
 }
 
+const spout = (i, p) => { sea.spout(i, p); sound.splash(0.7) }
+
 // Bubbles that run ahead, toward the turtle, or toward what is still unseen once its tour is over.
 const guide = { lost: 0, at: 0, step: new Vector3(), from: new Vector3() }
 function leadOn(dt) {
@@ -282,7 +284,7 @@ function update(dt) {
     sound.splash()
   }
   animals.update(below ? dt : 0, swim, camera.position)
-  fauna.update(below ? dt : 0, swim)
+  fauna.update(below ? dt : 0, swim, spout)
   if (animals.whale.mesh.visible !== singing) { singing = !singing; if (singing) sound.song() }
   if (below && weather(dt, calm.matches)) sound.thunder()
   wreck.update(dt, swim, foundKey)

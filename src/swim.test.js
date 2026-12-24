@@ -183,6 +183,21 @@ test('fauna: everyone lives above the sand, under the surface and inside the bay
   assert.ok(close > 60 * 4 && !fauna.dolphins.mesh.visible, `company for ${close / 60} s`)
 })
 
+test('fauna: the dolphins jump whenever the fish does, then go back under', () => {
+  const m = new Matrix4(), fauna = createFauna(createReef()), { mesh } = fauna.dolphins
+  const s = createSwim(new Vector3(0, SURFACE + 0.1, 40)), top = [0, 0, 0, 0], splashes = [0, 0, 0, 0]
+  s.leap = 2
+  s.vel.set(0, 9, 5)
+  for (let i = 0; i < 60 * 4; i++) {
+    if (i === 90) { s.leap = 0; s.pos.y = 11; s.vel.set(0, 0, 0) }
+    fauna.update(1 / 60, s, (k) => splashes[k]++)
+    for (let k = 0; k < 4; k++) { mesh.getMatrixAt(k, m); top[k] = Math.max(top[k], mesh.position.y + m.elements[13]) }
+  }
+  assert.ok(Math.min(...top) > SURFACE + 3, `heights ${top}`)
+  assert.deepEqual(splashes, [2, 2, 2, 2])
+  for (let k = 0; k < 4; k++) { mesh.getMatrixAt(k, m); assert.ok(mesh.position.y + m.elements[13] < SURFACE - 0.5) }
+})
+
 test('animals: the turtle leads, the school opens, jellyfish push without trapping', () => {
   const said = []
   const animals = createAnimals((text) => { if (tour.says.some((s) => s.text === text)) said.push(text) })
