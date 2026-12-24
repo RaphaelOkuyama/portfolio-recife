@@ -34,7 +34,7 @@ const plan = (rows) => el('figure', { className: 'plan' },
 
 function project(p, heading = 'h2') {
   const fact = (name, text) => el('div', {}, el('dt', { textContent: name }), el('dd', { textContent: text }))
-  return el('article', { className: 'project' },
+  return el('article', { className: 'project', id: p.id },
     shot(p),
     el('div', { className: 'words' },
       el(heading, { textContent: p.name }),
@@ -88,7 +88,13 @@ const skillList = () => el('dl', { className: 'skills' }, ...skills.map(([area, 
 
 function everything() {
   const [work, know, me, reach] = [t('Projetos', 'Projects'), t('Habilidades', 'Skills'), t('Sobre mim', 'About me'), t('Contatos', 'Contact')]
-  const jump = (text, id) => el('a', { href: `#${id}`, className: 'quiet', textContent: text })
+  // Not real links: the address belongs to the projects.
+  const jump = (text, id) => el('button', { type: 'button', className: 'quiet', textContent: text, onclick() {
+    const to = document.getElementById(id)
+    to.tabIndex = -1
+    to.focus({ preventScroll: true })
+    to.scrollIntoView()
+  } })
   return el('div', { className: 'everything' },
     el('h1', { textContent: 'Raphael Okuyama' }),
     el('p', { className: 'lead', textContent: t('Desenvolvedor full-stack. Todos os projetos do recife, sem precisar nadar.', 'Full-stack developer. Every project in the reef, no swimming required.') }),
@@ -112,8 +118,32 @@ export const panelOpen = () => dialog.open
 // Each panel counts as a page of its own, without cookies, so it is known which projects people open.
 export const visit = (path) => window.va?.('pageview', { path: (english ? '/en' : '') + path, route: path })
 
-function show(content, kind, path) {
+// A panel is a step in the history, so the back button closes it, and each project has an address: /#imacardios.
+const flat = () => document.body.classList.contains('flat')
+const linked = () => projects.find((p) => `#${p.id}` === location.hash)
+function remember(hash) {
+  if (flat()) return
+  const step = history.state?.panel || (hash && location.hash === hash) ? 'replaceState' : 'pushState'
+  history[step]({ panel: true }, '', location.pathname + location.search + hash)
+}
+addEventListener('popstate', () => {
+  if (flat()) return
+  const p = linked()
+  if (p) openProject(p.id)
+  else if (!history.state?.panel) dialog.close()
+})
+// For whoever arrives by the address of a project. The clean address goes below it, so closing leads to the reef.
+export function openLinked() {
+  const p = linked()
+  if (!p) return
+  if (flat()) return document.getElementById(p.id).scrollIntoView()
+  history.replaceState(null, '', location.pathname + location.search)
+  openProject(p.id)
+}
+
+function show(content, kind, path, hash = '') {
   visit(path)
+  remember(hash)
   body.replaceChildren(content)
   dialog.className = kind
   const title = content.querySelector('h1, h2')
@@ -125,13 +155,14 @@ function show(content, kind, path) {
 }
 dialog.addEventListener('close', () => {
   document.body.classList.remove('reading')
+  if (history.state?.panel) history.back()
   listeners.close()
 })
 dialog.querySelector('.close').addEventListener('click', () => dialog.close())
 // A press on the blurred scene closes the panel.
-dialog.addEventListener('pointerdown', (e) => { if (e.target === dialog && !document.body.classList.contains('flat')) dialog.close() })
+dialog.addEventListener('pointerdown', (e) => { if (e.target === dialog && !flat()) dialog.close() })
 
-export const openProject = (id) => show(project(projects.find((p) => p.id === id)), 'wide', `/projeto/${id}`)
+export const openProject = (id) => show(project(projects.find((p) => p.id === id)), 'wide', `/projeto/${id}`, `#${id}`)
 export const openAbout = (id) => show(letter(about.find((a) => a.id === id)), 'paper', `/sobre/${id}`)
 export function openMap({ big, list }) {
   const name = (id) => projects.find((p) => p.id === id)?.name ?? about.find((a) => a.id === id)?.title ?? contacts.find((c) => c.id === id)?.name ?? t('Habilidades', 'Skills')

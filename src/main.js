@@ -82,6 +82,11 @@ card.querySelector('.got-it').addEventListener('click', () => { swum = Infinity;
 // 'above' the water, 'diving' through the surface, then 'swimming'.
 let stage = 'above'
 let dive = 0
+// The pointer stays in sight until the visitor is the fish.
+function arrive() {
+  stage = 'swimming'
+  if (!panelOpen()) grabMouse()
+}
 function startDive() {
   if (stage !== 'above') return
   document.body.classList.add('under')
@@ -89,12 +94,11 @@ function startDive() {
   if (calm.matches) {
     foam.animate({ opacity: [0, 1, 1, 0] }, { duration: 1400, easing: 'ease-in-out' })
     stage = 'waiting'
-    setTimeout(() => { stage = 'swimming' }, 700)
+    setTimeout(arrive, 700)
   } else stage = 'diving'
 }
 document.querySelector('.intro button').addEventListener('click', () => {
   startDive()
-  grabMouse()
 })
 
 // Places to open
@@ -152,6 +156,14 @@ function toggleSound() {
   soundButton.setAttribute('aria-pressed', on)
 }
 soundButton.addEventListener('click', toggleSound)
+// On phones only the projects stay in sight; the rest folds away.
+const tools = document.querySelector('.tools'), more = tools.querySelector('.more')
+function unfold(open) {
+  tools.classList.toggle('open', open)
+  more.setAttribute('aria-expanded', open)
+}
+more.addEventListener('click', () => unfold(!tools.classList.contains('open')))
+canvas.addEventListener('pointerdown', () => unfold(false))
 const photo = createPhoto({
   canvas, camera, swim, world, solid,
   frame() { cullPlants(camera, quality.reach); draw() },
@@ -163,6 +175,7 @@ function takePhoto() {
   keys.clear()
   stick.rest()
   document.exitPointerLock?.()
+  unfold(false)
   visit('/foto')
   photo.enter(rig)
 }
@@ -234,8 +247,8 @@ function grabMouse() {
 canvas.addEventListener('click', () => {
   if (photo.on()) return
   if (document.pointerLockElement && near) return openNear()
-  startDive()
-  grabMouse()
+  if (stage === 'swimming') grabMouse()
+  else startDive()
 })
 let drag = null
 canvas.addEventListener('pointerdown', (e) => {
@@ -416,7 +429,7 @@ function plunge(dt) {
   }
   camera.position.copy(under)
   camera.quaternion.slerp(horizon, 1 - smoothstep(dive, 0.12, 0.8))
-  if (dive === 1) stage = 'swimming'
+  if (dive === 1) arrive()
 }
 
 await progress(0.85)
