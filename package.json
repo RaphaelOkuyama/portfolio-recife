@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test"
+    "test": "node --test",
+    "sculpt": "node tools/sculpt.js"
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.3.1",

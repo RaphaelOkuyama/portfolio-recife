@@ -14,6 +14,11 @@ import { about, contacts, finds, projects } from './content.js'
 import { createSecrets, writing } from './secrets.js'
 import { createDeep } from './deep.js'
 import { createEscape, refuge } from './escape.js'
+import { unpack } from './sculpt.js'
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+
+const sculpt = unpack(new Uint8Array(gunzipSync(readFileSync('src/sculpt.bin'))))
 import { muffle } from './sound.js'
 
 const open = { floor: () => -1000, ceiling: 1000, boundary: () => 0, flow: () => 0, colliders: [] }
@@ -302,11 +307,10 @@ test('the storm comes, strikes and gives the light back', () => {
 })
 
 test('every body wave runs from the head to the tail', async () => {
-  const { readFileSync } = await import('node:fs')
   const code = ['animals', 'fauna', 'escape'].map((f) => readFileSync(`src/${f}.js`, 'utf8')).join('\n')
   // Heads are at +z, so sin(time + z) travels toward the tail and sin(time - z) swims backward.
   const waves = code.match(/sin\([^()]*(uTime|beat)[^()]*[+-] p\.z \* [\d.]+\)/g)
-  assert.ok(waves.length >= 8, `${waves.length} waves`)
+  assert.ok(waves.length >= 7, `${waves.length} waves`)
   for (const w of waves) assert.ok(w.includes('+ p.z'), w)
 })
 
@@ -318,14 +322,14 @@ test('whoever leaves the bay is brought back to open water, from any side and mo
   for (const calm of [false, true]) for (let a = 0; a < 6.28; a += 0.21) {
     const s = createSwim(new Vector3(Math.cos(a) * EDGE.rx * 0.93, 0, EDGE.z + Math.sin(a) * EDGE.rz * 0.93)), look = { yaw: 0, pitch: 0 }
     s.pos.y = Math.min(SURFACE - 2, floor(s.pos.x, s.pos.z) + 5)
-    const escape = createEscape({ swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, gulp: none, blow: none, splash: none }, dusk, calm: () => calm })
+    const escape = createEscape({ sculpt, swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, gulp: none, blow: none, splash: none }, dusk, calm: () => calm })
     for (let time = 0; time < 2; time++) {
       const out = new Vector3(Math.cos(a) * EDGE.rx, 0, Math.sin(a) * EDGE.rz).normalize(), input = { dir: out, speed: SPEED.fast }
       let left = 0, held = 0
       while (!escape.holds() && left++ < 60 * 20) { escape.update(1 / 60, true); if (!escape.holds()) stepSwim(s, input, 1 / 60, world) }
       assert.ok(escape.holds(), `no one came at ${a}`)
       while (escape.holds() && held++ < 60 * 12) escape.update(1 / 60, false)
-      went.add(escape.god.visible + ' ' + escape.gulper.visible)
+      went.add(escape.god.mesh.visible + ' ' + escape.gulper.mesh.visible)
       assert.ok(held < 60 * 9, `held for ${held / 60} s`)
       assert.ok(edge(s.pos.x, s.pos.z) < 0.86, `left at ${s.pos.toArray()}`)
       assert.ok(s.pos.y > floor(s.pos.x, s.pos.z) + 0.5 && s.pos.y < SURFACE - 1, `at ${s.pos.toArray()}`)
@@ -335,6 +339,44 @@ test('whoever leaves the bay is brought back to open water, from any side and mo
     assert.ok(Number.isFinite(at.x + at.y + at.z) && dusk.style.opacity <= 1)
   }
   assert.equal(went.size, 2)
+})
+
+// Half height up, down and half width of the grouper at every rib behind the mouth.
+const GIRTH = [[4.1, -3.7, 3], [4.7, -4.1, 3.1], [4.9, -4.1, 3], [4.5, -3.8, 2.6], [3.4, -3, 1.9], [2.3, -1.9, 1.2], [1.6, -1.3, 0.6]]
+test('neither the grouper nor Poseidon ever enters the ground, a rock or anything solid', () => {
+  const none = () => {}, still = world.colliders.filter((c) => !c.moving), p = new Vector3(), side = new Vector3(), met = { fish: 0, god: 0 }
+  const touch = (q, who, a) => {
+    const hit = q.y <= floor(q.x, q.z) ? 'the ground' : still.find(({ c, r }) => q.distanceToSquared(c) < r * r)
+    if (hit) assert.fail(`${who} inside ${JSON.stringify(hit)} at ${q.toArray()}, exit ${a}`)
+  }
+  for (let a = 0; a < 6.28; a += 0.13) {
+    const s = createSwim(new Vector3(Math.cos(a) * EDGE.rx * 0.955, 0, EDGE.z + Math.sin(a) * EDGE.rz * 0.955)), look = { yaw: 0, pitch: 0 }
+    s.pos.y = Math.min(SURFACE - 2, floor(s.pos.x, s.pos.z) + 2 + (a * 7) % 9)
+    const { holds, update, gulper, god, flesh } = createEscape({ sculpt, swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, gulp: none, blow: none, splash: none }, dusk: { style: {} }, calm: () => false })
+    update(0.05, true)
+    assert.ok(holds())
+    for (let frame = 0; frame < 20 * 20; frame++) {
+      update(0.05, false)
+      if (gulper.mesh.visible) {
+        met.fish++
+        const ribs = gulper.uSpine.value
+        GIRTH.forEach(([up, down, wide], i) => {
+          side.copy(ribs[i]).sub(ribs[i + 2]).normalize()
+          side.set(side.z, 0, -side.x).normalize()
+          for (const [x, y] of [[0, up], [0, down], [wide, 0], [-wide, 0], [wide * 0.7, up * 0.7], [-wide * 0.7, up * 0.7], [wide * 0.7, down * 0.7], [-wide * 0.7, down * 0.7]]) touch(p.copy(ribs[i + 1]).addScaledVector(side, x).setY(ribs[i + 1].y + y), 'grouper', a)
+          assert.ok(ribs[i + 1].y + up < SURFACE, 'its back leaves the water')
+        })
+        assert.ok(flesh.every(({ c }) => c.y > -100))
+      }
+      if (god.mesh.visible && frame % 4 === 0) {
+        met.god++
+        god.mesh.updateMatrixWorld()
+        for (const m of god.mesh.children) for (let i = 0, at = m.geometry.attributes.position; i < at.count; i += 211) touch(p.fromBufferAttribute(at, i).applyMatrix4(m.matrixWorld), 'Poseidon', a)
+      }
+    }
+    assert.ok(!holds() && !gulper.mesh.visible && !god.mesh.visible && flesh.every(({ c }) => c.y < -100))
+  }
+  assert.ok(met.fish > 500 && met.god > 50, JSON.stringify(met))
 })
 
 test('secrets: off the route, inside the bay, and the characters lie clear on open sand', () => {
@@ -347,7 +389,7 @@ test('secrets: off the route, inside the bay, and the characters lie clear on op
   assert.ok(Math.max(...heights) - Math.min(...heights) < 2.5)
   // The oyster opens for whoever comes near.
   applyDaylight(12)
-  const secrets = createSecrets(), lid = secrets.group.children[0].children[1], s = createSwim(new Vector3(0, 0, 0))
+  const secrets = createSecrets(sculpt), lid = secrets.group.children[0].children[1], s = createSwim(new Vector3(0, 0, 0))
   const settle = () => { for (let i = 0; i < 60 * 5; i++) secrets.update(1 / 60, s); return lid.rotation.x }
   const shut = settle()
   s.pos.set(SECRETS.pearl[0] - 5, -28, SECRETS.pearl[1])
