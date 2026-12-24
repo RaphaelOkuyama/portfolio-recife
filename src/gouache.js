@@ -23,6 +23,14 @@ export const PALETTE = {
   azure: ['#123C8C', '#2F74D0', '#8DBBF0'],
   stone: ['#46586B', '#7D92A3', '#C3D0D6'],
   ink: ['#10192B', '#22304A', '#48597A'],
+  flesh: ['#3A4650', '#A28C78', '#EAD3B6'],
+  beard: ['#263B49', '#7E98A0', '#E6EEE8'],
+  bronze: ['#4A3420', '#B0823F', '#F6DFA0'],
+  linen: ['#23485E', '#6F9FAE', '#DCEBE6'],
+  hide: ['#2A2A1E', '#7C6C44', '#D6C08C'],
+  bars: ['#12161A', '#352F24', '#6A5A3C'],
+  lips: ['#54301F', '#A8683F', '#E6B384'],
+  gullet: ['#4A0F1C', '#B0414A', '#F2998C'],
   plankton: '#B9F5D0',
 }
 

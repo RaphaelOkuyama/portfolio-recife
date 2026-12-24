@@ -560,7 +560,7 @@ function tiles(g, material) {
 }
 
 // The sheet of sand, with one grid point per unit.
-const SAND = { x: 114, z0: -82, z1: 268 }
+const SAND = { x: 114, z0: -82, z1: 274 }
 
 // Ambient occlusion worked out once per grid point, from everything solid standing on the floor.
 function darkenFeet({ position, aFoot }) {

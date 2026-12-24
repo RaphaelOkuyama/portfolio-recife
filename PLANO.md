@@ -149,3 +149,11 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Saída (`src/escape.js`): não há mais parede. A água escurece perto da borda. Nas laterais e na entrada, um peixe gigante engole o Aka e o cospe de volta; atrás do nome, Poseidon bate o tridente e um redemoinho o leva para casa. Da segunda vez é mais curto. Com movimento reduzido, a tela só escurece e clareia.
 - História sem texto: Poseidon tem o rosto da estátua da entrada, o templo é do mesmo mármore e o tridente do altar é o dele. Não explicar isso no site.
 - Custo por quadro em 1280×760, melhor qualidade, antes e depois: recife 1,34 e 1,41 ms; aberto 1,16 e 1,28; navio 1,04 e 1,23; nome 0,57 e 0,79.
+
+## Poseidon e o peixe gigante, esculpidos de novo
+
+- Base: fotos do Netuno de Florença, do bronze de Artemísio e de garoupas (mero e garoupa-de-nassau) no Wikimedia Commons. Só para olhar; nenhum arquivo foi baixado ou usado.
+- Formas: `tools/sculpt.js` funde sólidos macios numa superfície só e grava `src/sculpt.bin` (1,1 MB) com a sombra das dobras em cada ponto. Para mudar uma forma, editar e rodar `npm run sculpt`. Se o arquivo não carregar, a estátua some e a saída vira só o escurecer.
+- Poseidon: rosto, barba em mechas, coroa, músculos, punho no tridente, pano na cintura. A estátua da entrada usa a mesma cabeça.
+- Peixe: um mero, com boca articulada, dentes pequenos, guelras e nadadeiras com raios. A isca de luz saiu, porque garoupa não tem; à noite brilham as pintas e os olhos.
+- Corpo sólido: `src/passage.js` faz um mapa de altura de tudo que é sólido e procura um caminho só por água livre. O corpo do peixe curva por esse caminho. Poseidon sobe de um abismo atrás da borda do fundo. Um teste confere, em 49 saídas ao redor da baía, que nenhum dos dois entra no chão ou em algo sólido. O visitante também não atravessa o peixe. Algas moles e outros animais não contam.

@@ -11,6 +11,7 @@ import { createWreck } from './wreck.js'
 import { createSecrets } from './secrets.js'
 import { createDeep } from './deep.js'
 import { createEscape } from './escape.js'
+import { loadSculpt } from './sculpt.js'
 import { t } from './lang.js'
 import { progress } from './loader.js'
 import { createMap } from './map.js'
@@ -26,6 +27,8 @@ const { clamp, lerp, smoothstep } = MathUtils
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
+// Without them there is no statue, and the way back is only a darker moment.
+const sculpting = loadSculpt().catch(() => null)
 await progress(0.3)
 const canvas = document.querySelector('#sea')
 const renderer = new WebGLRenderer({ canvas, antialias: true })
@@ -57,7 +60,8 @@ const animals = createAnimals((text) => {
 })
 await progress(0.5)
 const wreck = createWreck()
-const secrets = createSecrets()
+const sculpt = await sculpting
+const secrets = createSecrets(sculpt)
 const deep = createDeep()
 await progress(0.6)
 const reef = createReef()
@@ -291,7 +295,7 @@ addEventListener('resize', resize)
 // Camera rig
 const rig = { yaw: look.yaw, pitch: look.pitch, distance: 5.4, focus: swim.pos.clone(), roll: 0, air: 0 }
 const escape = createEscape({
-  swim, look, rig, sea, sound, dusk: document.querySelector('.dusk'), calm: () => calm.matches,
+  sculpt, swim, look, rig, sea, sound, dusk: document.querySelector('.dusk'), calm: () => calm.matches,
   hide: [sea.group, reef, wreck.group, secrets.group, deep, animals.group, fauna.group],
 })
 scene.add(escape.group)
