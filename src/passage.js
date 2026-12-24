@@ -1,10 +1,10 @@
-// Where something as big as the grouper fits: a height map of everything solid, and routes that keep to open water.
+// Where something as big as the anglerfish fits: a height map of everything solid, and routes that keep to open water.
 import { MathUtils, Vector3 } from 'three'
 import { colliders, floor, SURFACE } from './world.js'
 
 export const STEP = 3
 // From its middle line down to the belly and up to the spines, and how far it reaches to the sides.
-const BELLY = 4.9, SPINES = 6.9, SIDE = 4
+const BELLY = 4.9, SPINES = 6.9, SIDE = 4.5
 const CELL = 2, X0 = -150, Z0 = -120, NX = 150, NZ = 210
 let tops = null
 function survey() {

@@ -23,14 +23,14 @@ export const PALETTE = {
   azure: ['#123C8C', '#2F74D0', '#8DBBF0'],
   stone: ['#46586B', '#7D92A3', '#C3D0D6'],
   ink: ['#10192B', '#22304A', '#48597A'],
-  flesh: ['#3A4650', '#A28C78', '#EAD3B6'],
+  flesh: ['#33272A', '#AD7A5A', '#F2CDA2'],
   beard: ['#263B49', '#7E98A0', '#E6EEE8'],
-  bronze: ['#4A3420', '#B0823F', '#F6DFA0'],
-  linen: ['#23485E', '#6F9FAE', '#DCEBE6'],
-  hide: ['#2A2A1E', '#7C6C44', '#D6C08C'],
-  bars: ['#12161A', '#352F24', '#6A5A3C'],
-  lips: ['#54301F', '#A8683F', '#E6B384'],
-  gullet: ['#4A0F1C', '#B0414A', '#F2998C'],
+  bronze: ['#3A2410', '#A06A22', '#FFD987'],
+  linen: ['#0B2340', '#1F6585', '#8CD2CE'],
+  hide: ['#0B0C10', '#2F2725', '#7C6455'],
+  bars: ['#050609', '#17171C', '#3E3638'],
+  lips: ['#1C0F12', '#54302F', '#9A6A5C'],
+  gullet: ['#24060F', '#75202F', '#C86A68'],
   plankton: '#B9F5D0',
 }
 
@@ -75,6 +75,8 @@ export const shared = {
   uBeam: { value: new Vector3(0, -1, 0) }, // where the painted rays fall; uSun stays still because the shadows are baked from it
   uStorm: { value: 0 },
   uFlash: { value: 0 },
+  uMurk: { value: 0 }, // 1 while the only light in the sea is the one the anglerfish carries
+  uLure: { value: new Vector4(0, 999, 0, 0) }, // where that light is and how strong
   uMask: { value: 0 }, // 1 while alpha carries the glow for the bloom
   uPlankton: { value: new Color(PALETTE.plankton) },
 }
@@ -88,7 +90,8 @@ const constant = (name, v) => (Array.isArray(v) ? `const vec3 ${name}[${v.length
 export const common = /* glsl */ `
   #define SURFACE ${SURFACE.toFixed(1)}
   #define SUN_AT normalize(vec3(-0.42, 0.2, 1.0))
-  uniform float uTime, uSunny, uGlow, uMask, uStorm, uFlash;
+  uniform float uTime, uSunny, uGlow, uMask, uStorm, uFlash, uMurk;
+  uniform vec4 uLure;
   uniform vec4 uJelly[4];
   uniform sampler2DShadow uShade;
   uniform sampler2D uWeb;
@@ -128,6 +131,12 @@ export const common = /* glsl */ `
     float s = h * steps;
     return (floor(s) + smoothstep(0.25, 0.75, fract(s))) / steps;
   }
+  // The haze the lure lights around itself, for whatever lies this far behind it.
+  vec3 halo(vec3 dir, float far) {
+    vec3 v = uLure.xyz - cameraPosition;
+    float t = dot(v, dir), off = max(0.0, dot(v, v) - t * t);
+    return vec3(0.1, 0.62, 0.56) * uMurk * uLure.w * step(0.0, t) * smoothstep(t - 1.0, t + 0.5, far) * (0.6 * exp(-off * 0.6) + 0.1 * exp(-off * 0.07)) * mix(0.2, 1.0, smoothstep(12.0, 26.0, t));
+  }
   vec3 waterColor(vec3 dir) {
     float h = wash(dir.y + (noise(dir * 5.0) - 0.5) * 0.12, 7.0);
     vec3 c = mix(uWater[1], uWater[2], smoothstep(-0.05, 0.75, h));
@@ -136,7 +145,7 @@ export const common = /* glsl */ `
     float toSun = max(0.0, dot(dir, -uBeam));
     c = mix(c, uWater[2] * 1.12, wash(toSun * toSun * toSun, 6.0) * 0.55 * uSunny);
     c += uFlash * vec3(0.30, 0.36, 0.42) * smoothstep(-0.2, 0.9, h);
-    return mix(c, uWater[0], 0.72 * smoothstep(-4.0, -30.0, cameraPosition.y));
+    return mix(c, uWater[0], 0.72 * smoothstep(-4.0, -30.0, cameraPosition.y)) * (1.0 - 0.97 * uMurk) + halo(dir, 1e4);
   }
   vec3 skyColor(vec3 dir) {
     float h = wash(dir.y + (noise(dir * vec3(3.0, 9.0, 3.0)) - 0.5) * 0.16, 9.0);
@@ -149,6 +158,11 @@ export const common = /* glsl */ `
     c = mix(c, mix(uSky[0], vec3(1.0, 0.98, 0.94), uSunny), edge(0.62, puff) * high * 0.42);
     float disc = distance(dir, SUN_AT) + (noise(dir * 30.0) - 0.5) * 0.008;
     return mix(mix(c, vec3(1.0, 0.96, 0.86), 0.92), c, edge(0.085, disc));
+  }
+  // What is left of a colour in the murk: only what the lure reaches.
+  vec3 murk(vec3 world) {
+    float d = distance(world, uLure.xyz);
+    return mix(vec3(1.0), vec3(0.012, 0.022, 0.034) + vec3(0.6, 1.1, 1.0) * uLure.w * exp(-d * d / 70.0), uMurk);
   }
   float caveDark(vec3 p) {
     vec3 axis = uEnd - uMouth;
@@ -167,7 +181,7 @@ export const common = /* glsl */ `
   #define NIGHT smoothstep(0.7, 1.0, uGlow)
   // Light that living things give off at night. It swells and fades in slow waves over the reef.
   vec3 alive(vec3 c, vec3 world) {
-    return c * NIGHT * (0.72 + 0.28 * sin(uTime * 0.7 + world.x * 0.31 + world.z * 0.23));
+    return c * NIGHT * (1.0 - 0.7 * uMurk) * (0.72 + 0.28 * sin(uTime * 0.7 + world.x * 0.31 + world.z * 0.23));
   }
   // Glowing colonies on bare rock.
   vec3 colonies(vec3 world) {
@@ -215,7 +229,7 @@ export const common = /* glsl */ `
     vec3 ray = world - cameraPosition;
     float d = length(ray);
     vec3 far = mix(waterColor(ray / d), uWater[0] * 0.3, caveDark(world) * max(caveDark(cameraPosition), 1.0 - smoothstep(15.0, 45.0, d)));
-    return mix(far, c, exp(-pow(d * 0.019, 1.5)));
+    return mix(far, c + halo(ray / d, d), exp(-pow(d * 0.019, 1.5)));
   }
   vec3 threeTones(vec3 t[3], float light) {
     return mix(mix(t[0], t[1], edge(0.42, light)), t[2], edge(0.80, light));
@@ -339,12 +353,12 @@ export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head =
         ${paint}
         #ifdef FISH
           // The visitor must always read, however dark the water.
-          col = mix(shade(col, vWorld), col, 0.7);
+          col = mix(shade(col, vWorld), col, 0.7) * mix(murk(vWorld), vec3(1.0), 0.3);
         #else
           // A stroke of light along the upper contours, where the water behind shines through.
           float contour = 1.0 - abs(dot(N, normalize(cameraPosition - vWorld)));
           col = mix(col, col * 1.12 + uWater[2] * 0.16, edge(0.62, contour * (0.62 + 0.38 * N.y)) * 0.75 * (0.3 + 0.7 * uSunny));
-          col = shade(col, vWorld);
+          col = shade(col, vWorld) * murk(vWorld);
         #endif
         gl_FragColor = vec4(fogged(col + glow, vWorld) * (1.0 + paper()), 1.0);
         if (uMask > 0.5) gl_FragColor.a = min(1.0, max(glow.r, max(glow.g, glow.b)) * 1.5) * exp(-pow(distance(vWorld, cameraPosition) * 0.019, 1.5));

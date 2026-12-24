@@ -1,4 +1,4 @@
-// Poseidon and the giant grouper, sculpted by tools/sculpt.js and kept in sculpt.bin.
+// Poseidon and the giant anglerfish, sculpted by tools/sculpt.js and kept in sculpt.bin.
 import { BufferAttribute, BufferGeometry } from 'three'
 
 export const STREAMS = ['index', 'pos', 'normal', 'shade', 'grow', 'kind']

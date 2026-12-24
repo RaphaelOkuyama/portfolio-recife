@@ -1,4 +1,4 @@
-// Sculpts Poseidon and the giant grouper and writes src/sculpt.bin. Run with `npm run sculpt` after changing a shape.
+// Sculpts Poseidon and the giant anglerfish and writes src/sculpt.bin. Run with `npm run sculpt` after changing a shape.
 // Each body is a list of soft solids that melt into each other; the surface is found on a grid and then pulled onto the exact shape.
 import { writeFileSync } from 'node:fs'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
@@ -149,7 +149,7 @@ function eyeball(out, [x, y, z], r, N = 18) {
 }
 
 // ——— Poseidon. One unit is a little less than half a head; the eyes are at y = 0 and he looks toward +z.
-// Kinds: 0 skin, 1 hair, 2 crown, 3 eyes, 5 the arm that carries the trident, 6 its hand, 7 cloth.
+// Kinds: 0 skin, 1 hair, 2 crown, 3 eyes, 5 the arm that carries the trident, 6 its hand, 7 cloth, 8 the bronze on that arm.
 function head() {
   const eye = (s) => [s * 0.3, 0, 0.63]
   const skin = [
@@ -175,7 +175,7 @@ function head() {
     egg([0, -0.62, 0.86], [0.24, 0.05, 0.1], 0.06), egg([0, -0.74, 0.87], [0.19, 0.06, 0.1], 0.05), rope([[-0.22, -0.69, 0.84], [0, -0.675, 0.98], [0.22, -0.69, 0.84]], 0.02, 0.03, 0, { cut: true }),
     ...pair((s) => egg([s * 0.77, -0.12, -0.08], [0.07, 0.2, 0.13], 0.05)),
     // Neck.
-    rope([[0, -0.6, -0.2], [0, -1.3, -0.26], [0, -2, -0.3]], (t) => 0.5 + 0.08 * t, 0.2),
+    rope([[0, -0.6, -0.2], [0, -1.3, -0.26], [0, -2, -0.3]], (t) => 0.56 + 0.16 * t, 0.2),
     ...pair((s) => rope([[s * 0.55, -0.55, -0.2], [s * 0.38, -1.2, 0.06], [s * 0.13, -1.86, 0.24]], 0.12, 0.1)),
   ]
   const hair = []
@@ -231,61 +231,89 @@ function head() {
 }
 
 function body() {
-  const arm = [[-1.95, -2.15, -0.1], [-3.75, -4.35, 0.35], [-3.7, -2.75, 2.15]], held = (x) => soft(-x, 1.7, 3.5)
+  const arm = [[-2.35, -2.2, -0.12], [-4.55, -4.4, 0.35], [-4.4, -2.75, 2.35]], held = (x) => soft(-x, 2.1, 4.1)
   const solids = [
-    rope([[0, -1.2, -0.26], [0, -2.1, -0.32]], (t) => 0.5 + 0.1 * t, 0.25),
-    ...pair((s) => rope([[s * 0.42, -1.1, 0.04], [s * 0.13, -1.9, 0.26]], 0.12, 0.1)),
-    ...pair((s) => rope([[s * 0.25, -1.1, -0.42], [s * 0.9, -1.72, -0.42], [s * 1.75, -1.95, -0.3]], (t) => 0.42 - 0.1 * t, 0.35)),
-    ...pair((s) => rope([[s * 0.16, -1.95, 0.3], [s * 0.8, -1.82, 0.32], [s * 1.6, -1.8, 0.02]], 0.1, 0.14)),
-    egg([0, -3.05, -0.15], [1.62, 1.75, 0.95], 0.3), egg([0, -4.8, -0.12], [1.2, 1.5, 0.76], 0.35),
-    // Chest, ribs, belly.
-    ...pair((s) => [egg([s * 0.8, -2.55, 0.4], [0.92, 0.6, 0.46], 0.11, 0, { turn: s * 0.16 }), egg([s * 1.45, -2.35, 0.25], [0.5, 0.42, 0.36], 0.25)]),
-    ...pair((s) => egg([s * 1.48, -3.2, -0.3], [0.45, 1.25, 0.66], 0.3)),
-    ...pair((s) => [0, 1, 2, 3].map((i) => rope([[s * 1.32, -3.25 - i * 0.28, 0.12], [s * (1.1 - i * 0.03), -3.45 - i * 0.28, 0.44]], 0.085, 0.2))),
-    ...pair((s) => [[-3.7, 0.25], [-4.16, 0.26], [-4.64, 0.27], [-5.3, 0.42]].map(([y, h]) => egg([s * 0.31, y, 0.46], [0.36, h + 0.03, 0.24], 0.1))),
-    ...pair((s) => egg([s * 0.92, -4.9, 0.05], [0.42, 1, 0.5], 0.28)), egg([0, -4.93, 0.78], [0.06, 0.08, 0.1], 0.08, 0, { cut: true }),
-    ...pair((s) => egg([s * 0.86, -2.86, 0.8], [0.05, 0.05, 0.03], 0.06)),
-    // Shoulders in three bundles.
-    ...pair((s) => [[0.32, 0.1], [0, 0], [-0.32, 0.05]].map(([z, y]) => egg([s * 2, -2.25 - y, -0.1 + z], [0.56, 0.8, 0.42], 0.16, s < 0 ? 5 : 0, s < 0 ? { grow: held } : {}))),
+    // A neck like a column, and the muscle that slopes from it to the shoulders.
+    rope([[0, -1.1, -0.28], [0, -2.1, -0.35]], (t) => 0.72 + 0.12 * t, 0.3),
+    ...pair((s) => rope([[s * 0.46, -1.05, 0.1], [s * 0.16, -1.95, 0.42]], 0.15, 0.14)),
+    ...pair((s) => rope([[s * 0.3, -1, -0.45], [s * 1.1, -1.66, -0.46], [s * 2.2, -2, -0.3]], (t) => 0.62 - 0.1 * t, 0.4)),
+    ...pair((s) => rope([[s * 0.2, -2.02, 0.5], [s * 1, -1.92, 0.5], [s * 2, -1.86, 0.12]], 0.1, 0.24)),
+    egg([0, -3.2, -0.2], [2.15, 2, 1.28], 0.35), egg([0, -5.1, -0.14], [1.68, 1.8, 1.02], 0.45),
+    // A full chest, broad back, and a belly of flesh, with no rib showing.
+    ...pair((s) => [egg([s * 1.02, -2.8, 0.66], [1.16, 0.84, 0.62], 0.13, 0, { turn: s * 0.14 }), egg([s * 1.85, -2.5, 0.35], [0.68, 0.6, 0.52], 0.32)]),
+    ...pair((s) => egg([s * 1.85, -3.7, -0.35], [0.68, 1.65, 0.9], 0.4)),
+    ...pair((s) => [[-4.15, 0.3], [-4.72, 0.3], [-5.3, 0.32], [-6, 0.46]].map(([y, h]) => egg([s * 0.42, y, 0.66], [0.47, h + 0.04, 0.3], 0.18))),
+    ...pair((s) => egg([s * 1.28, -5.1, 0.1], [0.55, 1.2, 0.68], 0.4)), egg([0, -5.02, 1], [0.07, 0.09, 0.1], 0.08, 0, { cut: true }),
+    ...pair((s) => egg([s * 1.12, -3.12, 1.2], [0.06, 0.06, 0.04], 0.06)),
+    ...pair((s) => [[0.42, 0.12], [0, 0], [-0.42, 0.08]].map(([z, y]) => egg([s * 2.5, -2.35 - y, -0.1 + z], [0.8, 1.02, 0.58], 0.2, s < 0 ? 5 : 0, s < 0 ? { grow: held } : {}))),
   ]
   const limb = (points, kind, more) => {
     const [a, b, c] = points, mix = (p, q, t, dx = 0, dy = 0, dz = 0) => [lerp(p[0], q[0], t) + dx, lerp(p[1], q[1], t) + dy, lerp(p[2], q[2], t) + dz]
     solids.push(
-      rope([a, mix(a, b, 0.5), b], (t) => 0.52 - 0.11 * t, 0.2, kind, more), rope([mix(a, b, 0.22, 0, 0, 0.16), mix(a, b, 0.52, 0, 0.05, 0.26), mix(a, b, 0.82, 0, 0, 0.12)], (t) => 0.2 + 0.22 * sin(t * PI), 0.1, kind, more),
-      rope([mix(a, b, 0.2, 0, 0, -0.2), mix(a, b, 0.5, 0, -0.05, -0.26), mix(a, b, 0.86, 0, 0, -0.12)], (t) => 0.18 + 0.24 * sin(t * PI), 0.1, kind, more),
-      rope([b, mix(b, c, 0.3), c], (t) => 0.42 + 0.1 * sin(t * PI) - 0.15 * t, 0.15, kind, more), rope([mix(b, c, 0, 0.14, 0.12, 0), mix(b, c, 0.35, 0.16, 0.04, 0), mix(b, c, 0.8)], (t) => 0.27 - 0.11 * t, 0.14, kind, more),
-      rope([mix(b, c, 0, -0.14, 0, 0), mix(b, c, 0.4, -0.15, 0, 0), mix(b, c, 0.85)], (t) => 0.26 - 0.1 * t, 0.14, kind, more),
-      rope([mix(b, c, 0.45, 0.1, 0.16, 0.1), mix(b, c, 0.75, -0.04, 0.16, 0.1), mix(b, c, 0.98, 0, 0.12, 0.05)], 0.03, 0.05, kind, more))
+      rope([a, mix(a, b, 0.5), b], (t) => 0.74 - 0.14 * t, 0.25, kind, more), rope([mix(a, b, 0.22, 0, 0, 0.24), mix(a, b, 0.55, 0, 0.08, 0.42), mix(a, b, 0.88, 0, 0, 0.18)], (t) => 0.28 + 0.34 * sin(t * PI), 0.14, kind, more),
+      rope([mix(a, b, 0.15, 0, 0, -0.28), mix(a, b, 0.5, 0, -0.08, -0.4), mix(a, b, 0.9, 0, 0, -0.16)], (t) => 0.26 + 0.34 * sin(t * PI), 0.14, kind, more),
+      rope([b, mix(b, c, 0.3), c], (t) => 0.6 + 0.14 * sin(t * PI) - 0.22 * t, 0.2, kind, more), rope([mix(b, c, 0, 0.2, 0.18, 0), mix(b, c, 0.35, 0.24, 0.06, 0), mix(b, c, 0.85)], (t) => 0.38 - 0.13 * t, 0.18, kind, more),
+      rope([mix(b, c, 0, -0.2, 0, 0), mix(b, c, 0.4, -0.22, 0, 0), mix(b, c, 0.9)], (t) => 0.37 - 0.12 * t, 0.18, kind, more))
+    // A bronze guard on the forearm, with raised rims.
+    const metal = kind ? 8 : 2
+    solids.push(rope([mix(b, c, 0.36), mix(b, c, 0.86)], (t) => 0.75 - 0.17 * t, 0.03, metal, more))
+    for (const t of [0.36, 0.44, 0.78, 0.86]) solids.push(rope([mix(b, c, t - 0.01), mix(b, c, t + 0.01)], 0.83 - 0.34 * (t - 0.36), 0.03, metal, more))
   }
   limb(arm, 5, { grow: held })
   // The fist around the staff, which stands at HAND.
-  const [hx, hy, hz] = [arm[2][0], arm[2][1] + 0.1, arm[2][2] + 0.42], one = { grow: () => 1 }
-  solids.push(egg([hx + 0.02, hy, hz - 0.26], [0.33, 0.44, 0.22], 0.12, 6, one))
+  const [hx, hy, hz] = [arm[2][0], arm[2][1] + 0.1, arm[2][2] + 0.5], one = { grow: () => 1 }, F = 1.3
+  const at = (x, y, z) => [hx + x * F, hy + y * F, hz + z * F]
+  solids.push(egg(at(0.02, 0, -0.26), [0.33 * F, 0.44 * F, 0.22 * F], 0.12, 6, one))
   for (let i = 0; i < 4; i++) {
-    const y = hy + 0.33 - i * 0.22, w = 0.33 - 0.03 * abs(i - 1.3)
-    solids.push(rope([[hx + 0.26, y, hz - 0.24], [hx + w, y + 0.01, hz + 0.02], [hx + 0.14, y, hz + 0.27], [hx - 0.1, y - 0.01, hz + 0.25], [hx - 0.2, y - 0.02, hz + 0.1]], (t) => 0.115 - 0.02 * t, 0.025, 6, one), egg([hx + w, y, hz + 0.02], [0.125, 0.11, 0.125], 0.04, 6, one))
+    const y = 0.33 - i * 0.22, w = 0.33 - 0.03 * abs(i - 1.3)
+    solids.push(rope([at(0.26, y, -0.24), at(w, y + 0.01, 0.02), at(0.14, y, 0.27), at(-0.1, y - 0.01, 0.25), at(-0.2, y - 0.02, 0.1)], (t) => (0.115 - 0.02 * t) * F, 0.025, 6, one), egg(at(w, y, 0.02), [0.125 * F, 0.11 * F, 0.125 * F], 0.04, 6, one))
   }
-  solids.push(rope([[hx - 0.24, hy + 0.02, hz - 0.3], [hx - 0.32, hy + 0.2, hz - 0.02], [hx - 0.2, hy + 0.36, hz + 0.24], [hx + 0.02, hy + 0.38, hz + 0.32]], (t) => 0.14 - 0.035 * t, 0.05, 6, one))
-  // The other arm hangs a little away from the body, the hand half open.
-  const rest = [[1.95, -2.15, -0.1], [3.05, -4.75, -0.1], [3.35, -6.7, 0.95]]
-  limb(rest, 0, {})
-  solids.push(egg([3.4, -7.05, 1.15], [0.2, 0.42, 0.32], 0.12))
-  for (let i = 0; i < 4; i++) solids.push(rope([[3.42, -7.3, 0.92 + i * 0.17], [3.46, -7.72 - 0.06 * sin(i), 0.98 + i * 0.18], [3.3, -8.02 - 0.08 * sin(i), 1.06 + i * 0.17]], (t) => 0.105 - 0.025 * t, 0.025))
-  solids.push(rope([[3.25, -6.95, 1.35], [3.1, -7.25, 1.62], [3, -7.55, 1.68]], (t) => 0.12 - 0.03 * t, 0.05))
-  // Cloth: a rolled belt low on the hips, and folds that fall into the dark.
-  const belt = Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * 2 * PI; return [sin(a) * 1.34, -5.95 + 0.28 * sin(a), cos(a) * 1.0 - 0.1] })
-  solids.push(rope(belt, 0.24, 0.08, 7, { strands: 5, deep: 0.28 }), rope(belt.map(([x, y, z]) => [x * 1.05, y - 0.3, z * 1.06]), 0.19, 0.08, 7, { strands: 4, deep: 0.28 }))
-  solids.push({ k: 0.12, kind: 7, at: [0, -8.2, -0.1], reach: 3.2, d(x, y, z) {
-    const t = clamp((-6 - y) / 4.2), a = atan2(x, z), r = 1.3 + t * 0.6, fold = 0.13 * (0.3 + t) * (sin(a * 9 + 1.6 * sin(y * 0.9)) + 0.6 * sin(a * 17 + y * 1.7))
-    return max(hypot(x, (z + 0.1) * 1.25) - r - fold, y + 5.9, -10.2 - y) * 0.75
+  solids.push(rope([at(-0.24, 0.02, -0.3), at(-0.32, 0.2, -0.02), at(-0.2, 0.36, 0.24), at(0.02, 0.38, 0.32)], (t) => (0.14 - 0.035 * t) * F, 0.05, 6, one))
+  // The other arm hangs away from the body, the hand half open.
+  limb([[2.35, -2.2, -0.12], [3.75, -4.95, -0.05], [4.05, -7.1, 1.1]], 0, {})
+  solids.push(egg([4.1, -7.5, 1.32], [0.27, 0.55, 0.42], 0.14))
+  for (let i = 0; i < 4; i++) solids.push(rope([[4.12, -7.85, 1.02 + i * 0.22], [4.17, -8.4 - 0.08 * sin(i), 1.1 + i * 0.23], [3.96, -8.78 - 0.1 * sin(i), 1.2 + i * 0.22]], (t) => 0.14 - 0.03 * t, 0.03))
+  solids.push(rope([[3.9, -7.4, 1.58], [3.7, -7.78, 1.92], [3.58, -8.16, 2]], (t) => 0.16 - 0.04 * t, 0.06))
+  // Shoulder guards: scallop shells, ribbed from the hinge to a scalloped rim, over two plates.
+  for (const s of [1, -1]) {
+    const kind = s < 0 ? 8 : 2, more = s < 0 ? { grow: (x) => held(x) * 0.8 } : {}
+    const cup = egg([s * 2.62, -2.05, -0.08], [1.18, 0.98, 1.22], 0.02, kind, more), plain = cup.d
+    cup.reach = 1.4
+    cup.d = (x, y, z) => {
+      const X = (x - s * 1.7) * s, a = atan2(z + 0.08, X + 0.25), far = hypot(X, z + 0.08), rib = cos(a * 13)
+      return max(plain(x, y, z) - 0.07 * rib * soft(far, 0.1, 1), -(y + 2.42 - 0.09 * rib)) * 0.8
+    }
+    solids.push(cup, egg([s * 1.72, -1.55, -0.05], [0.24, 0.22, 0.34], 0.05, kind, more))
+    for (const [k, y] of [[0, -2.62], [1, -2.98]]) solids.push(rope([-1.35, -0.8, 0, 0.8, 1.35].map((a) => [s * (2.52 + 0.98 * cos(a) - k * 0.02), y - 0.12 * cos(a), -0.08 + 1.12 * sin(a)]), 0.15, 0.02, kind, more))
+  }
+  // A cloak pinned under both shells, gathered across the back and falling into the dark.
+  const flow = { grow: (x, y) => soft(-y, 2.5, 10) }
+  for (let i = -9; i <= 9; i++) {
+    const u = i / 9, w = range(-0.12, 0.12)
+    solids.push(rope([[u * 2.3, -1.72 - 0.3 * abs(u), -0.95 + 0.15 * u * u], [u * 4.5 + w, -3.1 - 0.3 * abs(u), -1.7], [u * 6 - w, -5.6, -2.1 + 0.25 * sin(i * 2)], [u * 6.6 + w, -8.2, -2.4], [u * 7, -10.6, -2.7 + 0.3 * sin(i * 2)]], (t) => 0.22 + 0.22 * t, 0.34, 7, flow))
+  }
+  for (const s of [1, -1]) {
+    for (const k of [0, 1, 2]) solids.push(rope([[s * (0.55 + k * 0.2), -1.42 - k * 0.1, -0.85], [s * (1.15 + k * 0.12), -1.35 - k * 0.12, -0.2], [s * (1.5 + k * 0.06), -1.75 - k * 0.12, 0.55], [s * 1.62, -2.2 - k * 0.06, 0.98]], 0.17, 0.07, 7))
+    solids.push(egg([s * 1.64, -2.3, 1.14], [0.36, 0.36, 0.16], 0.02, 2), egg([s * 1.64, -2.3, 1.28], [0.17, 0.17, 0.12], 0.02, 2))
+  }
+  // A chain of pearls and a trident plate between the pins.
+  for (let i = 0; i <= 18; i++) { const u = i / 9 - 1; if (abs(u) > 0.13) solids.push(egg([u * 1.4, -2.95 + 0.62 * u * u, 1.33 - 0.17 * u * u], [0.095, 0.095, 0.095], 0.02, 2)) }
+  solids.push(egg([0, -3, 1.3], [0.3, 0.34, 0.12], 0.02, 2), egg([0, -3, 1.4], [0.15, 0.18, 0.1], 0.02, 2))
+  // Cloth low on the hips under a wide bronze belt.
+  const belt = Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * 2 * PI; return [sin(a) * 1.7, -6.35, cos(a) * 1.2 - 0.1] })
+  solids.push(rope(belt, 0.2, 0.05, 2), rope(belt.map(([x, y, z]) => [x * 1.03, y - 0.36, z * 1.04]), 0.2, 0.05, 2), egg([0, -6.5, 1.3], [0.55, 0.5, 0.2], 0.03, 2))
+  solids.push({ k: 0.12, kind: 7, at: [0, -8.6, -0.1], reach: 3.6, d(x, y, z) {
+    const t = clamp((-6.4 - y) / 4.2), a = atan2(x, z), r = 1.68 + t * 0.6, fold = 0.14 * (0.3 + t) * (sin(a * 9 + 1.6 * sin(y * 0.9)) + 0.6 * sin(a * 17 + y * 1.7))
+    return max(hypot(x, (z + 0.1) * 1.3) - r - fold, y + 6.4, -10.6 - y) * 0.75
   } })
-  return mesh(solids, 0.095, { detail: 0.8 })
+  return mesh(solids, 0.12, { detail: 0.8 })
 }
 
-// ——— The grouper, mouth wide open. The lips are near z = 0 and the tail runs to z = -27.
-// Kinds: 0 skin, 1 fins, 3 eyes, 4 lips, 5 teeth, 6 the inside of the mouth. Fins carry in grow how far along they are.
+// ——— The anglerfish, mouth wide open. The lips are near z = 0 and the tail runs to z = -27.
+// Kinds: 0 skin, 1 fins, 2 the light, 3 eyes, 4 lips, 5 teeth, 6 the inside of the mouth, 7 the rod.
+// Fins and the rod carry in grow how far along they are; teeth carry in shade the height of the jaw they stand on.
 const PROFILE = [ // z, top, bottom, half width
-  [1, 2.3, -2.9, 1.9], [0, 2.95, -3.1, 2.35], [-2, 3.75, -3.55, 2.85], [-4.5, 4.45, -3.95, 3.15], [-8, 4.95, -4.1, 3.1], [-12, 4.5, -3.8, 2.6], [-16, 3.2, -2.75, 1.75], [-19.5, 1.95, -1.55, 0.95], [-22, 1.55, -1.25, 0.5], [-23, 1.5, -1.2, 0.3],
+  [1, 3, -3.7, 2.7], [0, 3.6, -4, 3.15], [-2, 4.3, -4.4, 3.65], [-4.5, 4.8, -4.6, 3.95], [-8, 4.6, -4.4, 3.75], [-11.5, 3.5, -3.5, 2.85], [-15, 2.1, -2.2, 1.6], [-18.5, 1.25, -1.3, 0.8], [-21.5, 1.05, -1.05, 0.45], [-22.5, 1, -1, 0.3],
 ]
 const along = (z) => {
   let i = 0
@@ -293,31 +321,44 @@ const along = (z) => {
   const a = PROFILE[i], b = PROFILE[i + 1], prev = PROFILE[max(0, i - 1)], next = PROFILE[min(PROFILE.length - 1, i + 2)], t = clamp((z - a[0]) / (b[0] - a[0]))
   return [1, 2, 3].map((k) => { const m0 = (b[k] - prev[k]) / (b[0] - prev[0] || 1) * (b[0] - a[0]), m1 = (next[k] - a[k]) / (next[0] - a[0] || 1) * (b[0] - a[0]), t2 = t * t, t3 = t2 * t; return a[k] * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + b[k] * (3 * t2 - 2 * t3) + m1 * (t3 - t2) })
 }
-const rim = (a, grow = 0) => { const s = sin(a), c = cos(a); return [s * (2.12 + grow), c * (2.55 + grow) - 0.1, -0.25 + (c < 0 ? 0.95 * c * c : 0.25 * c) - 1.15 * s * s * soft(abs(s), 0.3, 1)] }
-function grouper() {
-  const tube = (shape, z0, z1, k, kind, more) => ({ k, kind, at: [0, 0, (z0 + z1) / 2], reach: hypot((z0 - z1) / 2, 5), ...more, d(x, y, z) {
+const rim = (a, grow = 0) => { const s = sin(a), c = cos(a); return [s * (2.85 + grow), c * (3.35 + grow) - 0.25, -0.25 + (c < 0 ? 1.5 * c * c : 0.2 * c) - 1.3 * s * s * soft(abs(s), 0.3, 1)] }
+const LIGHT = [0, 3.3, 4.8] // the same as in src/escape.js
+function angler() {
+  const tube = (shape, z0, z1, k, kind, more) => ({ k, kind, at: [0, 0, (z0 + z1) / 2], reach: hypot((z0 - z1) / 2, 6), ...more, d(x, y, z) {
     const [top, low, wide] = shape(clamp(z, z1, z0)), h = (top - low) / 2, Y = y - (top + low) / 2
     const m = hypot(x / wide, Y / h), n = hypot(x / wide / wide, Y / h / h)
     return max(n < 1e-6 ? -min(wide, h) : m * (m - 1) / n, z - z0, z1 - z) * 0.85
   } })
   const full = 2 * PI, solids = [
     tube(along, 0.1, -23, 0.3, 0),
-    // Jaw muscles, gill cover with its free edge, and the plate beside the mouth.
-    ...pair((s) => egg([s * 2.35, -0.6, -3.6], [0.85, 2.1, 1.5], 0.5)), ...pair((s) => egg([s * 2.6, 0, -6.6], [0.72, 2.9, 1.9], 0.35)),
-    ...pair((s) => rope([[s * 2.1, 3, -6.6], [s * 3.1, 1.6, -8.2], [s * 3.45, 0, -8.75], [s * 3.2, -1.7, -8.1], [s * 2, -3.3, -6.6]], 0.16, 0.18, 0, { cut: true })),
-    ...pair((s) => rope([[s * 2.5, 2, -4.6], [s * 3.2, 0.4, -5.3], [s * 3.1, -1.4, -5], [s * 2.3, -2.9, -3.6]], 0.09, 0.2, 0, { cut: true })),
-    ...pair((s) => rope([[s * 1.2, 2.75, -0.2], [s * 2.2, 1.7, -0.9], [s * 2.75, 0, -1.7], [s * 2.62, -0.9, -2]], (t) => 0.32 + 0.3 * t, 0.12)),
-    // Brow over small eyes set high and forward.
-    ...pair((s) => egg([s * 1.95, 2.85, -2.8], [0.8, 0.75, 1.05], 0.5)), ...pair((s) => egg([s * 2.62, 3, -2.7], [0.42, 0.4, 0.42], 0.12, 0, { cut: true })),
-    ...pair((s) => egg([s * 0.95, 3.3, -0.9], [0.13, 0.12, 0.16], 0.1, 0, { cut: true })),
-    rope(Array.from({ length: 41 }, (_, i) => rim((i / 40) * full, 0.12)), (t) => 0.5 + 0.14 * (0.5 - 0.5 * cos(t * full)) - 0.1 * abs(sin(t * full)), 0.25, 4),
+    // Hollow cheeks between hard ridges, and a small torn gill far back.
+    ...pair((s) => egg([s * 3.2, -0.7, -3.8], [0.8, 2.3, 1.5], 0.5)), ...pair((s) => egg([s * 3.95, 0.9, -5.6], [0.5, 1.1, 1.5], 0.6, 0, { cut: true })),
+    ...pair((s) => rope([[s * 1.5, 3.6, -1.1], [s * 2.35, 3.6, -2.5], [s * 2.85, 3.15, -4.6], [s * 3.1, 2.3, -7.4]], (t) => 0.4 - 0.2 * t, 0.6)),
+    ...pair((s) => rope([[s * 3.05, 0.4, -1.8], [s * 3.8, -0.6, -4], [s * 3.95, -0.6, -7], [s * 3.4, 0, -9.5]], (t) => 0.4 - 0.2 * t, 0.3)),
+    ...pair((s) => egg([s * 3.05, -1.9, -9.6], [0.55, 0.9, 0.4], 0.15, 0, { cut: true })),
+    ...pair((s) => rope([[s * 1.3, 3.45, -0.3], [s * 2.6, 2.4, -1.1], [s * 3.4, 0.2, -2], [s * 3.3, -1.2, -2.1]], (t) => 0.34 + 0.26 * t, 0.14)),
+    // Sunken little eyes under the ridge, horns behind them.
+    ...pair((s) => egg([s * 2.75, 3.2, -2.5], [0.62, 0.6, 0.62], 0.2, 0, { cut: true })), ...pair((s) => egg([s * 0.9, 3.95, -0.8], [0.16, 0.14, 0.2], 0.1, 0, { cut: true })),
+    ...pair((s) => rope([[s * 1.9, 4, -3.6], [s * 2.2, 4.9, -4.2], [s * 2.3, 5.4, -5]], (t) => 0.4 * (1 - t) + 0.03, 0.25)),
+    ...pair((s) => rope([[s * 1.6, 4.1, -6.4], [s * 1.8, 4.9, -7.1], [s * 1.8, 5.2, -7.8]], (t) => 0.32 * (1 - t) + 0.03, 0.25)),
+    rope(Array.from({ length: 41 }, (_, i) => rim((i / 40) * full, 0.1)), (t) => 0.4 + 0.16 * (0.5 - 0.5 * cos(t * full)) - 0.08 * abs(sin(t * full)), 0.25, 4),
     // The mouth itself, narrowing to the throat, with a tongue and gill arches.
-    { ...tube((z) => { const t = clamp(-z / 11); return [lerp(2.35, 0.5, t ** 1.7), lerp(-2.55, -0.9, t ** 1.7), lerp(2, 0.7, t ** 1.5)] }, 3, -11, 0.12, 6), cut: true, paints: true },
-    egg([0, -2.35, -2.6], [1.05, 0.55, 2.3], 0.2, 6),
-    ...pair((s) => [-4.6, -5.8, -7].map((z, i) => rope([[s * 1.5, 1.5 - i * 0.2, z], [s * (1.85 - i * 0.18), 0, z + 0.3], [s * 1.3, -1.8 + i * 0.2, z]], 0.16, 0.1, 6))),
+    { ...tube((z) => { const t = clamp(-z / 11); return [lerp(3, 0.5, t ** 1.7), lerp(-3.45, -0.9, t ** 1.7), lerp(2.75, 0.7, t ** 1.5)] }, 3, -11, 0.12, 6), cut: true, paints: true },
+    egg([0, -3.1, -2.6], [1.2, 0.6, 2.3], 0.2, 6),
+    ...pair((s) => [-4.4, -5.6, -6.8].map((z, i) => rope([[s * 1.9, 1.8 - i * 0.2, z], [s * (2.3 - i * 0.2), 0, z + 0.3], [s * 1.6, -2.3 + i * 0.25, z]], 0.17, 0.1, 6))),
+    // The rod grows out of the back of the head, bends over it and hangs the light before the teeth.
+    rope([[0, 4.6, -6], [0, 6, -5.2], [0, 6.55, -3], [0, 6.4, -0.6], [0, 5.8, 1.8], [0, 4.8, 3.6], [0, 3.7, 4.5]], (t) => 0.3 - 0.2 * t, 0.1, 7, { grow: (x, y, z) => clamp((z + 6) / 10.5) }),
+    egg(LIGHT, [0.42, 0.52, 0.42], 0.12, 2, { grow: () => 1 }),
+    ...[0, 1, 2, 3, 4].map((i) => { const a = i * 1.256, w = [sin(a), cos(a)]; return rope([[w[0] * 0.3, 2.9, 4.8 + w[1] * 0.3], [w[0] * 0.75, 2.1, 4.8 + w[1] * 0.75], [w[0] * 0.9, 1.3 - 0.3 * (i % 2), 4.8 + w[1] * 0.8]], (t) => 0.08 - 0.05 * t, 0.05, 7, { grow: () => 1 }) }),
   ]
+  // Warts and ragged skin.
+  for (let i = 0; i < 90; i++) {
+    const z = range(-16, -2.4), a = range(0, full), [top, low, wide] = along(z), r = range(0.1, 0.3)
+    solids.push(egg([sin(a) * wide * 0.99, (top + low) / 2 + cos(a) * (top - low) * 0.495, z], [r, r, r], 0.16))
+  }
+  for (let i = 0; i < 9; i++) { const a = lerp(-0.9, 0.9, i / 8), p = rim(PI + a, 0.4); solids.push(rope([p, [p[0] * 1.08, p[1] - 0.35, p[2] - 0.4], [p[0] * 1.15, max(-4.85, p[1] - 0.9), p[2] - 1]], (t) => 0.13 * (1 - t) + 0.025, 0.12)) }
   const out = mesh(solids, 0.17, { detail: 0.8 })
-  for (const s of [1, -1]) eyeball(out, [s * 2.2, 3, -2.7], 0.5)
+  for (const s of [1, -1]) eyeball(out, [s * 2.62, 3.15, -2.45], 0.42)
   // Fins are sheets with rays, drawn on both sides.
   const sheet = (rays, base, tip, ridge = 0.05, kind = 1, V = 8) => {
     const per = 4, U = (rays - 1) * per, first = out.pos.length / 3, P = []
@@ -336,32 +377,31 @@ function grouper() {
     for (let i = 0; i < U; i++) for (let j = 0; j < V; j++) { const a = first + i * W + j; out.index.push(a, a + W, a + 1, a + 1, a + W, a + W + 1) }
   }
   const back = (z) => [0, along(z)[0] - 0.12, z], under = (z) => [0, along(z)[1] + 0.12, z], notch = (f) => 1 - 0.3 * sin(f * PI)
-  // Eleven spines with the skin cut deep between them, then the soft part.
-  sheet(12, (u) => back(lerp(-7.4, -14.4, u)), (u, f) => { const z = lerp(-7.4, -14.4, u), h = (1.1 + 0.9 * sin(min(1, u * 1.6 + 0.2) * PI * 0.7)) * notch(f); return [0, along(z)[0] + h, z - 0.9 - h * 0.3] })
-  sheet(15, (u) => back(lerp(-14.4, -20.2, u)), (u, f) => { const z = lerp(-14.4, -20.2, u), h = (1.5 + 1.5 * sin(u * PI * 0.8 + 0.25)) * (1 - 0.06 * sin(f * PI)); return [0, along(z)[0] + h, z - 1.2 - 1.3 * u] })
-  sheet(11, (u) => under(lerp(-16, -20.2, u)), (u, f) => { const z = lerp(-16, -20.2, u), h = (1.3 + 1.6 * sin(u * PI * 0.85 + 0.2)) * (1 - 0.06 * sin(f * PI)); return [0, along(z)[1] - h, z - 1.4 - 0.9 * u] })
-  sheet(17, (u) => [0, lerp(1.45, -1.15, u), -22.6], (u, f) => { const a = lerp(0.72, -0.72, u); return [0, sin(a) * 4.6 + 0.15, -22.4 - cos(a) * 4.4 * (1 - 0.04 * sin(f * PI))] })
-  for (const s of [1, -1]) {
-    sheet(18, (u) => [s * 3.05, lerp(-0.4, -2.3, u), lerp(-8.9, -8.5, u)], (u, f) => { const a = lerp(0.95, -1.15, u), l = 4.3 * (1 - 0.05 * sin(f * PI)) * (0.78 + 0.22 * cos((u - 0.45) * 3)); return [s * (3.05 + l * cos(a) * 0.72), -1.3 + l * sin(a) * 0.95, -8.8 - l * (0.62 - 0.1 * sin(a)), s * 0.9, 0, 0.8] })
-    sheet(7, (u) => [s * lerp(0.9, 1.5, u), -3.75, lerp(-7.6, -8.6, u)], (u, f) => [s * lerp(1.3, 2.5, u), -5.5 + 0.7 * u, -10.6 - 0.5 * u + 0.15 * sin(f * PI)])
+  // Torn fins: long bare rays, the skin between them cut deep and never twice the same.
+  const torn = Array.from({ length: 40 }, () => range(0.35, 0.65)), rag = (f, u) => 1 - torn[floor(u * 39)] * sin(f * PI)
+  sheet(8, (u) => back(lerp(-12.5, -17.5, u)), (u, f) => { const z = lerp(-12.5, -17.5, u), h = 2.9 * (0.7 + 0.3 * sin(u * PI)) * rag(f, u); return [0, along(z)[0] + h * 0.85, z - h * 0.75] })
+  sheet(6, (u) => under(lerp(-14.5, -18, u)), (u, f) => { const z = lerp(-14.5, -18, u), h = 2.4 * rag(f, u); return [0, along(z)[1] - h * 0.85, z - h * 0.8] })
+  sheet(9, (u) => [0, lerp(1, -1, u), -22.2], (u, f) => { const a = lerp(0.8, -0.8, u), l = 5 * rag(f, u); return [0, sin(a) * l * 0.95, -22 - cos(a) * l] })
+  for (const s of [1, -1]) sheet(9, (u) => [s * 3.45, lerp(-0.9, -2.4, u), lerp(-8.9, -8.6, u)], (u, f) => { const a = lerp(0.8, -0.9, u), l = 3 * rag(f, u); return [s * (3.45 + l * cos(a) * 0.35), -1.6 + l * sin(a) * 0.95, -8.8 - l * 0.85, s * 0.5, 0, 0.5] })
+  // Needles of glass, long and short, no two alike; the longest reach past the other jaw when it shuts.
+  const needle = (p, way, long, wide, bow) => {
+    const first = out.pos.length / 3, l = hypot(...way), d = way.map((v) => v / l), u = [d[1], -d[0], 0], m = hypot(...u) || 1, w = [-(d[2] * u[1]) / m, (d[2] * u[0]) / m, (d[0] * u[1] - d[1] * u[0]) / m], R = 4, S = 6
+    for (let j = 0; j <= R; j++) for (let i = 0; i < S; i++) {
+      const t = j / R, a = (i / S) * full, n = [0, 1, 2].map((k) => (u[k] / m) * cos(a) + w[k] * sin(a)), thick = wide * (1 - t ** 1.5) + 0.008
+      out.pos.push(...p.map((v, k) => v + d[k] * long * t + n[k] * thick + (k === 2 ? bow * t * t : 0))); out.normal.push(...n); out.kind.push(5); out.grow.push(t); out.shade.push(clamp((p[1] + 4.2) / 8.4))
+    }
+    for (let j = 0; j < R; j++) for (let i = 0; i < S; i++) { const a = first + j * S + i, b = first + j * S + (i + 1) % S; out.index.push(a, b, a + S, b, b + S, a + S) }
   }
-  // Small teeth in two rows, leaning in.
-  const cone = (p, way, long, wide) => {
-    const first = out.pos.length / 3, l = hypot(...way), d = way.map((v) => v / l), u = [d[1], -d[0], 0], m = hypot(...u) || 1, w = [-(d[2] * u[1]) / m, (d[2] * u[0]) / m, (d[0] * u[1] - d[1] * u[0]) / m]
-    for (let i = 0; i < 6; i++) { const a = (i / 6) * full, n = [0, 1, 2].map((k) => (u[k] / m) * cos(a) + w[k] * sin(a)); out.pos.push(...p.map((v, k) => v + n[k] * wide)); out.normal.push(...n) }
-    out.pos.push(...p.map((v, k) => v + d[k] * long)); out.normal.push(...d)
-    for (let i = 0; i < 7; i++) { out.kind.push(5); out.grow.push(i === 6 ? 1 : 0); out.shade.push(i === 6 ? 1 : 0.6) }
-    for (let i = 0; i < 6; i++) out.index.push(first + i, first + ((i + 1) % 6), first + 6)
-  }
-  for (const [many, inset, long] of [[60, -0.12, 0.34], [48, -0.24, 0.24]]) for (let i = 0; i < many; i++) {
-    const a = ((i + range(0.2, 0.8)) / many) * full, p = rim(a, inset)
-    if (abs(cos(a)) < 0.32) continue
-    cone([p[0], p[1], p[2] - (inset < -0.2 ? 0.55 : 0.2)], [-p[0] * 0.5, -p[1], -0.7], long * range(0.75, 1.35), 0.09)
+  for (const [many, inset, long, back2] of [[44, -0.1, 1.5, 0.15], [40, -0.3, 0.8, 0.6]]) for (let i = 0; i < many; i++) {
+    const a = ((i + range(0.15, 0.85)) / many) * full, p = rim(a, inset), up = cos(a)
+    if (abs(up) < 0.3) continue
+    const size = long * (0.55 + 1.15 * rand() ** 1.6) * (0.55 + 0.45 * abs(up)) * (up < 0 ? 1.12 : 1)
+    needle([p[0], p[1], p[2] - back2], [-p[0] * 0.18 + range(-0.3, 0.3), -Math.sign(up) * 3, range(-0.5, 0.3)], size, 0.07 + size * 0.05, -size * 0.22)
   }
   return out
 }
 
-const chosen = { head, body, grouper }
+const chosen = { head, body, angler }
 if (!isMainThread) parentPort.postMessage(chosen[workerData]())
 else {
   const pieces = {}, blobs = []

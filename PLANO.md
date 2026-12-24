@@ -153,7 +153,8 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 ## Poseidon e o peixe gigante, esculpidos de novo
 
 - Base: fotos do Netuno de Florença, do bronze de Artemísio e de garoupas (mero e garoupa-de-nassau) no Wikimedia Commons. Só para olhar; nenhum arquivo foi baixado ou usado.
-- Formas: `tools/sculpt.js` funde sólidos macios numa superfície só e grava `src/sculpt.bin` (1,1 MB) com a sombra das dobras em cada ponto. Para mudar uma forma, editar e rodar `npm run sculpt`. Se o arquivo não carregar, a estátua some e a saída vira só o escurecer.
-- Poseidon: rosto, barba em mechas, coroa, músculos, punho no tridente, pano na cintura. A estátua da entrada usa a mesma cabeça.
-- Peixe: um mero, com boca articulada, dentes pequenos, guelras e nadadeiras com raios. A isca de luz saiu, porque garoupa não tem; à noite brilham as pintas e os olhos.
+- Formas: `tools/sculpt.js` funde sólidos macios numa superfície só e grava `src/sculpt.bin` (1,4 MB) com a sombra das dobras em cada ponto. Para mudar uma forma, editar e rodar `npm run sculpt`. Se o arquivo não carregar, a estátua some e a saída vira só o escurecer.
+- Poseidon: corpo largo e cheio, sem costelas à mostra; ombreiras em concha, braçadeiras e cinto de bronze, corrente de pérolas, manto azul e tridente. A estátua da entrada usa a mesma cabeça.
+- Peixe: um tamboril abissal gigante (trocou o mero), com dentes de agulha, olhos leitosos, chifres, nadadeiras rasgadas, uma fileira de luzes no flanco e a isca na ponta da vara.
+- Cena da isca, 10 s na primeira vez e 6 na segunda: o mar escurece (`uMurk`), uma luz pisca longe (menos de uma vez por segundo, por segurança), o Aka se aproxima, a luz mostra os dentes, apaga, e vem o bote. Depois ele é cuspido no recife. A luz (`uLure`) ilumina de verdade tudo o que está perto. Com movimento reduzido, só o escurecer.
 - Corpo sólido: `src/passage.js` faz um mapa de altura de tudo que é sólido e procura um caminho só por água livre. O corpo do peixe curva por esse caminho. Poseidon sobe de um abismo atrás da borda do fundo. Um teste confere, em 49 saídas ao redor da baía, que nenhum dos dois entra no chão ou em algo sólido. O visitante também não atravessa o peixe. Algas moles e outros animais não contam.

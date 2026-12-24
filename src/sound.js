@@ -68,6 +68,19 @@ export function createSound() {
     splash: (loud = 2.2) => rumble(2600, 500, 0.9, loud),
     // Something huge moves, a mouth shuts, a trident strikes the ground.
     deep: (long = 3) => rumble(60, 38, long, 3),
+    // A small glassy note each time the lure lights up.
+    lure() {
+      if (!on) return
+      const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime
+      o.frequency.setValueAtTime(740, t)
+      o.frequency.exponentialRampToValueAtTime(622, t + 0.7)
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.exponentialRampToValueAtTime(0.07, t + 0.05)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8)
+      o.connect(g).connect(master)
+      o.start(t)
+      o.stop(t + 0.85)
+    },
     gulp: () => rumble(700, 60, 0.8, 3),
     blow() { rumble(420, 40, 2.6, 3.4); rumble(1800, 200, 1.6, 1.4, 0.05) },
     thunder: () => rumble(160, 45, 3.5, 2.6, 1.1),

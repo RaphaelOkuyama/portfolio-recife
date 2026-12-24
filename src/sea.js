@@ -25,7 +25,7 @@ const distant = /* glsl */ `
       float k = float(i);
       vec3 at = vec3(way * (3.2 + k * 2.2) + cameraPosition.xz * (0.004 + k * 0.005), k * 9.0 + 2.0);
       float top = noise(at) * 0.20 + noise(at * 3.1) * 0.07 + noise(at * 9.0) * 0.02 - 0.05 - k * 0.055 - (cameraPosition.y + 6.0) * 0.004;
-      c = mix(c, mix(uWater[1], uWater[0], 0.35 + 0.3 * k), edge(0.0, top - dir.y) * (0.26 + 0.14 * k));
+      c = mix(c, mix(uWater[1], uWater[0], 0.35 + 0.3 * k), edge(0.0, top - dir.y) * (0.26 + 0.14 * k) * (1.0 - uMurk));
     }
     return c;
   }`
@@ -108,7 +108,7 @@ const surface = () => loose(new Mesh(new PlaneGeometry(900, 900).rotateX(-Math.P
       c = mix(c, sky, edge(0.35, fold) * 0.4 * uSunny * exp(-d * 0.03));
       c = mix(distantWater(dir), c, exp(-pow(d * 0.02, 1.5)));
     }
-    c = mix(c, uWater[2] * 1.25, 0.6 * edge(0.3, rain));
+    c = mix(c, uWater[2] * 1.25, 0.6 * edge(0.3, rain)) * (1.0 - 0.95 * uMurk) + halo(normalize(vWorld - cameraPosition), distance(vWorld, cameraPosition));
     // Rings and foam where the fish came through.
     float away = distance(vWorld.xz, uSplash.xy) + (noise(vec3(vWorld.xz * 1.6, uTime)) - 0.5) * 0.7, age = uSplash.z;
     float ring = max(1.0 - abs(away - age * 3.4) * 1.6, 1.0 - abs(away - age * 1.9) * 2.4);
@@ -156,7 +156,7 @@ function rays() {
     fragmentShader: `${common} varying vec2 vUv; varying float vSeed; varying float vFade; void main() {
       float brush = noise(vec3(vUv.x * 5.0 + vSeed * 40.0, vUv.y * 1.2, uTime * 0.22 + vSeed * 9.0));
       float a = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x) * smoothstep(0.38, 0.62, brush);
-      a *= smoothstep(0.0, 0.75, vUv.y) * vFade * uSunny * 0.26 * step(cameraPosition.y, SURFACE);
+      a *= smoothstep(0.0, 0.75, vUv.y) * vFade * uSunny * 0.26 * (1.0 - uMurk) * step(cameraPosition.y, SURFACE);
       // The deeper the visitor, the less sun is left.
       a *= mix(0.3, 1.0, smoothstep(-28.0, -5.0, cameraPosition.y)) * (1.0 - caveDark(cameraPosition));
       gl_FragColor = vec4(mix(uWater[2], vec3(1.0, 0.97, 0.85), 0.45), a); ${OUT} }`,
@@ -203,10 +203,10 @@ function createBubbles() {
     vertexShader: `uniform float uScale, uTime; attribute float aSize; varying float vFar;
       void main() { vec3 p = position + vec3(sin(uTime * 2.0 + aSize * 90.0), 0.0, cos(uTime * 1.7 + aSize * 70.0)) * 0.12;
         ${VIEW} vFar = exp(-pow(gl_Position.w * 0.022, 1.5)); gl_PointSize = min(160.0, uScale * aSize / gl_Position.w); }`,
-    fragmentShader: `uniform vec3 uWater[3]; varying float vFar; void main() {
+    fragmentShader: `uniform float uMurk; uniform vec3 uWater[3]; varying float vFar; void main() {
       vec2 q = (gl_PointCoord - 0.5) * 2.0; float r = length(q); if (r > 0.98) discard;
       float rim = smoothstep(0.66, 0.74, r), shine = smoothstep(0.24, 0.18, length(q - vec2(-0.34, -0.36)));
-      gl_FragColor = vec4(mix(uWater[2], vec3(0.93, 1.0, 0.97), max(rim, shine)), (0.16 + 0.7 * max(rim * smoothstep(-0.9, 0.5, -q.x - q.y + 0.6), shine)) * vFar); ${OUT} }`,
+      gl_FragColor = vec4(mix(uWater[2], vec3(0.93, 1.0, 0.97), max(rim, shine)), (0.16 + 0.7 * max(rim * smoothstep(-0.9, 0.5, -q.x - q.y + 0.6), shine)) * vFar * (1.0 - 0.75 * uMurk)); ${OUT} }`,
   })))
   let next = 0
   const emit = (p, n, spread, big = 0.22) => {
@@ -311,6 +311,8 @@ function createTrail() {
   const update = (tail, speed, eye) => {
     if (!past.length) for (let i = 0; i < N; i++) past.push(tail.clone())
     // The head follows the tail; a new sample is kept every 0.16 units.
+    // Carried somewhere else at once: no streak across the sea.
+    if (past[0].distanceToSquared(tail) > 25) for (const v of past) v.copy(tail)
     past[0].copy(tail)
     if (past[1].distanceToSquared(tail) > 0.0256) past.unshift(past.pop().copy(tail))
     uSpeed.value += (Math.min(1, speed / 6) - uSpeed.value) * 0.08

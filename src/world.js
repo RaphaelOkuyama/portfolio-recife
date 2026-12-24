@@ -84,7 +84,7 @@ export function floor(x, z) {
   const out = edge(x, z)
   y += 16 * smoothstep(out, 0.86, 1.15)
   // Behind the rim of the deep the bottom falls away: that is where Poseidon stands.
-  if (out > 1.07) y -= 90 * smoothstep(out, 1.07, 1.14) * smoothstep(z, 170, 192)
+  if (out > 1.07) y -= 104 * smoothstep(out, 1.07, 1.14) * smoothstep(z, 170, 192)
   y = lerp(SHIP.y, y, smoothstep(Math.hypot(x - SHIP.x, z - SHIP.z), 14, 26))
   return lerp(CAVE_FLOOR, y, smoothstep(caveDistance(x, z), 9, 18))
 }
