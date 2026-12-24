@@ -322,7 +322,7 @@ test('whoever leaves the bay is brought back to open water, from any side and mo
   for (const calm of [false, true]) for (let a = 0; a < 6.28; a += 0.21) {
     const s = createSwim(new Vector3(Math.cos(a) * EDGE.rx * 0.93, 0, EDGE.z + Math.sin(a) * EDGE.rz * 0.93)), look = { yaw: 0, pitch: 0 }
     s.pos.y = Math.min(SURFACE - 2, floor(s.pos.x, s.pos.z) + 5)
-    const escape = createEscape({ sculpt, swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, gulp: none, blow: none, splash: none }, dusk, calm: () => calm })
+    const escape = createEscape({ sculpt, swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, lure: none, gulp: none, blow: none, splash: none }, dusk, calm: () => calm })
     for (let time = 0; time < 2; time++) {
       const out = new Vector3(Math.cos(a) * EDGE.rx, 0, Math.sin(a) * EDGE.rz).normalize(), input = { dir: out, speed: SPEED.fast }
       let left = 0, held = 0
@@ -330,7 +330,7 @@ test('whoever leaves the bay is brought back to open water, from any side and mo
       assert.ok(escape.holds(), `no one came at ${a}`)
       while (escape.holds() && held++ < 60 * 12) escape.update(1 / 60, false)
       went.add(escape.god.mesh.visible + ' ' + escape.gulper.mesh.visible)
-      assert.ok(held < 60 * 9, `held for ${held / 60} s`)
+      assert.ok(held < 60 * 11, `held for ${held / 60} s`)
       assert.ok(edge(s.pos.x, s.pos.z) < 0.86, `left at ${s.pos.toArray()}`)
       assert.ok(s.pos.y > floor(s.pos.x, s.pos.z) + 0.5 && s.pos.y < SURFACE - 1, `at ${s.pos.toArray()}`)
       for (const { c, r } of big) assert.ok(s.pos.distanceTo(c) > r + 0.5, `inside a rock at ${a}`)
@@ -341,9 +341,9 @@ test('whoever leaves the bay is brought back to open water, from any side and mo
   assert.equal(went.size, 2)
 })
 
-// Half height up, down and half width of the grouper at every rib behind the mouth.
-const GIRTH = [[4.1, -3.7, 3], [4.7, -4.1, 3.1], [4.9, -4.1, 3], [4.5, -3.8, 2.6], [3.4, -3, 1.9], [2.3, -1.9, 1.2], [1.6, -1.3, 0.6]]
-test('neither the grouper nor Poseidon ever enters the ground, a rock or anything solid', () => {
+// Half height up, down and half width of the anglerfish at every rib behind the mouth.
+const GIRTH = [[4.6, -4.6, 3.8], [5, -4.7, 4], [4.7, -4.5, 3.7], [3.4, -3.4, 2.8], [2.2, -2.3, 1.6], [1.4, -1.4, 0.9], [1.1, -1.1, 0.5]]
+test('neither the anglerfish nor Poseidon ever enters the ground, a rock or anything solid', () => {
   const none = () => {}, still = world.colliders.filter((c) => !c.moving), p = new Vector3(), side = new Vector3(), met = { fish: 0, god: 0 }
   const touch = (q, who, a) => {
     const hit = q.y <= floor(q.x, q.z) ? 'the ground' : still.find(({ c, r }) => q.distanceToSquared(c) < r * r)
@@ -352,18 +352,21 @@ test('neither the grouper nor Poseidon ever enters the ground, a rock or anythin
   for (let a = 0; a < 6.28; a += 0.13) {
     const s = createSwim(new Vector3(Math.cos(a) * EDGE.rx * 0.955, 0, EDGE.z + Math.sin(a) * EDGE.rz * 0.955)), look = { yaw: 0, pitch: 0 }
     s.pos.y = Math.min(SURFACE - 2, floor(s.pos.x, s.pos.z) + 2 + (a * 7) % 9)
-    const { holds, update, gulper, god, flesh } = createEscape({ sculpt, swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, gulp: none, blow: none, splash: none }, dusk: { style: {} }, calm: () => false })
+    const { holds, update, gulper, god, flesh } = createEscape({ sculpt, swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, lure: none, gulp: none, blow: none, splash: none }, dusk: { style: {} }, calm: () => false })
     update(0.05, true)
     assert.ok(holds())
-    for (let frame = 0; frame < 20 * 20; frame++) {
+    let shows = 0, was = false
+    for (let frame = 0; frame < 24 * 20; frame++) {
       update(0.05, false)
+      if (gulper.mesh.visible && !was && ++shows === 2) assert.ok(gulper.uSpine.value[0].distanceTo(s.pos) < 3, `not spat from the mouth at ${a}`)
+      was = gulper.mesh.visible
       if (gulper.mesh.visible) {
         met.fish++
         const ribs = gulper.uSpine.value
         GIRTH.forEach(([up, down, wide], i) => {
           side.copy(ribs[i]).sub(ribs[i + 2]).normalize()
           side.set(side.z, 0, -side.x).normalize()
-          for (const [x, y] of [[0, up], [0, down], [wide, 0], [-wide, 0], [wide * 0.7, up * 0.7], [-wide * 0.7, up * 0.7], [wide * 0.7, down * 0.7], [-wide * 0.7, down * 0.7]]) touch(p.copy(ribs[i + 1]).addScaledVector(side, x).setY(ribs[i + 1].y + y), 'grouper', a)
+          for (const [x, y] of [[0, up], [0, down], [wide, 0], [-wide, 0], [wide * 0.7, up * 0.7], [-wide * 0.7, up * 0.7], [wide * 0.7, down * 0.7], [-wide * 0.7, down * 0.7]]) touch(p.copy(ribs[i + 1]).addScaledVector(side, x).setY(ribs[i + 1].y + y), 'anglerfish', a)
           assert.ok(ribs[i + 1].y + up < SURFACE, 'its back leaves the water')
         })
         assert.ok(flesh.every(({ c }) => c.y > -100))
