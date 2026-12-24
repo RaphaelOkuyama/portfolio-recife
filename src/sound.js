@@ -60,6 +60,21 @@ export function createSound() {
   return {
     splash: () => rumble(2600, 500, 0.9, 2.2),
     thunder: () => rumble(160, 45, 3.5, 2.6, 1.1),
+    // The whale: three long, sliding notes, far away.
+    song() {
+      if (!on) return
+      for (const [i, [from, to]] of [[190, 120], [150, 260], [240, 95]].entries()) {
+        const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + 2 + i * 4.5
+        o.frequency.setValueAtTime(from, t)
+        o.frequency.exponentialRampToValueAtTime(to, t + 3.4)
+        g.gain.setValueAtTime(0.0001, t)
+        g.gain.exponentialRampToValueAtTime(0.09, t + 0.9)
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 3.8)
+        o.connect(g).connect(master)
+        o.start(t)
+        o.stop(t + 4)
+      }
+    },
     toggle() {
       on = !on
       if (on && !ctx) build()

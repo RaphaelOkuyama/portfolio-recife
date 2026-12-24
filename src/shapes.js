@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, LatheGeometry, MathUtils, Vector2, Vector3 } from 'three'
+import { BufferGeometry, Float32BufferAttribute, LatheGeometry, MathUtils, SphereGeometry, Vector2, Vector3 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
 const { lerp } = MathUtils
@@ -41,3 +41,13 @@ export function sweep(points, radius, sides, g0 = 0, g1 = 1) {
 }
 export const lathe = (points, segments = 14) =>
   withGrow(mergeVertices(new LatheGeometry(points.map(([x, y]) => new Vector2(x, y)), segments)), (x, y) => y)
+
+export const V = (x, y, z) => new Vector3(x, y, z)
+// Marks every vertex with the body part it belongs to.
+export function part(id, g) {
+  g.setAttribute('aPart', new Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(id), 1))
+  return g
+}
+export const ball = (r, x, y, z, sx = 1, sy = 1, sz = 1, detail = 20) =>
+  withGrow(new SphereGeometry(r, detail, Math.round(detail * 0.7)).scale(sx, sy, sz).translate(x, y, z), () => 0)
+export const both = (make) => [make(1), make(-1)]

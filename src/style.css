@@ -32,6 +32,28 @@ kbd {
   background: var(--ink); color: var(--foam);
 }
 
+/* Loading: the sea rises to the top of the screen. If the script never comes, it steps aside by itself. */
+.loader { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #E4F4EA; transition: opacity .5s .45s, visibility 0s 1s; animation: give-up 0s 30s forwards; }
+.loader.done { opacity: 0; visibility: hidden; }
+@keyframes give-up { to { visibility: hidden; } }
+body:has(.loader:not(.done)) :is(.intro, .tools) { visibility: hidden; }
+.loader p { position: absolute; z-index: 1; left: 50%; bottom: calc(var(--bottom) + 2rem); translate: -50% 0; width: max-content; padding: .7rem 1.3rem .8rem; font: 400 1.6rem/1.2 'Bagel Fat One', sans-serif; color: var(--foam); background: var(--ink); border-radius: 1.4rem 1.1rem 1.6rem 1rem; }
+.loader b { display: inline-block; min-width: 3.4ch; font-weight: 400; text-align: right; color: #8FE0CF; }
+.water { position: absolute; inset: 0; background: linear-gradient(#12707A, #0B2A45); transform: translateY(calc(100% - var(--level, 0) * (100% + 6rem))); transition: transform .5s cubic-bezier(.3, .7, .4, 1); }
+.wave { position: absolute; left: 0; bottom: 100%; width: max(200%, 100rem); height: 4rem; animation: drift 7s linear infinite; }
+.wave + .wave { bottom: calc(100% - 2px); height: 2.8rem; animation: drift 4.5s linear infinite reverse; }
+@keyframes drift { to { transform: translateX(-50%); } }
+.aka { position: absolute; z-index: 1; left: 50%; bottom: calc(100% + .9rem); width: 8.5rem; margin-left: -4.25rem; animation: bob 1.7s ease-in-out infinite alternate; }
+@keyframes bob { from { transform: translateY(.7rem) rotate(7deg); } to { transform: translateY(-.7rem) rotate(-9deg); } }
+.water i { position: absolute; top: 60%; left: 12%; width: 1.3rem; height: 1.3rem; border: 3px solid #8FE0CF; border-radius: 50%; opacity: 0; animation: rise-up 3.2s ease-in infinite; }
+.water i:nth-of-type(2) { left: 28%; scale: .6; animation-delay: -1.1s; }
+.water i:nth-of-type(3) { left: 43%; scale: 1.4; animation-delay: -2.3s; }
+.water i:nth-of-type(4) { left: 61%; scale: .8; animation-delay: -.6s; }
+.water i:nth-of-type(5) { left: 76%; scale: 1.2; animation-delay: -1.8s; }
+.water i:nth-of-type(6) { left: 90%; scale: .7; animation-delay: -2.8s; }
+@keyframes rise-up { 20% { opacity: .8; } to { opacity: 0; transform: translate(.8rem, -55vh); } }
+@media (prefers-reduced-motion: reduce) { .wave, .wave + .wave, .aka, .water i { animation: none; } .water { transition: none; } }
+
 .foam { position: fixed; inset: 0; background: var(--foam); opacity: 0; pointer-events: none; }
 
 .intro {

@@ -4,10 +4,12 @@ import { createFish } from './fish.js'
 import { createReef, cullPlants } from './reef.js'
 import { createSea } from './sea.js'
 import { createAnimals } from './animals.js'
+import { createFauna } from './fauna.js'
 import { shared } from './gouache.js'
 import { applyDaylight, callStorm, weather } from './daylight.js'
 import { createWreck } from './wreck.js'
 import { t } from './lang.js'
+import { progress } from './loader.js'
 import { createMap } from './map.js'
 import { createSound } from './sound.js'
 import { bakeShade, createBloom } from './light.js'
@@ -20,6 +22,7 @@ const { clamp, lerp, smoothstep } = MathUtils
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
+await progress(0.3)
 const canvas = document.querySelector('#sea')
 const renderer = new WebGLRenderer({ canvas, antialias: true })
 const scene = new Scene()
@@ -41,15 +44,20 @@ const fish = createFish()
 const sea = createSea()
 const speech = document.querySelector('.speech')
 let hush = 0
+await progress(0.4)
 const animals = createAnimals((text) => {
   speech.textContent = text
   speech.classList.add('on')
   clearTimeout(hush)
   hush = setTimeout(() => speech.classList.remove('on'), 6500)
 })
+await progress(0.5)
 const wreck = createWreck()
+await progress(0.6)
 const reef = createReef()
-scene.add(reef, wreck.group, animals.group, sea.group, fish.mesh)
+await progress(0.75)
+const fauna = createFauna(reef)
+scene.add(reef, wreck.group, animals.group, fauna.group, sea.group, fish.mesh)
 const solid = world.colliders.filter((c) => !c.small)
 
 // Controls
@@ -64,7 +72,7 @@ let swum = 0
 // 'above' the water, 'diving' through the surface, then 'swimming'.
 let stage = 'above'
 let dive = 0
-export function startDive() {
+function startDive() {
   if (stage !== 'above') return
   document.body.classList.add('under')
   canvas.focus()
@@ -90,6 +98,7 @@ const openChart = () => { if (stage === 'swimming') openMap(chart.whole(swim, se
 document.querySelector('.map').addEventListener('click', openChart)
 const seen = new Set()
 let near = null
+let singing = false
 const waits = (place) => place?.kind === 'secret' && wreck.missing() > 0
 function openNear() {
   if (!near || stage !== 'swimming' || panelOpen() || waits(near)) return
@@ -273,6 +282,8 @@ function update(dt) {
     sound.splash()
   }
   animals.update(below ? dt : 0, swim, camera.position)
+  fauna.update(below ? dt : 0, swim)
+  if (animals.whale.mesh.visible !== singing) { singing = !singing; if (singing) sound.song() }
   if (below && weather(dt, calm.matches)) sound.thunder()
   wreck.update(dt, swim, foundKey)
   if (free) leadOn(dt)
@@ -352,10 +363,14 @@ function plunge(dt) {
   if (dive === 1) stage = 'swimming'
 }
 
+await progress(0.85)
 bakeShade(renderer, scene, [reef, wreck.group], weak ? 1024 : 2048)
 
 // Includes the ray and the whale, still hidden, so their first visit does not stutter.
-renderer.compile(scene, camera)
+await renderer.compileAsync(scene, camera)
+update(0)
+draw()
+await progress(1)
 
 let last = performance.now()
 renderer.setAnimationLoop((now) => {
@@ -370,4 +385,4 @@ renderer.setAnimationLoop((now) => {
   draw()
 })
 
-if (import.meta.env.DEV) window.__recife = { scene, animals, wreck, seen, startDive, callStorm, shared, camera, stage: () => stage, swim, look, rig, keys, stick, renderer, level: () => level, update, render: draw }
+if (import.meta.env.DEV) window.__recife = { scene, animals, fauna, wreck, seen, startDive, callStorm, shared, camera, stage: () => stage, swim, look, rig, keys, stick, renderer, level: () => level, update, render: draw }

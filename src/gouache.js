@@ -20,6 +20,9 @@ export const PALETTE = {
   jelly: ['#7FA8C9', '#CFE6F2', '#FFFFFF'],
   lime: ['#4C8A3C', '#97CC5E', '#DDF3A2'],
   ruby: ['#6E1733', '#C8324A', '#F77E6E'],
+  azure: ['#123C8C', '#2F74D0', '#8DBBF0'],
+  stone: ['#46586B', '#7D92A3', '#C3D0D6'],
+  ink: ['#10192B', '#22304A', '#48597A'],
   plankton: '#B9F5D0',
 }
 

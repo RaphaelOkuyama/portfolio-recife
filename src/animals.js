@@ -4,7 +4,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { gouache, shared, tones } from './gouache.js'
-import { build, lathe, sweep, withGrow } from './shapes.js'
+import { ball, both, build, lathe, part, sweep, V, withGrow } from './shapes.js'
 import { t } from './lang.js'
 import { thin } from './reef.js'
 import { angleDiff } from './swim.js'
@@ -14,16 +14,7 @@ const { clamp, lerp, smoothstep } = MathUtils
 const rand = random(71)
 const range = (a, b) => a + rand() * (b - a)
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
-const V = (x, y, z) => new Vector3(x, y, z)
 
-// Marks every vertex with the body part it belongs to.
-function part(id, g) {
-  g.setAttribute('aPart', new Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(id), 1))
-  return g
-}
-const ball = (r, x, y, z, sx = 1, sy = 1, sz = 1, detail = 20) =>
-  withGrow(new SphereGeometry(r, detail, Math.round(detail * 0.7)).scale(sx, sy, sz).translate(x, y, z), () => 0)
-const both = (make) => [make(1), make(-1)]
 const PARTS = 'attribute float aPart; varying float vRaw;'
 // Interpolation leaves the value slightly off, so round it before comparing.
 const PART = 'varying float vRaw;\n#define vPart floor(vRaw + 0.5)\n'
