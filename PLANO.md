@@ -95,3 +95,10 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Currículos em `public/curriculo.pdf` e `public/resume.pdf`. Para trocar, basta substituir os arquivos.
 - Visitas contadas pelo Vercel Web Analytics, sem cookies. Cada painel conta como uma página, por exemplo `/projeto/dungeon`.
 - O endereço do site está escrito em `index.html`, `en/index.html` e `README.md`. Se mudar, troque nos três.
+
+## Mar e paisagem, segunda demão
+
+- Ruído lido de uma textura pequena, em vez de calculado várias vezes por pixel. Foi o que pagou o resto.
+- Superfície com três trens de ondas, faces iluminadas, espuma nas cristas e o sol quebrado em lascas. Por baixo, uma janela redonda de céu.
+- Nuvens em duas camadas, recifes ao longe em recorte, luz que clareia a água na direção do sol e um traço de luz no contorno de rochas, plantas e animais.
+- Medido em 1920×945, qualidade máxima, por quadro (antes e depois): abertura 1,8 e 1,6 ms; recife 4,3 e 2,7 ms; navio 2,9 e 2,1 ms; nome 1,8 e 1,4 ms.

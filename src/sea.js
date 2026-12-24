@@ -16,13 +16,27 @@ const DULL = {
 }
 const VIEW = 'gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);'
 
+// Open water with two ranges of far reefs, cut out in flat colour, that slide a little as the visitor swims.
+const distant = /* glsl */ `
+  vec3 distantWater(vec3 dir) {
+    vec3 c = waterColor(dir);
+    vec2 way = normalize(dir.xz);
+    for (int i = 0; i < 2; i++) {
+      float k = float(i);
+      vec3 at = vec3(way * (3.2 + k * 2.2) + cameraPosition.xz * (0.004 + k * 0.005), k * 9.0 + 2.0);
+      float top = noise(at) * 0.20 + noise(at * 3.1) * 0.07 + noise(at * 9.0) * 0.02 - 0.05 - k * 0.055 - (cameraPosition.y + 6.0) * 0.004;
+      c = mix(c, mix(uWater[1], uWater[0], 0.35 + 0.3 * k), edge(0.0, top - dir.y) * (0.26 + 0.14 * k));
+    }
+    return c;
+  }`
+
 const backdrop = () => {
   const m = loose(new Mesh(new SphereGeometry(400, 32, 24), new ShaderMaterial({
     side: BackSide, depthWrite: false, uniforms: shared,
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); }',
-    fragmentShader: `${common} varying vec3 vDir; void main() {
+    fragmentShader: `${common} ${distant} varying vec3 vDir; void main() {
       vec3 dir = normalize(vDir);
-      vec3 c = cameraPosition.y > SURFACE ? skyColor(dir) : waterColor(dir);
+      vec3 c = cameraPosition.y > SURFACE ? skyColor(dir) : distantWater(dir);
       gl_FragColor = vec4(c * (1.0 + paper()), 1.0 - uMask); ${OUT} }`,
   })))
   m.renderOrder = -1
@@ -32,30 +46,66 @@ const backdrop = () => {
 const surface = () => loose(new Mesh(new PlaneGeometry(900, 900).rotateX(-Math.PI / 2), new ShaderMaterial({
   side: DoubleSide, uniforms: shared,
   vertexShader: `varying vec3 vWorld; void main() { vec3 p = position + vec3(cameraPosition.x, ${SURFACE.toFixed(1)}, cameraPosition.z); vWorld = p; ${VIEW} }`,
-  fragmentShader: `${common} uniform vec3 uSplash; varying vec3 vWorld; void main() {
+  fragmentShader: `${common} ${distant} uniform vec3 uSplash; varying vec3 vWorld;
+  // Noise with its exact slope, so waves get real facets. The looked-up noise is too coarse for slopes.
+  vec4 relief(vec3 x) {
+    vec3 i = floor(x), f = fract(x), u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+    float a = hash(i), b = hash(i + vec3(1,0,0)), c = hash(i + vec3(0,1,0)), d = hash(i + vec3(1,1,0));
+    float e = hash(i + vec3(0,0,1)), g = hash(i + vec3(1,0,1)), h = hash(i + vec3(0,1,1)), k = hash(i + vec3(1,1,1));
+    float xy = a - b - c + d, yz = a - c - e + h, zx = a - b - e + g, all = -a + b + c - d + e - g - h + k;
+    return vec4(a + (b - a) * u.x + (c - a) * u.y + (e - a) * u.z + xy * u.x * u.y + yz * u.y * u.z + zx * u.z * u.x + all * u.x * u.y * u.z,
+      du * vec3(b - a + xy * u.y + zx * u.z + all * u.y * u.z, c - a + yz * u.z + xy * u.x + all * u.z * u.x, 0.0));
+  }
+  // Height and slope of three trains of waves; the small ones fade before they turn into noise.
+  vec3 waves(vec2 q, float d) {
+    vec3 sum = vec3(0.0);
+    vec4 train[3] = vec4[3](vec4(0.10, 0.24, 1.5, 0.3), vec4(0.34, 0.75, 0.46, 0.6), vec4(1.2, 2.5, 0.13 * exp(-d * 0.035), 1.1));
+    mat2 turn = mat2(1.0);
+    for (int i = 0; i < 3; i++) {
+      vec4 w = train[i];
+      vec2 p = turn * q;
+      vec4 n = relief(vec3(p * w.xy + float(i) * 31.0, uTime * w.w));
+      sum += w.z * (1.0 + 0.7 * uStorm) * vec3(n.x - 0.5, (n.yz * w.xy) * turn);
+      turn = mat2(0.88, 0.47, -0.47, 0.88) * turn;
+    }
+    return sum;
+  }
+  void main() {
     vec3 ray = vWorld - cameraPosition;
     float d = length(ray);
     vec3 dir = ray / d, c;
     vec2 q = vWorld.xz;
-    float swell = noise(vec3(q * vec2(0.10, 0.28), uTime * 0.25)) * 0.6 + noise(vec3(q * vec2(0.35, 0.9), uTime * 0.5)) * 0.4;
-    swell += (noise(vec3(q * vec2(0.5, 0.8), uTime * 1.3)) - 0.5) * 0.5 * uStorm;
+    vec3 wave = waves(q, d);
     // Rain: small rings that open and vanish.
     vec2 cell = floor(q * 0.9), at = fract(q * 0.9) - 0.5;
     float drop = fract(uTime * 1.1 + hash(vec3(cell, 4.0)));
     float rain = (1.0 - abs(length(at) - drop * 0.42) * 16.0) * (1.0 - drop) * uStorm * exp(-d * 0.04);
     if (cameraPosition.y > SURFACE) {
-      float glint = exp(-pow((dir.x / max(dir.z, 0.01) + 0.42) * 4.5, 2.0)) * step(0.0, dir.z);
-      c = mix(uWater[0], uWater[1], edge(0.46, swell));
-      c = mix(c, mix(uWater[1], uWater[2], 0.42), edge(0.66, swell));
-      c = mix(c, vec3(1.0, 0.95, 0.85), edge(0.80 - glint * 0.32, swell) * 0.92 * smoothstep(0.05, 0.4, glint));
-      c = mix(skyColor(normalize(vec3(dir.x, 0.0, dir.z))), c, exp(-pow(d * 0.009, 1.4)));
+      vec3 N = normalize(vec3(-wave.y, 1.0 + d * 0.006, -wave.z));
+      vec3 back = reflect(dir, N);
+      back.y = abs(back.y);
+      // Flat strokes of colour: hollows, slopes, lit slopes, then the thin crests.
+      float lit = 0.5 - (wave.z * 0.9 + wave.y * 0.35) * 1.5 + wave.x * 0.28;
+      c = mix(uWater[0], mix(uWater[0], uWater[1], 0.6), edge(0.36, lit));
+      c = mix(c, uWater[1], edge(0.52, lit));
+      c = mix(c, mix(uWater[1], uWater[2], 0.6), edge(0.70, lit));
+      float graze = pow(1.0 - max(0.0, dot(-dir, N)), 3.0);
+      c = mix(c, mix(uSky[0], uSky[1], smoothstep(0.0, 0.6, back.y)), graze * 0.6);
+      float crest = wave.x + (noise(vec3(q * vec2(2.2, 5.0), uTime * 0.8)) - 0.5) * 0.5;
+      c = mix(c, vec3(0.93, 1.0, 0.97), edge(0.74 - 0.18 * uStorm, crest) * 0.8 * exp(-d * 0.02));
+      // The sun breaks into flecks on the slopes that face it.
+      c = mix(c, vec3(1.0, 0.95, 0.85), edge(0.985, dot(back, SUN_AT)) * 0.95 * (1.0 - 0.8 * uStorm));
+      c = mix(skyColor(normalize(vec3(dir.x, 0.0, dir.z))), c, exp(-pow(d * 0.007, 1.4)));
     } else {
-      // From below: a bright window overhead, broken by the waves.
-      float window = smoothstep(0.35, 0.85, dir.y + (swell - 0.5) * 0.5);
-      vec3 lit = mix(uWater[2], vec3(1.0, 0.98, 0.9), 0.25 + 0.45 * uSunny) * (1.0 - 0.35 * uStorm) + uFlash * 0.5;
-      c = mix(waterColor(dir), uWater[2], 0.5 + 0.5 * edge(0.5, swell));
-      c = mix(c, lit, edge(0.5, window * (0.4 + swell)));
-      c = mix(waterColor(dir), c, exp(-pow(d * 0.02, 1.5)));
+      // From below the sky fits in a round window overhead; around it the surface mirrors the deep.
+      float look = dir.y + dot(wave.yz, dir.xz) * 0.55 + wave.x * 0.10;
+      vec3 sky = mix(uWater[2], vec3(1.0, 0.98, 0.9), 0.25 + 0.45 * uSunny) * (1.0 - 0.35 * uStorm) + uFlash * 0.5;
+      c = mix(waterColor(dir), uWater[2], 0.35 * edge(0.18, look) + 0.45 * edge(0.42, look));
+      c = mix(c, sky, 0.55 * edge(0.60, look) + 0.45 * edge(0.72, look));
+      // Folds of the waves draw thin bright lines.
+      float fold = 1.0 - abs(wave.x * 1.3 + wave.y * 0.6) * 9.0;
+      c = mix(c, sky, edge(0.35, fold) * 0.4 * uSunny * exp(-d * 0.03));
+      c = mix(distantWater(dir), c, exp(-pow(d * 0.02, 1.5)));
     }
     c = mix(c, uWater[2] * 1.25, 0.6 * edge(0.3, rain));
     // Rings and foam where the fish came through.

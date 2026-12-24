@@ -1,5 +1,5 @@
-import { Color, DoubleSide, Matrix4, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three'
-import { cave, current, inShip, START, SURFACE } from './world.js'
+import { Color, Data3DTexture, DoubleSide, LinearFilter, Matrix4, RedFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three'
+import { cave, current, inShip, random, START, SURFACE } from './world.js'
 
 export const PALETTE = {
   purple: ['#4A1C74', '#8E3FA8', '#C07AD6'],
@@ -26,9 +26,21 @@ export const PALETTE = {
 export const tones = (name) => ({ value: PALETTE[name].map((c) => new Color(c)) })
 export const WAKES = 5
 
+// Random values on a 64-step lattice that repeats; the shaders blend between them.
+function lattice() {
+  const rand = random(11), N = 64
+  const map = new Data3DTexture(Uint8Array.from({ length: N ** 3 }, () => rand() * 256), N, N, N)
+  map.format = RedFormat
+  map.minFilter = map.magFilter = LinearFilter
+  map.wrapS = map.wrapT = map.wrapR = RepeatWrapping
+  map.needsUpdate = true
+  return map
+}
+
 // Shared by reference: updating one value updates every material.
 export const shared = {
   uTime: { value: 0 },
+  uNoise: { value: lattice() },
   uSun: { value: new Vector3(0.45, 0.85, 0.3).normalize() },
   uWater: tones('lagoon'),
   uSky: { value: [new Color(), new Color()] },
@@ -59,11 +71,13 @@ export const shared = {
 
 export const common = /* glsl */ `
   #define SURFACE ${SURFACE.toFixed(1)}
+  #define SUN_AT normalize(vec3(-0.42, 0.2, 1.0))
   uniform float uTime, uSunny, uGlow, uMask, uStorm, uFlash;
   uniform vec4 uJelly[4];
   uniform sampler2DShadow uShade;
+  uniform highp sampler3D uNoise;
   uniform mat4 uShadeAt;
-  uniform vec3 uSun, uTint, uFish, uMouth, uEnd, uPlankton;
+  uniform vec3 uBeam, uSun, uTint, uFish, uMouth, uEnd, uPlankton;
   uniform vec4 uRay;
   uniform vec3 uLamp[3];
   uniform vec3 uWater[3];
@@ -74,13 +88,10 @@ export const common = /* glsl */ `
     p *= 17.0;
     return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
   }
+  // Looked up instead of computed: it runs a dozen times per pixel.
   float noise(vec3 x) {
     vec3 i = floor(x), f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
-      mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
-      f.z);
+    return texture(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0).r;
   }
   // Paper tooth: fixed to the screen, like paint on one sheet.
   float paper() {
@@ -100,14 +111,22 @@ export const common = /* glsl */ `
     float h = wash(dir.y + (noise(dir * 5.0) - 0.5) * 0.12, 7.0);
     vec3 c = mix(uWater[1], uWater[2], smoothstep(-0.05, 0.75, h));
     c = mix(c, uWater[0], smoothstep(0.0, 0.75, -h));
+    // The water brightens toward where the light comes from.
+    float toSun = max(0.0, dot(dir, -uBeam));
+    c = mix(c, uWater[2] * 1.12, wash(toSun * toSun * toSun, 6.0) * 0.55 * uSunny);
     c += uFlash * vec3(0.30, 0.36, 0.42) * smoothstep(-0.2, 0.9, h);
     return mix(c, uWater[0], 0.72 * smoothstep(-4.0, -30.0, cameraPosition.y));
   }
   vec3 skyColor(vec3 dir) {
     float h = wash(dir.y + (noise(dir * vec3(3.0, 9.0, 3.0)) - 0.5) * 0.16, 9.0);
     vec3 c = mix(uSky[0], uSky[1], smoothstep(0.0, 0.6, h));
-    vec3 sunAt = normalize(vec3(-0.42, 0.2, 1.0));
-    float disc = distance(dir, sunAt) + (noise(dir * 30.0) - 0.5) * 0.008;
+    // Clouds in two flat layers, thinner as they climb.
+    vec2 q = dir.xz / (dir.y + 0.22);
+    float puff = noise(vec3(q * vec2(0.9, 1.6), uTime * 0.012)) * 0.6 + noise(vec3(q * vec2(2.4, 4.2), 5.0 + uTime * 0.02)) * 0.28 + noise(vec3(q * 9.0, 9.0)) * 0.12;
+    float high = smoothstep(0.0, 0.05, dir.y) * (1.0 - smoothstep(0.25, 0.6, dir.y)) * (1.0 - 0.6 * uStorm);
+    c = mix(c, mix(uSky[0], vec3(1.0, 0.98, 0.94), 0.65 * uSunny - 0.1), edge(0.53, puff) * high * 0.55);
+    c = mix(c, mix(uSky[0], vec3(1.0, 0.98, 0.94), uSunny), edge(0.62, puff) * high * 0.42);
+    float disc = distance(dir, SUN_AT) + (noise(dir * 30.0) - 0.5) * 0.008;
     return mix(mix(c, vec3(1.0, 0.96, 0.86), 0.92), c, edge(0.085, disc));
   }
   float caveDark(vec3 p) {
@@ -291,7 +310,7 @@ export const gouache = ({ paint, uniforms = {}, defines = {}, head = '', vertexH
         float light = dot(N, uSun) * 0.5 + 0.5;
         // Slide along the sun direction so the web wraps around shapes.
         vec2 beam = vWorld.xz - uSun.xz / uSun.y * vWorld.y;
-        float web = edge(0.34, caustic(beam / 11.0)) * uSunny
+        float web = edge(0.62, caustic(beam / 9.0)) * uSunny
           * smoothstep(-24.0, -8.0, vWorld.y) * smoothstep(0.0, 0.5, N.y) * (1.0 - caveDark(vWorld));
         vec3 col, glow = vec3(0.0);
         ${paint}
@@ -299,6 +318,9 @@ export const gouache = ({ paint, uniforms = {}, defines = {}, head = '', vertexH
           // The visitor must always read, however dark the water.
           col = mix(shade(col, vWorld), col, 0.7);
         #else
+          // A stroke of light along the upper contours, where the water behind shines through.
+          float contour = 1.0 - abs(dot(N, normalize(cameraPosition - vWorld)));
+          col = mix(col, col * 1.12 + uWater[2] * 0.16, edge(0.62, contour * (0.62 + 0.38 * N.y)) * 0.75 * (0.3 + 0.7 * uSunny));
           col = shade(col, vWorld);
         #endif
         gl_FragColor = vec4(fogged(col + glow, vWorld) * (1.0 + paper()), 1.0);
