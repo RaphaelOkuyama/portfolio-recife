@@ -77,6 +77,7 @@ const card = document.querySelector('.card')
 const foam = document.querySelector('.foam')
 const lookHint = document.querySelector('#look')
 let swum = 0
+card.querySelector('.got-it').addEventListener('click', () => { swum = Infinity; canvas.focus() })
 
 // 'above' the water, 'diving' through the surface, then 'swimming'.
 let stage = 'above'

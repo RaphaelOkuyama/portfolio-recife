@@ -238,8 +238,14 @@ dialog.secret::backdrop { background: none; }
 .flat :is(#sea, .intro, .tools, .chart, .card, .close, .thumbs) { display: none; }
 
 /* Thumb controls */
-.thumbs, .card .by-touch, .touch .by-keys, .touch :is(.prompt, .map) kbd { display: none; }
+.thumbs, .got-it, .card .by-touch, .touch .by-keys, .touch :is(.prompt, .map) kbd { display: none; }
 .touch .by-touch { display: grid; }
+/* On a computer the mouse is held by the sea, so only thumbs get this one. */
+.touch .got-it {
+  position: absolute; right: .35rem; top: .35rem; display: block; width: 2.75rem; height: 2.75rem; padding: 0;
+  font: 700 1.75rem/1 'Atkinson Hyperlegible', sans-serif; color: var(--ink); background: none; border: 0; border-radius: 1rem;
+  pointer-events: auto; cursor: pointer; touch-action: manipulation; outline-color: var(--ink); outline-offset: -4px;
+}
 .touch .by-touch div { grid-template-columns: 9.5rem 1fr; }
 .touch :is(.thumbs, .tools, .prompt) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .touch.under .thumbs {
@@ -261,7 +267,7 @@ dialog.secret::backdrop { background: none; }
 .hold[data-key='Space'] { background: var(--yellow); }
 .hold:active { transform: scale(.93); }
 .touch .prompt { padding-left: 1.4rem; white-space: nowrap; }
-.touch .card { bottom: auto; top: calc(var(--top) + 10.5rem); }
+.touch .card { bottom: auto; top: calc(var(--top) + 10.5rem); max-width: calc(100vw - 2rem); }
 
 /* Small screens: the thumbs own the bottom, the map shrinks. */
 @media (max-width: 40rem), (max-height: 32rem) {
