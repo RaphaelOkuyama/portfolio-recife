@@ -133,7 +133,7 @@ test('the ship can be crossed from the mouth, cabin by cabin, and left by the st
 })
 
 test('every place has its text, is within reach, and the three keys can be taken', () => {
-  const texts = new Set([...projects, ...about, ...contacts, ...finds].map((c) => c.id).concat('secret'))
+  const texts = new Set([...projects, ...about, ...contacts, ...finds].map((c) => c.id).concat('secret', 'habilidades'))
   assert.deepEqual(new Set(wreck.places.map((p) => p.id)), texts)
   for (const p of wreck.places) {
     const free = Array.from({ length: 200 }, (_, i) => new Vector3().setFromSphericalCoords(p.r * 0.9, Math.acos(1 - (i + 0.5) / 100), i * 2.4).add(p.pos))
@@ -166,7 +166,7 @@ test('animals: the turtle leads, the school opens, jellyfish push without trappi
   const s = createSwim(new Vector3(0, -3.5, 0))
   const input = { dir: new Vector3(), speed: SPEED.cruise }
   // Follow the turtle all the way.
-  for (let i = 0; i < 60 * 150; i++) {
+  for (let i = 0; i < 60 * 240; i++) {
     input.dir.copy(animals.turtle.position).sub(s.pos)
     if (input.dir.length() < 5) input.dir.set(0, 0, 0)
     input.dir.normalize()

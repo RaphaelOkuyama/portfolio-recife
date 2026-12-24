@@ -108,7 +108,7 @@ function createTurtle(say) {
     mesh,
     done: () => next === tour.says.length,
     update(dt, swim) {
-      const { along: at, off } = tour.nearest(swim.pos)
+      const { along: at, off } = tour.nearest(swim.pos, along)
       // Stay about ten units ahead. Far from the route, wait where it is.
       const goal = off > 24 ? along : clamp(at + 10.5, 6, tour.length - 1)
       const gap = goal - along, free = next === tour.says.length

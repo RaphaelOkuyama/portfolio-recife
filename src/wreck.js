@@ -528,7 +528,7 @@ export function createWreck() {
   colliders.push({ c: machine.mesh.position.clone(), r: 1.4, small: true })
   add('predictiq', 'project', machine.mesh.position, 5.5, say('Abrir PredictIQ', 'Open PredictIQ'))
 
-  const notes = [['agora', pathX(15) - 3.6, 15], ['antes', pathX(41) + 3.6, 41], ['fora', pathX(76) + 4, 76], ['busca', -7, 136]]
+  const notes = [['agora', pathX(15) - 3.6, 15], ['antes', pathX(41) + 3.6, 41], ['fora', pathX(76) + 4, 76], ['busca', -7, 136], ['habilidades', -39.5, 60]]
   for (const [id, x, z] of notes) {
     const mesh = bottle()
     mesh.position.copy(onFloor(x, z, 1.5))
@@ -536,7 +536,7 @@ export function createWreck() {
     mesh.scale.setScalar(1.15)
     group.add(mesh)
     spin.push({ mesh, y: mesh.position.y, turn: 0.2 })
-    add(id, 'about', mesh.position.clone(), 3.6, say('Ler mensagem na garrafa', 'Read the message in the bottle'))
+    add(id, id === 'habilidades' ? 'skills' : 'about', mesh.position.clone(), 3.6, say('Ler mensagem na garrafa', 'Read the message in the bottle'))
   }
 
   const put = (id, kind, x, z, size, label, onMap) => {

@@ -171,35 +171,53 @@ export const DEN = (() => {
 
 // Route of the turtle, with what it says on the way.
 const denSide = new Vector3(pathX(DEN.z) - DEN.x, 0, 0).setLength(8)
+export const arches = [[pathX(26), 26], [pathX(62) - 1, 62], [-24, 44]]
 const stops = [
   [3, 9, say('Vem comigo, Aka. Eu mostro o recife.', 'Come with me, Aka. I will show you the reef.')],
-  [pathX(26), 26],
-  [DEN.x + denSide.x, DEN.z - 6],
-  [DEN.x + denSide.x * 0.9, DEN.z, say('O polvo guarda um projeto. Chegue perto.', 'The octopus keeps a project. Get close.')],
+  arches[0],
+  [11, 37],
+  [18, 45, say('Esta correnteza leva direto ao navio. Eu prefiro o caminho bonito.', 'This current goes straight to the ship. I prefer the scenic route.')],
+  [8, 52],
+  arches[1],
+  [0, 73, say('As garrafas contam a história de quem fez este recife.', 'The bottles tell the story of who made this reef.')],
+  [-7, 67],
+  [DEN.x + denSide.x, DEN.z, say('O polvo guarda um projeto. Chegue perto.', 'The octopus keeps a project. Get close.')],
+  [-16, 49],
+  arches[2],
+  [-32, 39, say('A chave sob o arco é uma de três. Juntas, abrem um baú escondido.', 'The key under the arch is one of three. Together they open a hidden chest.')],
+  [-38, 48],
+  [-36, 60, say('Nesta garrafa está tudo o que Raphael sabe usar.', 'This bottle holds everything Raphael knows how to use.')],
   [cave.mouth.x - cave.dx * 9, cave.mouth.z - cave.dz * 9, say('Nesta gruta está o trabalho mais difícil.', 'The hardest work is in this cave.')],
   [-10, 92],
-  [6, 104, say('Aqui fica o navio. Cada cabine é um projeto.', 'Here is the ship. Each cabin is a project.')],
-  [-14, 122],
-  [0, 146, say('Fim do passeio. Os contatos ficam nos baús.', 'End of the tour. The contacts are in the chests.')],
+  [6, 102, say('Aqui fica o navio. Cada cabine é um projeto.', 'Here is the ship. Each cabin is a project.')],
+  [23, 103],
+  [31, 118, say('Há tesouros pequenos no convés e na areia em volta.', 'There are small treasures on the deck and in the sand around it.')],
+  [25, 135],
+  [8, 141],
+  [0, 147, say('Fim do passeio. Os contatos ficam nos baús.', 'End of the tour. The contacts are in the chests.')],
 ]
 export const tour = (() => {
   const rough = new CatmullRomCurve3(stops.map(([x, z]) => new Vector3(x, 0, z)), false, 'centripetal')
-  const n = 90
+  const n = 150, fine = 400
   const points = rough.getSpacedPoints(n)
   for (const p of points) {
     let top = -Infinity
     for (let a = 0; a < 8; a++) top = Math.max(top, floor(p.x + Math.cos(a) * 1.8, p.z + Math.sin(a) * 1.8))
-    // Lower under the first arch.
-    p.y = top + lerp(1.9, 2.9, smoothstep(Math.hypot(p.x - pathX(26), p.z - 26), 3, 8))
+    // Lower under the arches.
+    p.y = top + lerp(1.7, 2.9, smoothstep(Math.min(...arches.map(([x, z]) => Math.hypot(p.x - x, p.z - z))), 3, 8))
   }
   const curve = new CatmullRomCurve3(points.filter((_, i) => i % 3 === 0))
   const length = curve.getLength()
-  const line = curve.getSpacedPoints(240)
+  const line = curve.getSpacedPoints(fine)
   // Distance along the route of the point closest to p, and how far away that is.
-  const nearest = (p) => {
+  // The route bends back near itself, so points far from "around" along it count as farther.
+  const nearest = (p, around) => {
     let at = 0, best = Infinity
-    line.forEach((q, i) => { const d = q.distanceToSquared(p); if (d < best) { best = d; at = i } })
-    return { along: (at / 240) * length, off: Math.sqrt(best) }
+    line.forEach((q, i) => {
+      const d = q.distanceTo(p) + (around === undefined ? 0 : Math.abs((i / fine) * length - around) * 0.15)
+      if (d < best) { best = d; at = i }
+    })
+    return { along: (at / fine) * length, off: line[at].distanceTo(p) }
   }
   const says = stops.filter((s) => s[2]).map(([x, z, text]) => ({ text, along: nearest(new Vector3(x, floor(x, z) + 3, z)).along }))
   return { curve, length, line, nearest, says }

@@ -13,7 +13,7 @@ import { createSound } from './sound.js'
 import { bakeShade, createBloom } from './light.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createTouch, touching } from './touch.js'
-import { onPanel, openAbout, openAll, openContact, openFind, openProject, openSecret, panelOpen } from './panels.js'
+import { onPanel, openAbout, openAll, openContact, openFind, openProject, openSecret, openSkills, panelOpen } from './panels.js'
 import { caveDark, indoors, START, SURFACE, world } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
@@ -94,6 +94,7 @@ function openNear() {
   seen.add(near.id)
   if (near.kind === 'project') openProject(near.id)
   else if (near.kind === 'about') openAbout(near.id)
+  else if (near.kind === 'skills') openSkills()
   else if (near.kind === 'contact') openContact(near.id)
   else if (near.kind === 'find') openFind(near.id, seen)
   else {

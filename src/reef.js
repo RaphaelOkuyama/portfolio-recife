@@ -5,7 +5,7 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { build, lathe, sweep, withGrow } from './shapes.js'
 import { gouache, tones } from './gouache.js'
-import { cave, caveDark, caveRing, colliders, current, DEN, floor, inShip, mounds, pathX, random, rockiness, SHIP, ship } from './world.js'
+import { arches, cave, caveDark, caveRing, colliders, current, DEN, floor, inShip, mounds, pathX, random, rockiness, SHIP, ship } from './world.js'
 
 const { lerp, smoothstep } = MathUtils
 const rand = random(29)
@@ -463,7 +463,7 @@ export function createReef() {
   const rock = stone()
   const ground = sand()
   group.add(ground, new Mesh(caveRock(), rock))
-  for (const [x, z, R, turn] of [[pathX(26), 26, 6, 0.2], [pathX(62) - 1, 62, 8, -0.3], [-24, 44, 6, 1]]) {
+  for (const [x, z, R, turn] of [[...arches[0], 6, 0.2], [...arches[1], 8, -0.3], [...arches[2], 6, 1]]) {
     const m = new Mesh(lumpy(new TorusGeometry(R, 1.5, 20, 48, Math.PI), 0.35), rock)
     m.position.set(x, floor(x, z) - 0.8, z)
     m.rotation.y = turn
