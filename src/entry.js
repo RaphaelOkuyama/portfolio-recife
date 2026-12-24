@@ -2,6 +2,8 @@ import '@fontsource/bagel-fat-one/latin-400.css'
 import '@fontsource/atkinson-hyperlegible/latin-400.css'
 import '@fontsource/atkinson-hyperlegible/latin-700.css'
 import './style.css'
+import { projects } from './content.js'
+import { progress, ready } from './loader.js'
 import { openFlat } from './panels.js'
 
 // Visits are counted by Vercel, only on the published site.
@@ -11,10 +13,11 @@ if (import.meta.env.PROD) {
 }
 
 // Without WebGL the portfolio is still a readable page.
-// The first screen shows before the sea is ready, so an early tap waits for it.
-let early = false
-document.querySelector('.intro button').addEventListener('click', () => { early = true })
-import('./main.js').then(({ startDive }) => { if (early) startDive() }).catch((error) => {
+progress(0.1)
+import('./main.js').then(() => {
+  // Pictures of the cards come once the reef is up, so each card opens complete.
+  for (const p of projects) new Image().src = p.image[0]
+}).catch((error) => {
   console.error(error)
   openFlat()
-})
+}).finally(ready)

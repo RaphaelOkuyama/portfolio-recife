@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Vector3 } from 'three'
+import { Matrix4, Vector3 } from 'three'
 import { createSwim, stepSwim, SPEED } from './swim.js'
 import { cave, caveDark, current, floor, pathX, inShip, SHIP, SURFACE, tour, world } from './world.js'
 import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
@@ -8,6 +8,7 @@ import { shared } from './gouache.js'
 import { createReef } from './reef.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createAnimals } from './animals.js'
+import { createFauna } from './fauna.js'
 import { createWreck } from './wreck.js'
 import { about, contacts, finds, projects } from './content.js'
 
@@ -158,6 +159,28 @@ test('the turtle route is clear of rock and its lines come in order', () => {
     for (const { c, r } of solid) assert.ok(p.distanceTo(c) > r + 1.1, `rock at ${p.toArray()}`)
   }
   tour.says.forEach((s, i) => assert.ok(!i || s.along > tour.says[i - 1].along))
+})
+
+test('fauna: everyone lives above the sand, under the surface and inside the bay', () => {
+  const m = new Matrix4(), at = new Vector3(), fauna = createFauna(createReef())
+  for (const mesh of fauna.group.children) {
+    if (mesh === fauna.dolphins.mesh || mesh === fauna.whaleshark.mesh) continue
+    const path = mesh.geometry.attributes.aPath.array
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m)
+      at.setFromMatrixPosition(m)
+      assert.ok(at.y >= floor(at.x, at.z) - 0.01 && at.y <= SURFACE, `${mesh.name} at ${at.toArray()}`)
+      assert.ok(world.boundary(at, new Vector3()) < 4, `${mesh.name} out of the bay`)
+      if (path[i * 4 + 1] && path[i * 4] > 2) for (let a = 0; a < 6.3; a += 0.4) {
+        assert.ok(at.y > floor(at.x + Math.cos(a) * path[i * 4], at.z + Math.sin(a) * path[i * 4]) + 0.5, `${mesh.name} swims into the ground`)
+      }
+    }
+  }
+  const s = createSwim(new Vector3(0, -3, 40))
+  fauna.dolphins.pass()
+  let close = 0
+  for (let i = 0; i < 60 * 60; i++) { fauna.update(1 / 60, s); close += fauna.dolphins.mesh.visible && fauna.dolphins.mesh.position.distanceTo(s.pos) < 12 }
+  assert.ok(close > 60 * 4 && !fauna.dolphins.mesh.visible, `company for ${close / 60} s`)
 })
 
 test('animals: the turtle leads, the school opens, jellyfish push without trapping', () => {

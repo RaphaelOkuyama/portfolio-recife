@@ -114,3 +114,10 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Tudo cresceu por um fator (`WIDE`, 1,3): área 70% maior. Pedras, navio, gruta e nome mantêm o tamanho. Pedras não se encostam e corais grandes têm lugar próprio.
 - O mapa virou uma escotilha redonda que segue o Aka. Tocar nela ou apertar C abre o recife inteiro, numerado, com a lista dos lugares e o que já foi visitado.
 - No celular, o botão Fechar flutuava ao lado do card e encolhia a imagem. Agora tem linha própria e só o conteúdo rola.
+
+## Bichos novos e preloader
+
+- `src/fauna.js`: 24 espécies fixas, mais golfinhos (nadam ao lado do Aka por uns segundos) e tubarão-baleia (atravessa de vez em quando). Todas usam um shader só e se movem na placa de vídeo. Longe ou fora da vista, não são desenhadas.
+- Custo medido em 1280×760, na melhor qualidade: de 0,14 a 0,22 ms a mais por quadro.
+- A baleia canta quando passa, com o som ligado.
+- Preloader: a tela enche de água conforme as etapas reais do carregamento, com o Aka na crista. Some sozinho se o código falhar. As imagens dos cards são baixadas logo depois.

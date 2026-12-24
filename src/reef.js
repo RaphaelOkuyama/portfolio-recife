@@ -256,7 +256,7 @@ const frustum = new Frustum(), sight = new Matrix4(), one = new Matrix4(), ball 
 export function cullPlants(camera, detail) {
   camera.updateMatrixWorld()
   frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-  for (const { mesh, all, ball: whole, reach, light } of plants) {
+  for (const { mesh, all, ball: whole, reach, light, extra, kept } of plants) {
     // Weak devices draw every other blade.
     const step = light && detail < 0.7 ? 32 : 16
     const out = mesh.instanceMatrix.array, end = reach * detail
@@ -269,8 +269,10 @@ export function cullPlants(camera, detail) {
       const grown = Math.min(1, (end - ball.center.distanceTo(camera.position)) / (end * 0.2))
       if (grown <= 0 || !frustum.intersectsSphere(ball)) continue
       for (let k = 0; k < 16; k++) out[n * 16 + k] = all[i + k] * (k < 12 ? grown : 1)
+      if (extra) for (let k = 0; k < 4; k++) extra.array[n * 4 + k] = kept[i / 4 + k]
       n++
     }
+    if (extra) extra.needsUpdate = true
     mesh.count = n
     mesh.instanceMatrix.clearUpdateRanges()
     mesh.instanceMatrix.addUpdateRange(0, n * 16)
@@ -285,7 +287,9 @@ function onDeck(out) {
     if (Math.abs(z - 7) > 1 && Math.hypot(x, z - 10) > 1.6 && ship.hatches.every(([a, b]) => Math.hypot(x - a, z - b) > 3.1) && ship.finds.every(([a, , b]) => Math.hypot(x - a, z - b) > 1.7)) return inShip(x, y, z, out)
   }
 }
-export const thin = (mesh, radius, reach) => plants.push({ mesh, all: mesh.instanceMatrix.array.slice(), ball: new Sphere(new Vector3(), radius), reach, light: true })
+// extra: a per-instance attribute of four numbers that has to move along with its instance.
+export const thin = (mesh, radius, reach, extra = null, light = true) =>
+  plants.push({ mesh, all: mesh.instanceMatrix.array.slice(), ball: new Sphere(new Vector3(), radius), reach, light, extra, kept: extra?.array.slice() })
 
 function scatter(group) {
   const at = new Vector3(), q = new Quaternion(), tilt = new Quaternion(), normal = new Vector3(), m = new Matrix4(), scale = new Vector3()
