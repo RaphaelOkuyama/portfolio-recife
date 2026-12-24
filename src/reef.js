@@ -1,11 +1,11 @@
 import {
-  Box3, BufferGeometry, Float32BufferAttribute, Frustum, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry,
+  Box3, BufferGeometry, Color, Float32BufferAttribute, Frustum, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry,
   MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, Sphere, SphereGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { build, lathe, sweep, withGrow } from './shapes.js'
 import { gouache, tones } from './gouache.js'
-import { arches, cave, caveDark, caveRing, colliders, current, DEN, floor, inShip, mounds, NAME_Z, pathX, random, rockiness, SHIP, ship, WIDE } from './world.js'
+import { arches, cave, caveDark, caveRing, colliders, current, DEN, floor, inShip, mounds, NAME_Z, pathX, random, rockiness, SECRETS, SHIP, ship, STATION, WIDE } from './world.js'
 
 const { lerp, smoothstep } = MathUtils
 const rand = random(29)
@@ -178,11 +178,11 @@ const urchin = () => mergeGeometries([
   }),
 ])
 
-// Paint. tip: tone the piece blends to as it grows.
-const painted = (body, tip, { flex = 0, extra = '', tipAt = 0.55, vertexHead = '', move = '' } = {}) => gouache({
+// Paint. tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece.
+export const painted = (body, tip, { lit, where = 'tip', flex = 0, extra = '', tipAt = 0.55, vertexHead = '', move = '' }) => gouache({
   flex, vertexHead, move,
-  uniforms: { uBody: tones(body), uTip: tones(tip) },
-  head: 'uniform vec3 uBody[3], uTip[3];',
+  uniforms: { uBody: tones(body), uTip: tones(tip), uLit: { value: new Color(lit) } },
+  head: 'uniform vec3 uBody[3], uTip[3], uLit;',
   paint: /* glsl */ `
     // Plants dissolve before they can cover the lens.
     if (distance(cameraPosition, vWorld) < 1.4 + 2.2 * noise(vWorld * 3.0)) discard;
@@ -191,19 +191,20 @@ const painted = (body, tip, { flex = 0, extra = '', tipAt = 0.55, vertexHead = '
     float tip = edge(${tipAt.toFixed(2)}, vGrow + (noise(vWorld * 5.0) - 0.5) * 0.22);
     ${extra}
     col = mix(threeTones(uBody, light), threeTones(uTip, light), tip);
-    ${body === 'moss' ? '' : 'glow = sparks(vObj * 6.0, vWorld);'}
+    glow = alive(uLit, vWorld) * max(${where}, 0.09);
+    ${body === 'moss' ? '' : 'glow = max(glow, sparks(vObj * 6.0, vWorld));'}
   `,
 })
 
 const KINDS = {
-  staghorn: { make: staghorn, n: 125, size: [0.9, 1.9], paint: () => painted('coral', 'peach', { tipAt: 0.86 }), solid: [1.1, 0.75] },
-  brain: { make: brain, n: 48, size: [0.6, 1.7], solid: [0.1, 0.9], paint: () => painted('moss', 'moss', {
+  staghorn: { make: staghorn, n: 125, size: [0.9, 1.9], paint: () => painted('coral', 'peach', { lit: '#4FF0C4', tipAt: 0.86 }), solid: [1.1, 0.75] },
+  brain: { make: brain, n: 48, size: [0.6, 1.7], solid: [0.1, 0.9], paint: () => painted('moss', 'moss', { lit: '#4DFF9A', where: '1.0 - edge(0.055, maze)',
     extra: 'float maze = abs(noise(vObj * 6.5 + vSeed * 9.0) - 0.5); light -= 0.34 * (1.0 - edge(0.055, maze));',
   }) },
-  sponges: { make: sponges, n: 64, ship: 5, size: [0.7, 1.5], paint: () => painted('peach', 'foam', { tipAt: 0.93 }), solid: [1, 0.6] },
-  table: { make: table, n: 44, size: [0.8, 1.7], paint: () => painted('lagoon', 'foam', { tipAt: 0.97 }) },
-  anemone: { make: anemone, n: 70, ship: 5, size: [0.8, 1.6], paint: () => painted('anemone', 'foam', { tipAt: 0.92, flex: 0.45 }) },
-  fan: { make: fan, n: 74, ship: 6, size: [0.8, 1.7], paint: () => painted('wine', 'coral', { tipAt: 0.95, flex: 0.3, extra: /* glsl */ `
+  sponges: { make: sponges, n: 64, ship: 5, size: [0.7, 1.5], paint: () => painted('peach', 'foam', { lit: '#FF8FB0', tipAt: 0.93 }), solid: [1, 0.6] },
+  table: { make: table, n: 44, size: [0.8, 1.7], paint: () => painted('lagoon', 'foam', { lit: '#55B8FF', tipAt: 0.97 }) },
+  anemone: { make: anemone, n: 70, ship: 5, size: [0.8, 1.6], paint: () => painted('anemone', 'foam', { lit: '#6BFFD0', tipAt: 0.92, flex: 0.45 }) },
+  fan: { make: fan, n: 74, ship: 6, size: [0.8, 1.7], paint: () => painted('wine', 'coral', { lit: '#FF6F86', where: 'max(tip, (1.0 - edge(0.07, veins)) * 0.5)', tipAt: 0.95, flex: 0.3, extra: /* glsl */ `
     vec2 q = vObj.xy;
     float r = length(q * vec2(1.0, 0.95)), a = atan(q.x, q.y + 0.12);
     float rim = 1.95 + 0.3 * noise(vec3(a * 3.5, vSeed * 40.0, 0.0)) - abs(a) * 0.45;
@@ -212,23 +213,23 @@ const KINDS = {
     float mesh = abs(fract(r * 6.0 + wobble * 2.0) - 0.5);
     if (r > rim || (veins > 0.17 && mesh > 0.12)) discard;
     tip = edge(rim - 0.14, r);` }) },
-  kelp: { make: () => clump(5, 0.7, () => ribbon(range(5, 8.5), 0.26, 22, 0.35)), n: 108, size: [0.7, 1.3], paint: () => painted('moss', 'moss', { flex: 1.5 }) },
-  grass: { make: () => clump(9, 0.5, () => ribbon(range(0.6, 1.4), 0.05, 5, 0.08)), n: 1500, light: true, size: [0.8, 1.6], paint: () => painted('moss', 'moss', { flex: 0.35 }) },
-  bush: { make: bush, n: 230, patch: [7, 2.2], ship: 16, light: true, size: [0.8, 1.7], paint: () => painted('ruby', 'coral', { flex: 0.5, tipAt: 0.8 }) },
-  lettuce: { make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'lime', { flex: 0.3 }) },
-  cabbage: { make: ruffle(9, 0.8, 1.1, 1.4), n: 70, patch: [3, 2.6], ship: 4, size: [0.9, 1.9], solid: [0.4, 0.7], paint: () => painted('peach', 'foam', { tipAt: 0.9 }) },
-  whips: { make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { flex: 0.55, tipAt: 0.93 }) },
-  worms: { make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', {
+  kelp: { make: () => clump(5, 0.7, () => ribbon(range(5, 8.5), 0.26, 22, 0.35)), n: 108, size: [0.7, 1.3], paint: () => painted('moss', 'moss', { lit: '#46D890', where: 'smoothstep(0.55, 0.95, fract(vGrow * 5.0 - uTime * 0.16 + vSeed)) * (0.35 + 0.65 * edge(0.55, N.y * 0.5 + 0.5))', flex: 1.5 }) },
+  grass: { make: () => clump(9, 0.5, () => ribbon(range(0.6, 1.4), 0.05, 5, 0.08)), n: 1500, light: true, size: [0.8, 1.6], paint: () => painted('moss', 'moss', { lit: '#5FE8A0', where: 'edge(0.8, vGrow) * 0.6', flex: 0.35 }) },
+  bush: { make: bush, n: 230, patch: [7, 2.2], ship: 16, light: true, size: [0.8, 1.7], paint: () => painted('ruby', 'coral', { lit: '#FF6A78', where: 'tip * 0.6', flex: 0.5, tipAt: 0.8 }) },
+  lettuce: { make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'lime', { lit: '#8CFF9A', where: 'edge(0.9, vGrow)', flex: 0.3 }) },
+  cabbage: { make: ruffle(9, 0.8, 1.1, 1.4), n: 70, patch: [3, 2.6], ship: 4, size: [0.9, 1.9], solid: [0.4, 0.7], paint: () => painted('peach', 'foam', { lit: '#5AC8FF', tipAt: 0.9 }) },
+  whips: { make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', flex: 0.55, tipAt: 0.93 }) },
+  worms: { make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', { lit: '#7FE8FF',
     vertexHead: 'uniform vec3 uFish;',
     move: 'p.y -= aGrow * 0.42 * (1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish))); p.xz = mix(p.xz, p.xz * 0.75, 1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish)));',
     extra: 'tip *= step(0.5, fract(vObj.y * 9.0)) * step(0.5, vGrow);',
   }) },
-  crust: { make: crust, n: 260, patch: [6, 2], ship: 14, light: true, size: [0.8, 2.1], paint: () => painted('anemone', 'foam', {
+  crust: { make: crust, n: 260, patch: [6, 2], ship: 14, light: true, size: [0.8, 2.1], paint: () => painted('anemone', 'foam', { lit: '#FF86B4', where: 'edge(0.86, vGrow)',
     // Each patch keeps one of three colours.
     extra: 'float hue = fract(vSeed * 7.0); light += 0.06; tip = hue < 0.33 ? 1.0 : edge(0.93, vGrow);',
   }) },
-  starfish: { make: starfish, n: 46, patch: [2, 4], ship: 4, size: [0.8, 1.5], paint: () => painted('coral', 'peach', { extra: 'tip = 1.0 - edge(0.07, abs(length(fract(vObj.xz * 5.0) - 0.5) - 0.02) * 0.6 + vGrow * 0.05);' }) },
-  urchin: { make: urchin, n: 60, patch: [3, 1.6], ship: 4, size: [0.7, 1.4], paint: () => painted('wine', 'coral', { tipAt: 0.97 }) },
+  starfish: { make: starfish, n: 46, patch: [2, 4], ship: 4, size: [0.8, 1.5], paint: () => painted('coral', 'peach', { lit: '#5FB4FF', extra: 'tip = 1.0 - edge(0.07, abs(length(fract(vObj.xz * 5.0) - 0.5) - 0.02) * 0.6 + vGrow * 0.05);' }) },
+  urchin: { make: urchin, n: 60, patch: [3, 1.6], ship: 4, size: [0.7, 1.4], paint: () => painted('wine', 'coral', { lit: '#4F8BFF', tipAt: 0.97 }) },
 }
 
 const onSand = (tries) => {
@@ -325,8 +326,9 @@ function scatter(group) {
         else taken.push({ x: spot[0], z: spot[1], r: s })
       }
       const [x, z] = spot
-      // The octopus keeps its doorstep clear.
-      const kept = Math.hypot(x - DEN.x, z - DEN.z) > 5.4
+      // The octopus keeps its doorstep clear, and nothing hides the statue, the pearl or the cleaning station.
+      const kept = Math.hypot(x - DEN.x, z - DEN.z) > 5.4 && Math.hypot(x - STATION.x, z - STATION.z) > 2.4 &&
+        [[SECRETS.statue, 10], [SECRETS.pearl, 6]].every(([[a, b], r]) => Math.hypot(x - a, z - b) > r)
       s *= kept
       const y = floor(x, z)
       normal.set(floor(x - 0.5, z) - floor(x + 0.5, z), 1, floor(x, z - 0.5) - floor(x, z + 0.5)).normalize()
@@ -363,12 +365,7 @@ const stone = () => gouache({
     light += (noise(vWorld * vec3(1.2, 3.5, 1.2)) - 0.5) * 0.28 + web * 0.3;
     float moss = edge(0.6, N.y * 0.75 + noise(vWorld * 0.9) * 0.4) * (1.0 - inside);
     col = mix(threeTones(uTone, light), threeTones(uMoss, light - 0.1), moss);
-    // Glowing colonies on the cave walls.
-    vec3 g = vWorld * 1.7, id = floor(g);
-    float pick = hash(id + 3.0);
-    float spot = length(fract(g) - 0.5) - 0.13 - 0.12 * hash(id + 9.0);
-    float beat = 0.6 + 0.4 * sin(uTime * 0.8 + pick * 60.0);
-    glow = uPlankton * (1.0 - edge(0.0, spot)) * step(0.72, pick) * beat * inside * 0.8;
+    glow = colonies(vWorld) * max(inside * 0.8, NIGHT * 0.5);
   `,
 })
 
@@ -437,6 +434,7 @@ function sand() {
       rock = mix(rock, threeTones(uPink, light + rough), edge(0.72, wide + fine));
       rock = mix(rock, threeTones(uRuby, light + rough), edge(0.74, 0.72 - wide + fine));
       glow = sparks(vWorld * 1.9, vWorld) * step(0.5, vGrow);
+      if (uGlow > 0.7) glow = max(glow, colonies(vWorld * mix(0.8, 1.0, step(0.5, vGrow))) * NIGHT * mix(0.35, 0.6, step(0.5, vGrow)));
       col = mix(col, rock, edge(0.38, vGrow + (noise(vWorld * 1.3) - 0.5) * 0.35));
       // Less light reaches the sand around the foot of things.
       col *= mix(vec3(1.0), vec3(0.56, 0.58, 0.74), smoothstep(0.05, 1.0, vFoot + (noise(vWorld * 2.2) - 0.5) * 0.2));

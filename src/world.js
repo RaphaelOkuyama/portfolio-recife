@@ -172,6 +172,9 @@ export const DEN = (() => {
   return new Vector3(m.x, floor(m.x, m.z), m.z)
 })()
 
+// Hidden things, away from the route. x and z of each.
+export const SECRETS = { pearl: [52, 158], statue: [-26, 18], okuyama: [-27, 189] }
+
 // Route of the turtle, with what it says on the way.
 const denSide = new Vector3(pathX(DEN.z) - DEN.x, 0, 0).setLength(8)
 const wide = (x, z, text) => [x * WIDE, z * WIDE, text]
@@ -226,5 +229,8 @@ export const tour = (() => {
   const says = stops.filter((s) => s[2]).map(([x, z, text]) => ({ text, along: nearest(new Vector3(x, floor(x, z) + 3, z)).along }))
   return { curve, length, line, nearest, says }
 })()
+
+// The rock beside the route where a big fish has itself cleaned.
+export const STATION = mounds.reduce((a, b) => (Math.hypot(b.x + 3, b.z - 71) < Math.hypot(a.x + 3, a.z - 71) ? b : a))
 
 export const world = { floor, ceiling: SURFACE - 1, surface: SURFACE, boundary, colliders, flow }

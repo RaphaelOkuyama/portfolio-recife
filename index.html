@@ -46,6 +46,7 @@
   <nav class="tools" aria-label="Atalhos">
     <button type="button" class="all-work">Ver tudo</button>
     <button type="button" id="sound" aria-pressed="false">Som desligado</button>
+    <button type="button" id="photo">Foto</button>
     <a href="/en/" lang="en" hreflang="en">English</a>
   </nav>
   <div class="chart">
@@ -54,6 +55,13 @@
   </div>
   <p class="speech" role="status"></p>
   <button type="button" class="prompt"><kbd>E</kbd><span></span></button>
+  <section class="photo" aria-label="Modo foto">
+    <p role="status">Arraste para girar. Role ou use dois dedos para aproximar.</p>
+    <button type="button" class="farther" aria-label="Afastar">−</button>
+    <button type="button" class="nearer" aria-label="Aproximar">+</button>
+    <button type="button" class="shoot">Salvar foto</button>
+    <button type="button" class="leave">Voltar a nadar</button>
+  </section>
   <div class="thumbs">
     <div class="stick" aria-hidden="true"><i></i></div>
     <button type="button" class="hold" data-key="ShiftLeft">Devagar</button>
@@ -72,6 +80,7 @@
       <div><dt><kbd>Shift</kbd></dt><dd>mais devagar</dd></div>
       <div><dt><kbd>E</kbd></dt><dd>abrir o que está perto</dd></div>
       <div><dt><kbd>C</kbd><kbd>V</kbd><kbd>M</kbd></dt><dd>mapa, ver tudo, som</dd></div>
+      <div><dt><kbd>F</kbd></dt><dd>modo foto</dd></div>
       <div><dt><kbd>Esc</kbd></dt><dd>soltar o mouse</dd></div>
     </dl>
     <dl class="by-touch">

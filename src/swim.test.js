@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Matrix4, Vector3 } from 'three'
 import { createSwim, stepSwim, SPEED } from './swim.js'
-import { cave, caveDark, current, floor, pathX, inShip, SHIP, SURFACE, tour, world } from './world.js'
+import { cave, caveDark, current, EDGE, floor, pathX, inShip, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
 import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
 import { shared } from './gouache.js'
 import { createReef } from './reef.js'
@@ -11,6 +11,8 @@ import { createAnimals } from './animals.js'
 import { createFauna } from './fauna.js'
 import { createWreck } from './wreck.js'
 import { about, contacts, finds, projects } from './content.js'
+import { createSecrets, writing } from './secrets.js'
+import { muffle } from './sound.js'
 
 const open = { floor: () => -1000, ceiling: 1000, boundary: () => 0, flow: () => 0, colliders: [] }
 const still = { dir: new Vector3(), speed: SPEED.cruise }
@@ -164,7 +166,7 @@ test('the turtle route is clear of rock and its lines come in order', () => {
 test('fauna: everyone lives above the sand, under the surface and inside the bay', () => {
   const m = new Matrix4(), at = new Vector3(), fauna = createFauna(createReef())
   for (const mesh of fauna.group.children) {
-    if (mesh === fauna.dolphins.mesh || mesh === fauna.whaleshark.mesh) continue
+    if (!mesh.isMesh || mesh === fauna.dolphins.mesh || mesh === fauna.whaleshark.mesh) continue
     const path = mesh.geometry.attributes.aPath.array
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, m)
@@ -287,4 +289,34 @@ test('the storm comes, strikes and gives the light back', () => {
   }
   assert.ok(bolts >= 2 && bolts <= 6 && dimmest < sun * 0.3)
   assert.ok(Math.abs(shared.uSunny.value - sun) < 1e-6 && shared.uFlash.value < 0.01)
+})
+
+test('secrets: off the route, inside the bay, and the characters lie clear on open sand', () => {
+  for (const [name, [x, z]] of Object.entries(SECRETS)) {
+    const at = new Vector3(x, floor(x, z) + 2, z)
+    assert.ok(tour.nearest(at).off > 9, `${name} is on the route`)
+    assert.ok(Math.hypot(x / EDGE.rx, (z - EDGE.z) / EDGE.rz) < 0.9, `${name} is out of the bay`)
+  }
+  const heights = writing().map(([x, z]) => floor(x, z))
+  assert.ok(Math.max(...heights) - Math.min(...heights) < 2.5)
+  // The oyster opens for whoever comes near.
+  applyDaylight(12)
+  const secrets = createSecrets(), lid = secrets.group.children[0].children[1], s = createSwim(new Vector3(0, 0, 0))
+  const settle = () => { for (let i = 0; i < 60 * 5; i++) secrets.update(1 / 60, s); return lid.rotation.x }
+  const shut = settle()
+  s.pos.set(SECRETS.pearl[0] - 5, -28, SECRETS.pearl[1])
+  assert.ok(settle() < shut - 0.5, 'the oyster stays shut')
+})
+
+test('sound gets duller with depth, never silent', () => {
+  assert.ok(muffle(SURFACE) > 14000 && muffle(-34) < 500 && muffle(-60) > 300)
+  assert.ok(muffle(0) > muffle(-15) && muffle(-15) > muffle(-30))
+})
+
+test('every project card has a drawing and a recording that exists', async () => {
+  const { existsSync } = await import('node:fs')
+  for (const p of projects) {
+    assert.ok(p.flow.length >= 3 && p.flow.flat().every(([name, text]) => name && text), p.id)
+    assert.ok(existsSync(`public${p.demo}`), p.demo)
+  }
 })

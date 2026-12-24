@@ -3,7 +3,7 @@ import {
   Float32BufferAttribute,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { gouache, shared, tones } from './gouache.js'
+import { gouache, night, shared, tones } from './gouache.js'
 import { ball, both, build, lathe, part, sweep, V, withGrow } from './shapes.js'
 import { t } from './lang.js'
 import { thin } from './reef.js'
@@ -31,6 +31,8 @@ const TALES = [
   t('O maior ganhei numa tempestade, perto do navio.', 'I got the biggest one in a storm, near the ship.'),
   t('O mais novo é de hoje, o dia em que conheci Aka.', 'The newest is from today, the day I met Aka.'),
   t('O navio guarda tesouros pequenos. Olhe no convés e na areia em volta.', 'The ship keeps small treasures. Look on the deck and in the sand around it.'),
+  t('De noite este recife acende sozinho. Volte para ver.', 'At night this reef lights itself up. Come back to see it.'),
+  t('A leste do navio mora uma ostra maior do que eu.', 'East of the ship lives an oyster bigger than me.'),
 ]
 
 // Turtle: swims ahead along the route, waits for the visitor and says a line at each stop. Then it travels on its own.
@@ -72,6 +74,7 @@ function createTurtle(say) {
         float hex = max(dot(h, vec2(0.5, 0.866)), h.x);
         col = threeTones(uShell, light - 0.12 * edge(0.25, hex) + 0.08);
         col = mix(col, uShell[0] * 0.6, edge(0.452, hex));
+        glow = alive(uPlankton * 0.55, vWorld) * edge(0.452, hex);
         // Marks of its journeys.
         float mark = min(min(stroke(vObj.xz, vec2(0.25, 0.55), vec2(0.72, 0.15)), stroke(vObj.xz, vec2(0.4, 0.7), vec2(0.85, 0.32))),
           min(stroke(vObj.xz, vec2(-0.5, -0.5), vec2(-0.2, -0.85)), abs(length(vObj.xz - vec2(-0.45, 0.45)) - 0.15)));
@@ -107,7 +110,7 @@ function createTurtle(say) {
       if (along > tour.length - 4) way = -1
       const met = to.copy(swim.pos).distanceTo(mesh.position) < 9
       // On its own it cruises from end to end, and slows down for company.
-      speed = lerp(speed, free ? way * (met ? 1.3 : 2.6) : clamp(gap * 1.2, -9, 9.5), ease(2, dt))
+      speed = lerp(speed, free ? way * (met ? 1.3 : 2.6 - night()) : clamp(gap * 1.2, -9, 9.5), ease(2, dt))
       quiet -= dt * free
       if (free && met && quiet < 0) { say(TALES[tale++ % TALES.length]); quiet = 16 }
       along = clamp(along + speed * dt, 0, tour.length)
@@ -143,12 +146,13 @@ const smallFish = () => {
 function createResidents(count) {
   const mesh = new InstancedMesh(smallFish(), gouache({
     uniforms: { uA: tones('coral'), uB: tones('lagoon'), uC: tones('foam') },
-    vertexHead: 'uniform vec3 uFish;',
+    vertexHead: 'uniform vec3 uFish; uniform float uGlow;',
     move: /* glsl */ `
       vec3 home = instanceMatrix[3].xyz;
+      float sleep = smoothstep(0.7, 1.0, uGlow);
       float own = fract(home.x * 5.31 + home.z * 3.17), size = length(instanceMatrix[0].xyz);
-      float turn = uTime * (0.35 + own * 0.5) * (own > 0.5 ? 1.0 : -1.0) + own * 60.0, wide = 0.8 + 1.7 * fract(own * 13.0);
-      vec3 at = vec3(cos(turn), 0.0, sin(turn)) * wide + vec3(0.0, sin(uTime * (0.7 + own) + own * 40.0) * 0.45, 0.0);
+      float turn = uTime * (0.35 + own * 0.5) * (own > 0.5 ? 1.0 : -1.0) + own * 60.0, wide = (0.8 + 1.7 * fract(own * 13.0)) * (1.0 - 0.6 * sleep);
+      vec3 at = vec3(cos(turn), 0.0, sin(turn)) * wide + vec3(0.0, sin(uTime * (0.7 + own) + own * 40.0) * 0.45 - 0.8 * sleep, 0.0);
       vec3 off = home + at - uFish;
       float near = length(off);
       at.xz += uTide * 0.5;
@@ -166,6 +170,7 @@ function createResidents(count) {
       // Two pale bands on some, a pale tail on the others.
       float band = kind < 0.45 ? 1.0 - edge(0.05, min(abs(vObj.z - 0.2), abs(vObj.z + 0.12))) : edge(0.6, vGrow);
       col = mix(base, threeTones(uC, light), band);
+      glow = alive(kind < 0.45 ? vec3(0.95, 0.45, 0.4) : uPlankton, vWorld) * band * 0.6;
       col = mix(vec3(0.012, 0.006, 0.035), col, edge(0.035, length(vObj.zy - vec2(0.33, 0.045))));
     `,
   }), count)
@@ -329,7 +334,7 @@ function createShoal(count) {
     `,
     head: 'uniform vec3 uBody[3], uTip[3];',
     // Bellies flash as the wave passes.
-    paint: 'light += 0.1; col = mix(threeTones(uBody, light), threeTones(uTip, light), max(edge(0.0, -vObj.y), edge(0.8, sin(uTime * 1.1 + vWorld.x * 0.12 + vWorld.z * 0.12))));',
+    paint: 'light += 0.1; col = mix(threeTones(uBody, light), threeTones(uTip, light), max(edge(0.0, -vObj.y), edge(0.8, sin(uTime * 1.1 + vWorld.x * 0.12 + vWorld.z * 0.12)))); glow = alive(uPlankton * 0.5, vWorld) * edge(0.8, sin(uTime * 1.1 + vWorld.x * 0.12 + vWorld.z * 0.12));',
   }), count)
   const m = new Matrix4()
   for (let i = 0; i < count; i++) {
@@ -373,6 +378,7 @@ function createSchool({ count, body, tip, route, spread, size, side }) {
       float eye = length(vObj.zy - vec2(0.33, 0.045));
       col = mix(vec3(0.012, 0.006, 0.035), col, edge(0.035, eye));
       col = mix(vec3(1.0), col, edge(0.016, length(vObj.zy - vec2(0.34, 0.055))));
+      glow = alive(uTip[1], vWorld) * (1.0 - edge(0.035, abs(vObj.y - 0.02))) * step(vObj.z, 0.25) * 0.7;
     `,
   }), count)
   mesh.frustumCulled = false
@@ -388,7 +394,9 @@ function createSchool({ count, body, tip, route, spread, size, side }) {
   return {
     mesh, fish, center,
     update(dt, swim, eye) {
-      clock += dt
+      // At night the school closes up, slows down and sleeps low over the corals.
+      const sleep = night()
+      clock += dt * (1 - 0.55 * sleep)
       rest -= dt
       sight.copy(eye).sub(swim.pos)
       const long = sight.lengthSq()
@@ -400,7 +408,7 @@ function createSchool({ count, body, tip, route, spread, size, side }) {
         const a = Math.cos(swim.yaw), b = Math.sin(swim.yaw)
         goal.set(swim.pos.x + b * 5 + a * side, swim.pos.y + 0.6, swim.pos.z + a * 5 - b * side)
       }
-      else goal.set(...route(clock))
+      else { goal.set(...route(clock)); goal.y -= 2.2 * sleep }
       goal.y = Math.max(goal.y, floor(goal.x, goal.z) + 3)
       old.copy(center)
       want.copy(goal).sub(center)
@@ -414,7 +422,8 @@ function createSchool({ count, body, tip, route, spread, size, side }) {
         f.turn = (f.turn ?? turn) + angleDiff(turn, f.turn ?? turn) * ease(2.2 + f.slot.z / spread, dt)
         const c = Math.cos(f.turn), s = Math.sin(f.turn)
         const w = clock * 0.5 + f.drift
-        const x = f.slot.x + Math.sin(w) * 0.6, y = f.slot.y + Math.sin(w * 1.3) * 0.4, z = f.slot.z + Math.cos(w * 0.8) * 0.7
+        const tight = 1 - 0.3 * sleep
+        const x = f.slot.x * tight + Math.sin(w) * 0.6, y = f.slot.y * tight + Math.sin(w * 1.3) * 0.4, z = f.slot.z * tight + Math.cos(w * 0.8) * 0.7
         want.set(center.x + x * c + z * s + tide.x, center.y + y, center.z - x * s + z * c + tide.y).sub(f.pos)
         const d = want.length()
         want.multiplyScalar((Math.min(d * 1.5, 9) + 0.2) / (d + 0.01))
@@ -511,6 +520,7 @@ function createOctopus() {
         col = mix(threeTones(uFrom, light), threeTones(uTo, light), on);
         float freckle = edge(0.62, noise(vObj * 7.0));
         col = mix(col, mix(uFrom[2], uTo[2], on), freckle * 0.55);
+        glow = alive(vec3(0.2, 0.65, 1.0), vWorld) * freckle * 0.6;
       }
     `,
   }))
@@ -699,6 +709,7 @@ function createRay() {
       under = mix(uTop[1], under, edge(0.0, slit));
       under = mix(under, top, edge(3.1, q.x + 0.4 * noise(vObj * 2.0)));
       col = vPart == 1.0 ? threeTones(uTop, light) : mix(under, top, edge(0.0, vObj.y));
+      glow = alive(vec3(0.35, 0.75, 1.0), vWorld) * (1.0 - edge(0.2, length(fract(q * 2.2) - 0.5))) * step(0.6, hash(vec3(floor(q * 2.2), 2.0))) * 0.7;
     `,
   }))
   mesh.rotation.order = 'YXZ'
@@ -779,6 +790,9 @@ function createWhale() {
         col = mix(belly, col, edge(line, vObj.y));
         float mouth = abs(vObj.y + 0.55 - (vObj.z - 7.0) * 0.1) - 0.05;
         col = mix(uTop[0] * 0.5, col, max(edge(0.0, mouth), step(vObj.z, 7.2)));
+        // A sky of its own on the back.
+        vec3 g = vObj * 1.6;
+        glow = alive(uPlankton, vWorld) * (1.0 - edge(0.17, length(fract(g) - 0.5))) * step(0.62, hash(floor(g))) * edge(line + 0.4, vObj.y) * 0.8;
       } else if (vPart == 3.0) col = vec3(0.012, 0.006, 0.035);
     `,
   }))

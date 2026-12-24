@@ -1,4 +1,4 @@
-import { Color, Data3DTexture, DoubleSide, LinearFilter, Matrix4, RedFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three'
+import { Color, Data3DTexture, DoubleSide, LinearFilter, MathUtils, Matrix4, RedFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three'
 import { cave, current, EDGE, inShip, random, START, SURFACE } from './world.js'
 
 export const PALETTE = {
@@ -73,6 +73,8 @@ export const shared = {
   uEnd: { value: cave.end },
   uPlankton: { value: new Color(PALETTE.plankton) },
 }
+// 0 from dawn to dusk, 1 at night. The shaders have the same formula.
+export const night = () => MathUtils.smoothstep(shared.uGlow.value, 0.7, 1)
 
 export const common = /* glsl */ `
   #define SURFACE ${SURFACE.toFixed(1)}
@@ -147,6 +149,18 @@ export const common = /* glsl */ `
     float dot1 = 1.0 - edge(0.12 + 0.12 * hash(id + 8.0), length(fract(q) - 0.5));
     return uPlankton * dot1 * step(0.5, hash(id + 2.0)) * smoothstep(late, late + 0.25, near)
       * (0.75 + 0.25 * sin(uTime * 2.4 + late * 50.0)) * mix(0.5, 1.0, uGlow);
+  }
+  #define NIGHT smoothstep(0.7, 1.0, uGlow)
+  // Light that living things give off at night. It swells and fades in slow waves over the reef.
+  vec3 alive(vec3 c, vec3 world) {
+    return c * NIGHT * (0.72 + 0.28 * sin(uTime * 0.7 + world.x * 0.31 + world.z * 0.23));
+  }
+  // Glowing colonies on bare rock.
+  vec3 colonies(vec3 world) {
+    vec3 g = world * 1.7, id = floor(g);
+    float pick = hash(id + 3.0);
+    float spot = length(fract(g) - 0.5) - 0.13 - 0.12 * hash(id + 9.0);
+    return uPlankton * (1.0 - edge(0.0, spot)) * step(0.72, pick) * (0.6 + 0.4 * sin(uTime * 0.8 + pick * 60.0));
   }
   // Web of light that the waves focus on the sea floor.
   float caustic(vec2 uv) {

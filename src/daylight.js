@@ -3,7 +3,7 @@ import { shared } from './gouache.js'
 
 const colors = (...hex) => hex.map((h) => new Color(h))
 // water: deep, middle, shallow. sky: horizon, zenith. sun: rays and caustics. glow: plankton and trail.
-const night = { water: colors('#061226', '#10345A', '#2C648C'), sky: colors('#33558A', '#0C1A3A'), tint: new Color('#7F95CF'), sun: 0.2, glow: 1 }
+const night = { water: colors('#050E20', '#0C2A4C', '#24557C'), sky: colors('#33558A', '#0C1A3A'), tint: new Color('#566CAE'), sun: 0.2, glow: 1 }
 const dawn = { water: colors('#14304F', '#2C7C88', '#93C9B2'), sky: colors('#FFD0A8', '#7FB8C9'), tint: new Color('#FFE9DC'), sun: 0.7, glow: 0.5 }
 const day = { water: colors('#0B2A45', '#12707A', '#3FB8A6'), sky: colors('#DDF3E6', '#5FBFD0'), tint: new Color('#FFFFFF'), sun: 1, glow: 0.35 }
 const dusk = { water: colors('#1A1F48', '#2A6180', '#CB8C80'), sky: colors('#FF9A6B', '#6C5B9E'), tint: new Color('#FFD2B5'), sun: 0.75, glow: 0.7 }

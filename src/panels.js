@@ -12,10 +12,30 @@ const outside = (text, href, className = '') =>
 
 const picture = ([src, width, height, alt]) => el('img', { src, width, height, alt, loading: 'lazy', decoding: 'async' })
 
+// The recording only downloads when asked for, and stops the same way.
+function shot(p) {
+  const see = t('Ver em movimento', 'See it moving'), button = el('button', { type: 'button', className: 'quiet', textContent: see })
+  const box = el('div', { className: 'shot' }, picture(p.image), button)
+  let video = null
+  const stop = () => { video?.remove(); video = null; button.textContent = see }
+  button.addEventListener('click', () => {
+    if (video) return stop()
+    video = el('video', { src: p.demo, muted: true, loop: true, playsInline: true, ariaLabel: t(`Gravação curta de ${p.name}, sem som`, `Short recording of ${p.name}, no sound`) })
+    video.addEventListener('error', () => { stop(); button.textContent = t('O vídeo não abriu. Tentar de novo', 'The video failed. Try again') })
+    button.before(video)
+    button.textContent = t('Parar', 'Stop')
+    video.play().catch(() => {})
+  })
+  return box
+}
+const plan = (rows) => el('figure', { className: 'plan' },
+  el('figcaption', { textContent: t('Como funciona', 'How it works') }),
+  el('ol', {}, ...rows.map((row) => el('li', {}, ...row.map(([name, text]) => el('div', {}, el('strong', { textContent: name }), el('span', { textContent: text })))))))
+
 function project(p, heading = 'h2') {
   const fact = (name, text) => el('div', {}, el('dt', { textContent: name }), el('dd', { textContent: text }))
   return el('article', { className: 'project' },
-    el('div', { className: 'shot' }, picture(p.image)),
+    shot(p),
     el('div', { className: 'words' },
       el(heading, { textContent: p.name }),
       el('p', { className: 'tag', textContent: p.tag }),
@@ -23,7 +43,8 @@ function project(p, heading = 'h2') {
         el('li', {}, el('strong', { textContent: value }), ` ${label}`)))] : []),
       el('dl', {}, fact(t('Problema', 'Problem'), p.problem), fact(t('Minha parte', 'My part'), p.part), fact(t('Decisão técnica', 'Technical decision'), p.decision)),
       el('p', { className: 'stack', textContent: `${t('Feito com', 'Built with')} ${p.stack.join(', ')}.` }),
-      el('p', { className: 'links' }, ...p.links.map(([text, url], i) => outside(text, url, i ? '' : 'main')))))
+      el('p', { className: 'links' }, ...p.links.map(([text, url], i) => outside(text, url, i ? '' : 'main')))),
+    plan(p.flow))
 }
 
 function copyEmail() {
@@ -89,7 +110,7 @@ export const onPanel = (open, close) => Object.assign(listeners, { open, close }
 export const panelOpen = () => dialog.open
 
 // Each panel counts as a page of its own, without cookies, so it is known which projects people open.
-const visit = (path) => window.va?.('pageview', { path: (english ? '/en' : '') + path, route: path })
+export const visit = (path) => window.va?.('pageview', { path: (english ? '/en' : '') + path, route: path })
 
 function show(content, kind, path) {
   visit(path)

@@ -122,3 +122,15 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - A baleia canta quando passa, com o som ligado.
 - Preloader: a tela enche de água conforme as etapas reais do carregamento, com o Aka na crista. Some sozinho se o código falhar. As imagens dos cards são baixadas logo depois.
 - Quando o Aka salta, os 4 golfinhos saltam junto, cada um com respingo próprio. Se estavam longe, sobem por baixo da água, fora da vista.
+
+## Projetos com arquitetura, modo foto, noite viva e segredos
+
+- Cada card ganhou "Como funciona" (campo `flow` em `src/content.js`: uma linha por etapa, caixas lado a lado trabalham juntas) e "Ver em movimento", uma gravação curta e sem som em `public/work/*.mp4`, baixada só ao clicar.
+- Desenhos tirados dos READMEs públicos e dos textos do site. A gravação da IMACARDIOS mostra só a página pública, sem nomes de médicos.
+- Antes de abrir um card, a câmera enquadra o lugar por 0,6 s. Apertar E de novo pula. Com movimento reduzido, abre na hora.
+- Modo foto (`src/photo.js`, botão "Foto" ou tecla F): mar parado, câmera livre em volta do Aka, imagem salva com nome e endereço. O endereço também está escrito ali: se mudar, troque.
+- Som: um filtro corta os agudos conforme a profundidade (`muffle` em `src/sound.js`).
+- Noite: corais, algas, rochas, areia e bichos brilham; peixes de recife se recolhem perto dos corais e se mexem menos. Para ver, `?hora=22`.
+- Segredos (`src/secrets.js`): ostra com pérola a leste do navio, estátua meio enterrada a oeste da entrada, 奥山 em corais a oeste do nome. Sem contador nem prêmio.
+- Estação de limpeza (`src/fauna.js`): camarões e bodiões limpam uma garoupa, que fecha a boca se o Aka chega perto demais.
+- Custo medido em 1280×760, na melhor qualidade: cerca de 4% a mais por quadro (de 1,56 para 1,63 ms no recife).
