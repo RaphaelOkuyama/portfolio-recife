@@ -8,14 +8,16 @@ import { createFauna } from './fauna.js'
 import { shared } from './gouache.js'
 import { applyDaylight, callStorm, weather } from './daylight.js'
 import { createWreck } from './wreck.js'
+import { createSecrets } from './secrets.js'
 import { t } from './lang.js'
 import { progress } from './loader.js'
 import { createMap } from './map.js'
 import { createSound } from './sound.js'
+import { createPhoto } from './photo.js'
 import { bakeShade, createBloom } from './light.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createTouch, touching } from './touch.js'
-import { onPanel, openAbout, openAll, openContact, openFind, openMap, openProject, openSecret, openSkills, panelOpen } from './panels.js'
+import { onPanel, openAbout, openAll, openContact, openFind, openMap, openProject, openSecret, openSkills, panelOpen, visit } from './panels.js'
 import { caveDark, indoors, START, SURFACE, world } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
@@ -53,11 +55,12 @@ const animals = createAnimals((text) => {
 })
 await progress(0.5)
 const wreck = createWreck()
+const secrets = createSecrets()
 await progress(0.6)
 const reef = createReef()
 await progress(0.75)
 const fauna = createFauna(reef)
-scene.add(reef, wreck.group, animals.group, fauna.group, sea.group, fish.mesh)
+scene.add(reef, wreck.group, secrets.group, animals.group, fauna.group, sea.group, fish.mesh)
 const solid = world.colliders.filter((c) => !c.small)
 
 // Controls
@@ -100,10 +103,16 @@ const seen = new Set()
 let near = null
 let singing = false
 const waits = (place) => place?.kind === 'secret' && wreck.missing() > 0
+// The lens turns to the place for a moment before its card opens. A second press skips it.
+const framing = { place: null, time: 0, much: 0 }
+const FRAMING = 0.6
 function openNear() {
-  if (!near || stage !== 'swimming' || panelOpen() || waits(near)) return
+  if (!near || stage !== 'swimming' || panelOpen() || photo.on() || waits(near)) return
   seen.add(near.id)
-  if (near.kind === 'project') openProject(near.id)
+  if (near.kind === 'project') {
+    if (framing.place || calm.matches) return showFramed(near.id)
+    Object.assign(framing, { place: near, time: 0 })
+  }
   else if (near.kind === 'about') openAbout(near.id)
   else if (near.kind === 'skills') openSkills()
   else if (near.kind === 'contact') openContact(near.id)
@@ -113,6 +122,10 @@ function openNear() {
     look.pitch = 0.3
     openSecret((hour) => { chosen = hour; readClock() }, Math.floor(hourNow() * 2) / 2)
   }
+}
+function showFramed(id) {
+  framing.place = null
+  openProject(id)
 }
 prompt.addEventListener('click', openNear)
 let relock = false
@@ -132,8 +145,24 @@ function toggleSound() {
   soundButton.setAttribute('aria-pressed', on)
 }
 soundButton.addEventListener('click', toggleSound)
+const photo = createPhoto({
+  canvas, camera, swim, world, solid,
+  frame() { cullPlants(camera, quality.reach); draw() },
+  onLeave() { canvas.focus() },
+})
+const photoButton = document.querySelector('#photo')
+function takePhoto() {
+  if (stage !== 'swimming' || framing.place || panelOpen() || photo.on()) return
+  keys.clear()
+  stick.rest()
+  document.exitPointerLock?.()
+  visit('/foto')
+  photo.enter(rig)
+}
+photoButton.addEventListener('click', takePhoto)
 addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || panelOpen()) return
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || panelOpen() || photo.on()) return
+  if (e.code === 'KeyF') takePhoto()
   if (e.code === 'KeyE') openNear()
   if (e.code === 'KeyM') toggleSound()
   if (e.code === 'KeyV') openAll()
@@ -183,7 +212,7 @@ function leadOn(dt) {
 
 const SWIM_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight']
 addEventListener('keydown', (e) => {
-  if (!SWIM_KEYS.includes(e.code) || panelOpen() || (e.code === 'Space' && e.target.matches('button')) || e.ctrlKey || e.metaKey || e.altKey) return
+  if (!SWIM_KEYS.includes(e.code) || panelOpen() || photo.on() || (e.code === 'Space' && e.target.matches('button')) || e.ctrlKey || e.metaKey || e.altKey) return
   e.preventDefault()
   keys.add(e.code)
 })
@@ -196,13 +225,14 @@ function grabMouse() {
   if (!document.pointerLockElement && !touching()) canvas.requestPointerLock()?.catch?.(() => { lookHint.textContent = t('arraste para olhar', 'drag to look') })
 }
 canvas.addEventListener('click', () => {
+  if (photo.on()) return
   if (document.pointerLockElement && near) return openNear()
   startDive()
   grabMouse()
 })
 let drag = null
 canvas.addEventListener('pointerdown', (e) => {
-  if (document.pointerLockElement || drag) return
+  if (document.pointerLockElement || drag || photo.on()) return
   canvas.setPointerCapture(e.pointerId)
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
 })
@@ -265,7 +295,7 @@ function update(dt) {
   shared.uTime.value += dt
   shared.uSway.value = calm.matches ? 0.35 : 1
   const below = stage === 'swimming'
-  const free = below && !panelOpen()
+  const free = below && !panelOpen() && !framing.place
   const ahead = free ? keys.has('KeyW') - keys.has('KeyS') + stick.y : 0
   const strafe = free ? keys.has('KeyD') - keys.has('KeyA') + stick.x : 0
 
@@ -288,10 +318,11 @@ function update(dt) {
   if (animals.whale.mesh.visible !== singing) { singing = !singing; if (singing) sound.song() }
   if (below && weather(dt, calm.matches)) sound.thunder()
   wreck.update(dt, swim, foundKey)
+  secrets.update(dt, swim)
   if (free) leadOn(dt)
   showNear()
   chart(swim, seen)
-  sound.update(dt, swim.vel.length())
+  sound.update(dt, swim.vel.length(), swim.pos.y)
   fish.update(swim)
   sea.update(dt, swim, heading(swim.yaw, swim.pitch, forward), camera.position)
   if (!calm.matches) fish.mesh.position.y += Math.sin(shared.uTime.value * 1.3) * 0.05
@@ -329,6 +360,15 @@ function update(dt) {
   }
   camera.lookAt(view)
   camera.rotateZ(rig.roll)
+  if (framing.place && (framing.time += dt) > FRAMING) showFramed(framing.place.id)
+  if (framing.place) framing.pos = framing.place.pos
+  framing.much = clamp(framing.much + (framing.place || (framing.much > 0.99 && panelOpen()) ? dt : -dt) / (FRAMING * 0.8), 0, 1)
+  if (framing.much > 0) {
+    // Closer along the line of sight, so no wall comes between the lens and the place.
+    const k = smoothstep(framing.much, 0, 1), d = camera.position.distanceTo(framing.pos)
+    camera.position.lerp(framing.pos, k * Math.max(0, 1 - 5.5 / d))
+    camera.lookAt(view.lerp(framing.pos, k))
+  }
   if (!below) plunge(dt)
   const fov = calm.matches ? baseFov : baseFov + rush * 11
   if (Math.abs(fov - camera.fov) > 0.01) {
@@ -366,7 +406,7 @@ function plunge(dt) {
 }
 
 await progress(0.85)
-bakeShade(renderer, scene, [reef, wreck.group], weak ? 1024 : 2048)
+bakeShade(renderer, scene, [reef, wreck.group, secrets.group], weak ? 1024 : 2048)
 
 // Includes the ray and the whale, still hidden, so their first visit does not stutter.
 await renderer.compileAsync(scene, camera)
@@ -378,6 +418,11 @@ let last = performance.now()
 renderer.setAnimationLoop((now) => {
   const dt = (now - last) / 1000
   last = now
+  // Nothing moves in photo mode, so it only draws when the lens does.
+  if (photo.on()) {
+    if (stale) { stale = false; photo.aim() }
+    return
+  }
   // Behind a panel the scene is a blur, so weaker devices hold the last picture and save battery.
   const still = panelOpen() && level > 0 && !document.querySelector('dialog.secret')
   if (still && !stale) return
@@ -387,4 +432,4 @@ renderer.setAnimationLoop((now) => {
   draw()
 })
 
-if (import.meta.env.DEV) window.__recife = { scene, animals, fauna, wreck, seen, startDive, callStorm, shared, camera, stage: () => stage, swim, look, rig, keys, stick, renderer, level: () => level, update, render: draw }
+if (import.meta.env.DEV) window.__recife = { scene, animals, fauna, wreck, secrets, seen, startDive, callStorm, shared, camera, stage: () => stage, swim, look, rig, keys, stick, renderer, level: () => level, update, render: draw }

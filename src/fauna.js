@@ -1,12 +1,12 @@
 // Every other animal of the reef. One shader paints and moves them all, so a new species costs one draw call
 // and nothing per frame on the processor. aPart: 0 body, 1 fins, 2 legs or arms, 3 eye, 4 second colour, 5 ink.
-import { CatmullRomCurve3, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Quaternion, Vector3, Vector4 } from 'three'
+import { CatmullRomCurve3, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, TorusGeometry, Vector3, Vector4 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { gouache, tones } from './gouache.js'
-import { ball, both, build, lathe, part, sweep, V } from './shapes.js'
+import { gouache, shared, tones } from './gouache.js'
+import { ball, both, build, lathe, part, sweep, V, withGrow } from './shapes.js'
 import { angleDiff } from './swim.js'
 import { thin } from './reef.js'
-import { DEN, floor, mounds, pathX, random, SURFACE, WIDE } from './world.js'
+import { DEN, floor, mounds, pathX, random, STATION, SURFACE, tour, WIDE } from './world.js'
 
 const { clamp, lerp } = MathUtils
 const rand = random(97)
@@ -143,17 +143,19 @@ const cleaner = () => mergeGeometries([
 ])
 
 // How each one lives. ways: 0 circles over its home, 1 stays and watches, 2 creeps, 3 leaps from the surface, 4 crosses in a group.
-const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, shy = 2, flat = 0 }) => gouache({
-  uniforms: { uA: tones(a), uB: tones(b), uC: tones(c ?? 'foam'), uSkin: { value: skin }, uLife: { value: new Vector4(way, beat, bend, shy) }, uFlat: { value: flat } },
-  vertexHead: 'attribute float aPart; attribute vec4 aPath; varying float vRaw; uniform vec4 uLife; uniform float uFlat; uniform vec3 uFish;',
+const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, shy = 2, flat = 0, sink = 0 }) => gouache({
+  uniforms: { uA: tones(a), uB: tones(b), uC: tones(c ?? 'foam'), uSkin: { value: skin }, uLife: { value: new Vector4(way, beat, bend, shy) }, uFlat: { value: flat }, uSink: { value: sink } },
+  vertexHead: 'attribute float aPart; attribute vec4 aPath; varying float vRaw; uniform vec4 uLife; uniform float uFlat, uSink, uGlow; uniform vec3 uFish;',
   move: /* glsl */ `
     vRaw = aPart;
     vec3 home = (modelMatrix * instanceMatrix[3]).xyz;
     float size = length(instanceMatrix[0].xyz), own = aPath.w * 6.2832;
+    // At night those with a sink go down to their coral and barely stir. Position, not rate, so nobody jumps.
+    float sleep = uSink > 0.0 ? smoothstep(0.7, 1.0, uGlow) : 0.0;
     float back = max(0.0, 0.45 - p.z), beat = uTime * uLife.y + own * 3.0 - p.z * 5.0;
     if (uLife.x < 0.5 || uLife.x > 2.5) {
       // Fish wave sideways; whales and dolphins up and down; rays flap.
-      if (uFlat < 0.5) p.x += sin(beat) * uLife.z * back * back;
+      if (uFlat < 0.5) p.x += sin(beat) * uLife.z * back * back * (1.0 - 0.6 * sleep);
       else if (uFlat < 1.5) p.y += sin(beat) * uLife.z * back * back;
       else p.y += sin(uTime * uLife.y + own - abs(p.x) * 4.0) * uLife.z * p.x * p.x * 3.0;
       if (aPart == 1.0 && abs(position.x) > 0.05) p.y += sin(uTime * uLife.y * 0.7 + own) * abs(position.x) * 0.25;
@@ -162,7 +164,7 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
     vec3 shift = vec3(0.0);
     if (uLife.x < 0.5) {
       float turn = uTime * aPath.y / max(aPath.x, 0.4) + own, way = sign(aPath.y);
-      vec3 at = vec3(cos(turn), 0.0, sin(turn)) * aPath.x + vec3(0.0, sin(uTime * 0.6 + own) * aPath.z, 0.0);
+      vec3 at = vec3(cos(turn), 0.0, sin(turn)) * aPath.x * (1.0 - 0.6 * sleep) + vec3(0.0, sin(uTime * 0.6 + own) * aPath.z * (1.0 - 0.8 * sleep) - uSink * sleep, 0.0);
       vec3 off = home + at - uFish;
       float near = length(off) + 0.001;
       at += off / near * uLife.w * (1.0 - smoothstep(uLife.w * 0.4, uLife.w * 1.9, near));
@@ -242,6 +244,12 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
       col = mix(col, vec3(1.0), edge(0.93, dot(N, normalize(eye + vec3(0.0, 0.8, 0.0)))));
     }
     if (kind == 5.0) col = vec3(0.03, 0.02, 0.08);
+    // At night: a row of lights along the flank, the edges of the fins and every ornament. Sharks and dolphins stay dark.
+    else if (uGlow > 0.7 && uSkin != 8 && kind != 3.0) {
+      float dots = 1.0 - edge(0.3, length(vec2(fract(q.z * 13.0) - 0.5, (q.y + 0.03) * 13.0)));
+      float where = kind == 0.0 ? dots : kind == 1.0 ? edge(0.8, vGrow) * 0.5 : kind == 4.0 ? 0.6 : 0.0;
+      glow = alive(mix(uPlankton, b, 0.45), vWorld) * where;
+    }
   `,
 })
 
@@ -259,10 +267,10 @@ const overRock = (lift, wide, speed, many = 1) => {
     return clearing(x, z, range(...wide), range(...lift), turn, many > 1 ? 0.25 : 0.5, many > 1 ? (i % many) / many * 0.35 : rand())
   }
 }
-// High enough for the whole circle.
+// High enough for the whole circle and for the small one of the night.
 function clearing(x, z, r, lift, speed, rise, own) {
   let top = -Infinity
-  for (let i = 0; i < 24; i++) for (const k of [0.8, 1.1]) top = Math.max(top, floor(x + Math.cos(i * 0.262) * r * k, z + Math.sin(i * 0.262) * r * k))
+  for (let i = 0; i < 24; i++) for (const k of [0, 0.4, 0.8, 1.1]) top = Math.max(top, floor(x + Math.cos(i * 0.262) * r * k, z + Math.sin(i * 0.262) * r * k))
   return { pos: V(x, Math.min(top + lift, SURFACE - 2), z), path: [r, speed, rise, own] }
 }
 const patrol = (list, lift, speed) => (i) => { const [x, z, r] = list[i % list.length]; return clearing(x * WIDE, z * WIDE, r * WIDE, lift, speed * (i % 2 ? -1 : 1), 0.7, rand()) }
@@ -285,17 +293,17 @@ const bed = (many) => { let c; return (i) => {
 
 // Written as: shape, how many, size, homes, look. radius and reach decide when it is skipped.
 const SPECIES = {
-  clown: { make: () => fish({ tall: 0.17, wide: 0.55, tail: 0.13, top: 0.07, low: 0.07, fork: 0.03 }), n: 30, size: [0.55, 0.8], look: { colors: ['coral', 'wine', 'foam'], skin: 1, beat: 13, shy: 1.2 } },
-  tang: { make: () => fish({ tall: 0.24, wide: 0.34, tail: 0.19, top: 0.07, low: 0.06 }), n: 36, size: [0.8, 1.1], home: overRock([2.4, 3.4], [3, 5], 1.7, 9), look: { colors: ['azure', 'peach', 'whale'], skin: 2, beat: 10, shy: 2.6 } },
-  butterfly: { make: () => fish({ tall: 0.29, wide: 0.24, nose: 0.55, tail: 0.13, top: 0.1, low: 0.1, fork: 0.02 }), n: 26, size: [0.7, 1], home: overRock([1.3, 2.4], [0.8, 2], 0.7, 2), look: { colors: ['foam', 'whale', 'peach'], skin: 3, beat: 7 } },
-  angel: { make: () => fish({ tall: 0.3, wide: 0.26, tail: 0.17, top: 0.26, low: 0.24, fork: 0.02 }), n: 14, size: [1.2, 1.7], home: overRock([1.8, 3], [2, 3.6], 0.9), look: { colors: ['lagoon', 'whale', 'lime'], skin: 3, beat: 5 } },
+  clown: { make: () => fish({ tall: 0.17, wide: 0.55, tail: 0.13, top: 0.07, low: 0.07, fork: 0.03 }), n: 30, size: [0.55, 0.8], look: { sink: 0.35, colors: ['coral', 'wine', 'foam'], skin: 1, beat: 13, shy: 1.2 } },
+  tang: { make: () => fish({ tall: 0.24, wide: 0.34, tail: 0.19, top: 0.07, low: 0.06 }), n: 36, size: [0.8, 1.1], home: overRock([2.4, 3.4], [3, 5], 1.7, 9), look: { sink: 1.4, colors: ['azure', 'peach', 'whale'], skin: 2, beat: 10, shy: 2.6 } },
+  butterfly: { make: () => fish({ tall: 0.29, wide: 0.24, nose: 0.55, tail: 0.13, top: 0.1, low: 0.1, fork: 0.02 }), n: 26, size: [0.7, 1], home: overRock([1.3, 2.4], [0.8, 2], 0.7, 2), look: { sink: 0.5, colors: ['foam', 'whale', 'peach'], skin: 3, beat: 7 } },
+  angel: { make: () => fish({ tall: 0.3, wide: 0.26, tail: 0.17, top: 0.26, low: 0.24, fork: 0.02 }), n: 14, size: [1.2, 1.7], home: overRock([1.8, 3], [2, 3.6], 0.9), look: { sink: 0.8, colors: ['lagoon', 'whale', 'lime'], skin: 3, beat: 5 } },
   lionfish: { make: lion, n: 9, size: [1.3, 1.8], home: overRock([1, 1.8], [0.8, 1.8], 0.28), look: { colors: ['foam', 'wine'], skin: 4, beat: 2, bend: 0.05, shy: 1.4 } },
-  mandarin: { make: () => fish({ tall: 0.14, wide: 0.8, nose: 0.3, tail: 0.13, top: 0.18, low: 0.05, side: 0.2, fork: 0.03 }), n: 22, size: [0.4, 0.55], home: overRock([0.7, 1], [0.4, 0.9], 0.3), look: { colors: ['azure', 'coral', 'lagoon'], skin: 5, beat: 6, shy: 1 } },
-  parrot: { make: () => fish({ tall: 0.2, wide: 0.55, nose: 0.3, tail: 0.17, top: 0.06, low: 0.05, fork: 0.03 }), n: 14, size: [1.5, 2.1], home: overRock([1.6, 2.6], [2.4, 4.4], 1.3), look: { colors: ['lagoon', 'anemone'], skin: 6, beat: 7, shy: 2.6 } },
-  puffer: { make: puffer, n: 10, size: [0.8, 1.2], home: overRock([1.2, 2], [0.8, 2], 0.4), look: { colors: ['shell', 'peach', 'foam'], skin: 7, beat: 8, bend: 0.05, shy: 1.5 } },
+  mandarin: { make: () => fish({ tall: 0.14, wide: 0.8, nose: 0.3, tail: 0.13, top: 0.18, low: 0.05, side: 0.2, fork: 0.03 }), n: 22, size: [0.4, 0.55], home: overRock([0.7, 1], [0.4, 0.9], 0.3), look: { sink: 0.3, colors: ['azure', 'coral', 'lagoon'], skin: 5, beat: 6, shy: 1 } },
+  parrot: { make: () => fish({ tall: 0.2, wide: 0.55, nose: 0.3, tail: 0.17, top: 0.06, low: 0.05, fork: 0.03 }), n: 14, size: [1.5, 2.1], home: overRock([1.6, 2.6], [2.4, 4.4], 1.3), look: { sink: 0.7, colors: ['lagoon', 'anemone'], skin: 6, beat: 7, shy: 2.6 } },
+  puffer: { make: puffer, n: 10, size: [0.8, 1.2], home: overRock([1.2, 2], [0.8, 2], 0.4), look: { sink: 0.4, colors: ['shell', 'peach', 'foam'], skin: 7, beat: 8, bend: 0.05, shy: 1.5 } },
   sunfish: { make: sunfish, n: 2, size: [4.6, 5.4], home: patrol([[34, 26, 10], [-40, 108, 8]], 9, 0.8), reach: 130, look: { colors: ['jelly', 'whale'], skin: 10, beat: 1.4, bend: 0.03, shy: 4 } },
   flying: { make: flying, n: 14, size: [0.9, 1.3], home: () => { const z = range(6, 150) * WIDE; return { pos: V(pathX(z) + range(-24, 24), SURFACE, z), path: [range(16, 26), 0, 0, rand()] } }, radius: 15, reach: 130, look: { colors: ['whale', 'jelly', 'foam'], skin: 8, way: 3, beat: 20, bend: 0.12 } },
-  napoleon: { make: () => fish({ tall: 0.26, wide: 0.5, nose: 0.34, tail: 0.18, top: 0.05, low: 0.05, fork: 0.03, eye: 0.03 }), n: 3, size: [3.2, 4], home: patrol([[-14, 34, 9], [20, 66, 9], [-18, 78, 8]], 2.6, 1), reach: 120, look: { colors: ['lagoon', 'moss'], skin: 6, beat: 3, shy: 3.4 } },
+  napoleon: { make: () => fish({ tall: 0.26, wide: 0.5, nose: 0.34, tail: 0.18, top: 0.05, low: 0.05, fork: 0.03, eye: 0.03 }), n: 3, size: [3.2, 4], home: patrol([[-14, 34, 9], [20, 66, 9], [-18, 78, 8]], 2.6, 1), reach: 120, look: { sink: 0.9, colors: ['lagoon', 'moss'], skin: 6, beat: 3, shy: 3.4 } },
   barracuda: { make: () => fish({ tall: 0.07, wide: 0.7, nose: 0.36, tail: 0.13, top: 0.06, low: 0.05, side: 0.08, eye: 0.022 }), n: 8, size: [2.2, 2.8], home: overRock([4.6, 6], [5, 8], 0.8, 4), look: { colors: ['jelly', 'whale', 'foam'], skin: 8, beat: 4, bend: 0.06, shy: 3 } },
   blacktip: { make: () => shark('point'), n: 4, size: [5, 6.2], home: patrol([[4, 48, 24], [-6, 84, 20], [18, 30, 17], [-20, 52, 16]], 3.4, 2.4), reach: 130, look: { colors: ['stone', 'ink', 'foam'], skin: 8, beat: 3.4, bend: 0.16, shy: 5 } },
   hammerhead: { make: () => shark('hammer'), n: 3, size: [6.4, 7.6], home: patrol([[34, 96, 15], [-32, 118, 14], [30, 128, 16]], 7, 2.2), reach: 140, look: { colors: ['stone', 'whale', 'foam'], skin: 8, beat: 2.8, bend: 0.16, shy: 5 } },
@@ -397,6 +405,92 @@ function passing(mesh, { first, again, speed, side, lift, stay, delays }) {
   }
 }
 
+// Cleaning station: a big grouper hangs over its rock with the mouth open while shrimps and two wrasses go over it.
+function createStation() {
+  const L = 4.8, N = 18, W = 0.62
+  const girth = (t) => (t < 0.42 ? lerp(0.088, 0.185, Math.sin((t / 0.42) * Math.PI / 2)) : lerp(0.045, 0.185, Math.max(0, Math.cos(((t - 0.42) / 0.58) * Math.PI / 2)) ** 0.9))
+  const at = (z) => girth((0.5 - z) / 0.86)
+  const body = mergeGeometries([
+    part(0, sweep(Array.from({ length: N }, (_, i) => V(0, 0, 0.5 - (i / (N - 1)) * 0.86)), girth, 22, 0, 0.3).scale(W, 1, 1)),
+    // Lips, and the throat behind them.
+    part(4, withGrow(new TorusGeometry(0.088, 0.02, 8, 24), () => 0).scale(W, 1, 1).translate(0, 0, 0.5)),
+    part(6, sweep([V(0, 0, 0.5), V(0, 0, 0.36), V(0, 0, 0.24)], (t) => 0.086 - 0.07 * t, 16).scale(W, 1, 1)),
+    ...both((s) => part(2, ball(0.115, s * 0.075, -0.005, 0.2, 0.32, 1.05, 0.8, 16))),
+    fin([[0, 0, -0.32], [0, 0.15, -0.44], [0, 0.17, -0.55], [0, 0.06, -0.58], [0, -0.06, -0.58], [0, -0.17, -0.55], [0, -0.15, -0.44]]),
+    // Spiny back fin, one spike after another.
+    part(1, build([...Array(17)].flatMap((_, i) => { const z = 0.2 - i * 0.026; return [0, at(z) * 0.9, z, 0, at(z) + (i % 2 ? 0.05 : 0.105) * (1 - i * 0.012), z - 0.02] }), [...Array(34)].map((_, i) => i % 2), [...Array(16)].flatMap((_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]))),
+    fin([[0, -at(-0.12) * 0.8, -0.1], [0, -at(-0.14) - 0.1, -0.18], [0, -at(-0.2) - 0.09, -0.25], [0, -at(-0.24), -0.27]]),
+    ...both((s) => fin([[s * 0.105, -0.05, 0.1], [s * 0.2, 0.04, 0], [s * 0.27, 0, -0.06], [s * 0.26, -0.08, -0.08], [s * 0.18, -0.12, -0.03]])),
+    ...both((s) => fin([[s * 0.05, -0.16, 0.12], [s * 0.09, -0.27, 0.03], [s * 0.05, -0.25, 0]])),
+    ...both((s) => part(3, ball(0.027, s * 0.098, 0.075, 0.355, 0.6, 1, 1, 14))),
+  ]).scale(L, L, L)
+  const uOpen = { value: 1 }
+  const mesh = new Mesh(body, gouache({
+    uniforms: { uOpen, uBody: tones('ruby'), uFin: tones('coral'), uDot: tones('azure') },
+    vertexHead: 'attribute float aPart; varying float vRaw; uniform float uOpen;',
+    move: /* glsl */ `
+      vRaw = aPart;
+      float k = smoothstep(1.3, 2.4, p.z), back = max(0.0, 0.3 - p.z);
+      p.y *= mix(1.0, mix(0.3, 1.0, uOpen), k);
+      p.x += sin(uTime * 1.6 - p.z * 1.2) * back * back * 0.035;
+      // Gills and side fins keep it in place.
+      if (aPart == 2.0) p.x += sign(p.x) * (0.05 + 0.05 * sin(uTime * 2.2)) * smoothstep(1.4, 0.5, p.z);
+      if (aPart == 1.0 && abs(position.x) > 0.3) p.z += sin(uTime * 2.6 + position.y * 2.0) * (abs(position.x) - 0.4) * 0.45;
+    `,
+    head: 'varying float vRaw; uniform vec3 uBody[3], uFin[3], uDot[3];',
+    paint: /* glsl */ `
+      float kind = floor(vRaw + 0.5);
+      light += 0.1 + web * 0.2 + (noise(vObj * vec3(2.0, 5.0, 2.0)) - 0.5) * 0.14;
+      vec3 q = vObj * 3.1 + (noise(vObj * 1.7) - 0.5) * 0.9;
+      float row = floor(q.y), dot1 = length(vec2(fract(q.z + 0.5 * mod(row, 2.0)) - 0.5, fract(q.y) - 0.5));
+      float on = 1.0 - edge(0.17 + 0.07 * hash(vec3(floor(q.z + 0.5 * mod(row, 2.0)), row, 3.0)), dot1);
+      col = threeTones(uBody, light);
+      col = mix(col, threeTones(uFin, light + 0.15), max(edge(0.3, -vObj.y), kind == 1.0 ? 0.7 : 0.0));
+      col = mix(col, uDot[2], on);
+      glow = alive(vec3(0.25, 0.6, 1.0), vWorld) * on * 0.8;
+      if (kind == 4.0) col = threeTones(uFin, light + 0.1);
+      if (kind == 6.0) { col = mix(uBody[0] * 0.55, uFin[1] * 0.7, smoothstep(1.6, 2.4, vObj.z)); glow = vec3(0.0); }
+      if (kind == 3.0) {
+        vec3 eye = normalize(cameraPosition - vWorld);
+        col = mix(uFin[2], vec3(0.012, 0.006, 0.035), edge(0.6, dot(N, eye)));
+        col = mix(col, vec3(1.0), edge(0.94, dot(N, normalize(eye + vec3(0.0, 0.8, 0.0)))));
+      }
+    `,
+  }))
+  mesh.name = 'grouper'
+  // Side on to the route, so whoever follows the turtle sees the whole scene.
+  const base = V(STATION.x, floor(STATION.x, STATION.z) + 2.05, STATION.z), q = tour.line.reduce((a, b) => (a.distanceToSquared(base) < b.distanceToSquared(base) ? a : b))
+  mesh.rotation.set(-0.16, Math.atan2(q.x - base.x, q.z - base.z) + Math.PI / 2, 0, 'YXZ')
+  mesh.position.copy(base)
+  // Shrimps stand on the skin: where along the body, how far around it, which way they walk.
+  const places = [[0.42, 0.5, 2.8], [0.3, -0.35, 0.4], [0.16, 0.75, 1.9], [0.02, 0.2, 3.3], [-0.12, -0.6, 0.2], [0.24, 1.35, 2.4], [0.1, -1.3, 0.9], [0.46, -0.9, 3.4]]
+  const helpers = populate('helpers', {
+    make: cleaner, n: places.length, size: [0.62, 0.8], reach: 0, look: { ...SPECIES.cleaners.look, bend: 0.4 },
+    home: (i) => {
+      const [z, a, yaw] = places[i], r = at(z), out = V(Math.sin(a), Math.cos(a) * W, 0).normalize()
+      return { pos: V(Math.sin(a) * r * W, Math.cos(a) * r, z).multiplyScalar(L), turn: new Quaternion().setFromUnitVectors(UP, out).multiply(level(yaw)), path: [0.12, 2.5, 0, rand()] }
+    },
+  })
+  const wrasses = populate('wrasses', {
+    make: () => fish({ tall: 0.075, wide: 0.7, tail: 0.1, top: 0.04, low: 0.03, side: 0.08, fork: 0.03 }), n: 3, size: [0.6, 0.75], reach: 0,
+    home: (i) => ({ pos: base.clone().add(V(0, 0.3 + i * 0.25, 0)), path: [1.5 + i * 0.35, i % 2 ? -0.7 : 0.8, 0.45, i / 3] }),
+    look: { colors: ['azure', 'ink', 'foam'], skin: 8, beat: 11, shy: 1.2 },
+  })
+  mesh.add(helpers)
+  const group = new Group().add(mesh, wrasses)
+  return {
+    group,
+    update(dt, swim) {
+      const away = swim.pos.distanceTo(base)
+      group.visible = away < 75
+      // Shuts its mouth when someone gets too close, and opens again once they back off.
+      uOpen.value += ((away < 3.6 ? 0 : 1) - uOpen.value) * (1 - Math.exp(-2.5 * dt))
+      mesh.position.y = base.y + Math.sin(shared.uTime.value * 0.55) * 0.12
+      mesh.rotation.z = Math.sin(shared.uTime.value * 0.4) * 0.05
+    },
+  }
+}
+
 export function createFauna(reef) {
   const group = new Group(), at = new Vector3(), m = new Matrix4(), homes = []
   const anemones = reef.getObjectByName('anemone')
@@ -420,6 +514,7 @@ export function createFauna(reef) {
     make: () => shark('wide'), n: 1, size: [15, 15], reach: 0, home: inGroup([[0, 0, 0]]),
     look: { colors: ['whale', 'whale', 'foam'], skin: 7, way: 4, beat: 1.4, bend: 0.12 },
   }), { first: 95, again: 200, speed: 9, side: 15, lift: 6, stay: 0 })
-  group.add(dolphins.mesh, whaleshark.mesh)
-  return { group, dolphins, whaleshark, update(dt, swim, spout) { dolphins.update(dt, swim, spout); whaleshark.update(dt, swim) } }
+  const station = createStation()
+  group.add(dolphins.mesh, whaleshark.mesh, station.group)
+  return { group, dolphins, whaleshark, update(dt, swim, spout) { dolphins.update(dt, swim, spout); whaleshark.update(dt, swim); station.update(dt, swim) } }
 }

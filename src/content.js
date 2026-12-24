@@ -4,6 +4,7 @@ import { t } from './lang.js'
 const github = 'https://github.com/RaphaelOkuyama'
 const code = t('Ver código', 'See the code')
 
+// flow draws how each project works: one row per step, and boxes in a row work side by side.
 export const projects = [
   {
     id: 'imacardios', name: 'IMACARDIOS', tag: t('Telecardiologia B2B, em produção', 'B2B telecardiology, in production'),
@@ -15,6 +16,12 @@ export const projects = [
       'PostgreSQL itself blocks access between clinics, with Row-Level Security, and 2FA is mandatory for doctors and administrators.'),
     results: [['53', t('clínicas atendidas', 'clinics served')], [t('5.000+', '5,000+'), t('laudos assinados por mês', 'reports signed per month')], ['870+', t('testes automatizados', 'automated tests')]],
     stack: ['Next.js', 'NestJS', 'Prisma', 'PostgreSQL', 'Jest', 'GitHub Actions'],
+    flow: [
+      [[t('Telas em Next.js', 'Screens in Next.js'), t('clínicas enviam exames, cardiologistas laudam', 'clinics send exams, cardiologists report')]],
+      [[t('API em NestJS', 'API in NestJS'), t('regras, 2FA e acesso ao banco com Prisma', 'rules, 2FA and database access with Prisma')]],
+      [['PostgreSQL', t('cada clínica só lê as próprias linhas', 'each clinic reads only its own rows')], [t('Dados pessoais à parte', 'Personal data kept apart'), t('CPF e diagnóstico fora do banco principal', 'taxpayer ID and diagnosis outside the main database')]],
+    ],
+    demo: '/work/imacardios.mp4',
     image: ['/work/imacardios.webp', 2160, 1350, t('Lista de exames da IMACARDIOS, do eletrocardiograma à espirometria, cada um com o seu traçado.', 'List of exams at IMACARDIOS, from electrocardiogram to spirometry, each with its own trace.')],
     links: [[t('Abrir a IMACARDIOS', 'Open IMACARDIOS'), 'https://app.imacardios.com']],
   },
@@ -27,6 +34,12 @@ export const projects = [
       'My own interpreters in TypeScript, with no eval and no server. Python, JavaScript, Java, C#, Go, C, C++ and Rust run inside the browser.'),
     results: [['8', t('linguagens interpretadas', 'languages interpreted')], [t('1.100+', '1,100+'), t('testes automatizados', 'automated tests')]],
     stack: ['TypeScript', 'React', 'Phaser', 'Vitest', 'Playwright'],
+    flow: [
+      [['Editor', t('o jogador escreve em uma de 8 linguagens', 'the player writes in one of 8 languages')]],
+      [[t('Interpretador próprio', 'Custom interpreter'), t('lê e executa o código, sem eval', 'reads and runs the code, with no eval')], [t('Motor do jogo', 'Game engine'), t('avança em passos fixos, sempre com o mesmo resultado', 'moves in fixed steps, always with the same outcome')]],
+      [[t('Tela em React e Phaser', 'Screen in React and Phaser'), t('desenha cada novo estado', 'draws each new state')], [t('Jogo salvo', 'Saved game'), t('fica no próprio navegador', 'stays in the browser itself')]],
+    ],
+    demo: '/work/dungeon.mp4',
     image: ['/work/dungeon-exe.webp', 1440, 860, t('Dungeon.exe: um guerreiro em pixel art luta enquanto o editor mostra o código Python que o comanda.', 'Dungeon.exe: a pixel art warrior fights while the editor shows the Python code that commands it.')],
     links: [[t('Jogar no navegador', 'Play in the browser'), 'https://dungeon-exe.vercel.app'], [code, `${github}/dungeon-exe`]],
   },
@@ -40,6 +53,12 @@ export const projects = [
       'With a random split, the model scores 0.99 PR-AUC. Tested only on data from after training, 0.44. We published the second one.'),
     results: [[t('30 a 40 min', '30 to 40 min'), t('antes do alarme do próprio trem, num vazamento de ar que os modelos nunca tinham visto', 'ahead of the train’s own alarm, on an air leak the models had never seen')]],
     stack: ['Python', 'FastAPI', 'ONNX', 'MCP', 'Next.js', 'PostgreSQL', 'Docker'],
+    flow: [
+      [[t('Sensores do compressor', 'Compressor sensors'), t('simulador, MQTT ou OPC UA', 'simulator, MQTT or OPC UA')]],
+      [[t('API em FastAPI', 'API in FastAPI'), t('modelos ONNX calculam o risco a cada leitura', 'ONNX models work out the risk at each reading')], ['PostgreSQL', t('guarda o histórico', 'keeps the history')]],
+      [[t('Painel em Next.js', 'Dashboard in Next.js'), t('risco e sensores ao vivo', 'live risk and sensors')], [t('Alertas', 'Alerts'), t('Telegram e e-mail', 'Telegram and email')], [t('Assistente', 'Assistant'), t('busca nos manuais via MCP, responde com LLM local', 'searches the manuals over MCP, answers with a local LLM')]],
+    ],
+    demo: '/work/predictiq.mp4',
     image: ['/work/predictiq.webp', 1920, 1200, t('Painel do PredictIQ com falha crítica detectada no compressor do trem 042.', 'PredictIQ dashboard with a critical fault detected in the compressor of train 042.')],
     links: [[t('Ver demonstração (3 min)', 'Watch the demo (3 min)'), `${github}/projeto-tcc#-demonstração-em-vídeo`], [code, `${github}/projeto-tcc`]],
   },
@@ -51,6 +70,12 @@ export const projects = [
       'A single scene and a single camera. Without WebGL, or with slow frames, the page switches to still images of the same scenes.'),
     results: [],
     stack: ['React', 'TypeScript', 'Three.js', 'GLSL', 'Vite'],
+    flow: [
+      [[t('Rolagem da página', 'Page scroll'), t('vira uma posição na rota do Sol a Netuno', 'becomes a position on the route from the Sun to Neptune')]],
+      [[t('Uma cena em Three.js', 'One Three.js scene'), t('uma câmera só percorre a rota', 'a single camera travels the route')], [t('Shaders em GLSL', 'GLSL shaders'), t('calculam a superfície dos planetas', 'compute the surface of the planets')]],
+      [[t('Página em React', 'Page in React'), t('os textos de cada parada', 'the text of each stop')], [t('Imagens estáticas', 'Still images'), t('entram sem WebGL ou com quadros lentos', 'step in without WebGL or with slow frames')]],
+    ],
+    demo: '/work/aether.mp4',
     image: ['/work/aether.webp', 1440, 900, t('AETHER: Saturno e seus anéis na frente do próprio nome em letras gigantes.', 'AETHER: Saturn and its rings in front of the name in giant letters.')],
     links: [[t('Fazer a viagem', 'Take the trip'), 'https://aether-space-agency.vercel.app'], [code, `${github}/aether-space-agency`]],
   },
@@ -61,6 +86,13 @@ export const projects = [
     decision: t('A luz é calculada antes, no Blender, em oito versões: quatro horas do dia, com e sem móveis.', 'The light is computed beforehand, in Blender, in eight versions: four times of day, with and without furniture.'),
     results: [],
     stack: ['Three.js', 'GSAP', 'Blender', 'JavaScript'],
+    flow: [
+      [[t('Planta em PDF', 'Floor plan in PDF'), t('dá as medidas de paredes, portas e janelas', 'gives the size of walls, doors and windows')]],
+      [[t('Código em Three.js', 'Code in Three.js'), t('levanta as paredes e monta os móveis', 'raises the walls and builds the furniture')]],
+      [['Blender', t('calcula a luz da cena em 8 versões', 'computes the light of the scene in 8 versions')]],
+      [[t('Página com GSAP', 'Page with GSAP'), t('mistura as luzes e leva a câmera pela rolagem', 'blends the lights and moves the camera by scroll')]],
+    ],
+    demo: '/work/apartamento.mp4',
     image: ['/work/apartamento-3d.jpg', 1280, 720, t('Sala do apartamento em 3D, com sofá curvo e mesa posta.', 'Living room of the apartment in 3D, with a curved sofa and a set table.')],
     links: [[t('Abrir o passeio', 'Open the walk'), 'https://apartamento-3d-khaki.vercel.app'], [code, `${github}/apartamento-3d`]],
   },

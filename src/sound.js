@@ -1,11 +1,18 @@
+// Highest pitch that gets through: everything near the surface, only the low notes at the bottom.
+export const muffle = (y) => 380 * (15000 / 380) ** Math.min(1, Math.max(0, (y + 34) / 48))
+
 // The sea, synthesised: filtered noise that swells, plus a bubble now and then. Silent until asked for.
 export function createSound() {
-  let ctx, master, noise, rush, on = false, bubble = 2
+  let ctx, master, water, noise, rush, on = false, bubble = 2
   function build() {
     ctx = new AudioContext()
     master = ctx.createGain()
     master.gain.value = 0
-    master.connect(ctx.destination)
+    // The deeper, the more the water swallows.
+    water = ctx.createBiquadFilter()
+    water.type = 'lowpass'
+    water.frequency.value = 15000
+    master.connect(water).connect(ctx.destination)
     noise = ctx.createBuffer(1, ctx.sampleRate * 6, ctx.sampleRate)
     const data = noise.getChannelData(0)
     let v = 0
@@ -84,8 +91,9 @@ export function createSound() {
     },
     // Phones keep playing after the visitor leaves the page.
     hush(away) { if (on) ctx[away ? 'suspend' : 'resume']() },
-    update(dt, speed) {
+    update(dt, speed, y) {
       if (!on) return
+      water.frequency.setTargetAtTime(muffle(y), ctx.currentTime, 0.3)
       rush.setTargetAtTime(Math.min(0.55, speed * 0.04), ctx.currentTime, 0.2)
       if ((bubble -= dt) < 0) { blip(); bubble = Math.random() < 0.4 ? 0.1 : 1.5 + Math.random() * 4 }
     },
