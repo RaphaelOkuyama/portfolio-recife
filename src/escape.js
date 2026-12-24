@@ -293,15 +293,25 @@ export function release(at) {
 }
 
 // hide: the parts of the scene that cannot be seen from inside a belly.
-export function createEscape({ sculpt, swim, look, rig, sea, sound, dusk, calm, hide = [] }) {
-  const group = new Group(), gulper = sculpt && createGulper(sculpt), belly = createBelly(), god = sculpt && createPoseidon(sculpt), swirl = createSwirl()
-  for (const { mesh } of [gulper, { mesh: belly }, god, swirl].filter(Boolean)) { mesh.visible = false; mesh.frustumCulled = false; group.add(mesh) }
+// arm: brings the shapes of sculpt.bin; until then the way back is only a darker moment.
+export function createEscape({ swim, look, rig, sea, sound, dusk, calm, hide = [] }) {
+  const group = new Group(), belly = createBelly(), swirl = createSwirl()
+  let gulper = null, god = null
+  const hang = (mesh) => { mesh.visible = false; mesh.frustumCulled = false; group.add(mesh) }
+  hang(belly)
+  hang(swirl.mesh)
   const met = { gulp: 0, god: 0 }, from = V(), home = V(), out = V(), way = V(), p = V(), aim = V(), ahead = V(), side = V(), up = V(), bulb = V()
   let kind = null, t = 0, step = null, stage = 0, dark = 0, shown = -1, leaving = 0
   let route = null, gone = 0, spit = null, murk = 0, lit = false, struck = false
   // Solid all along its body, so the visitor cannot swim into it either.
   const flesh = Array.from({ length: 6 }, () => ({ c: V(0, -999, 0), r: 3.3, small: true, moving: true }))
-  if (sculpt) colliders.push(...flesh)
+  const arm = (sculpt) => {
+    gulper = createGulper(sculpt)
+    god = createPoseidon(sculpt)
+    hang(gulper.mesh)
+    hang(god.mesh)
+    colliders.push(...flesh)
+  }
   const follow = (points) => { route = new CatmullRomCurve3(points, false, 'centripetal'); route.steps = points.length - 1 }
   // Puts the mouth this far along the way, the body behind it.
   const swimTo = (far) => {
@@ -336,7 +346,7 @@ export function createEscape({ sculpt, swim, look, rig, sea, sound, dusk, calm, 
   const carried = (dt, effort) => { swim.effort = effort; swim.phase += dt * (4 + effort * 14); swim.yawVel = 0 }
 
   function begin() {
-    kind = calm() || !sculpt ? 'plain' : swim.pos.z > NAME_Z - 12 ? 'god' : 'gulp'
+    kind = calm() || !gulper ? 'plain' : swim.pos.z > NAME_Z - 12 ? 'god' : 'gulp'
     t = stage = 0
     from.copy(swim.pos)
     home.copy(refuge(from))
@@ -522,7 +532,9 @@ export function createEscape({ sculpt, swim, look, rig, sea, sound, dusk, calm, 
   }
 
   return {
-    group, gulper, god, flesh,
+    group, flesh, arm,
+    get gulper() { return gulper },
+    get god() { return god },
     holds: () => kind !== null,
     // free: the visitor is swimming. Returns nothing; while it holds, it moves the fish itself.
     update(dt, free) {

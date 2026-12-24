@@ -9,18 +9,19 @@ import { EDGE } from './world.js'
 const CASTS = 1
 
 // The sun never moves and neither does the reef, so one picture taken from the sun serves the whole visit.
-export function bakeShade(renderer, scene, casters, size) {
-  for (const root of casters) root.traverse((o) => { if (o.isMesh && !o.userData.noShade) o.layers.enable(CASTS) })
+// Returns the function that takes it. Later calls add what is new to the same picture: by then only the plants in sight are listed.
+export function createShade(renderer, scene, size) {
   const eye = new OrthographicCamera(-SHADE.x, SHADE.x, SHADE.y, -SHADE.y, 1, SHADE.deep)
   eye.position.set(0, -15, EDGE.z).addScaledVector(shared.uSun.value, SHADE.deep / 2)
   eye.up.set(0, 0, 1)
   eye.lookAt(0, -15, EDGE.z)
   eye.layers.set(CASTS)
+  eye.updateMatrixWorld()
   const depthTexture = new DepthTexture(size, size * 2, UnsignedIntType)
   depthTexture.compareFunction = LessEqualCompare
   depthTexture.minFilter = depthTexture.magFilter = LinearFilter
   const target = new WebGLRenderTarget(size, size * 2, { depthTexture, format: RedFormat })
-  scene.overrideMaterial = new ShaderMaterial({
+  const flat = new ShaderMaterial({
     side: 2,
     vertexShader: `void main() {
       vec4 p = vec4(position, 1.0);
@@ -31,13 +32,23 @@ export function bakeShade(renderer, scene, casters, size) {
     }`,
     fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }',
   })
-  renderer.setRenderTarget(target)
-  renderer.render(scene, eye)
-  renderer.setRenderTarget(null)
-  scene.overrideMaterial = null
   shared.uShade.value = depthTexture
   shared.uShadeAt.value.makeTranslation(0.5, 0.5, 0.5).scale(new Vector3(0.5, 0.5, 0.5))
     .multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse)
+  let taken = false
+  return (casters) => {
+    const each = (change) => { for (const root of casters) root.traverse((o) => { if (o.isMesh && !o.userData.noShade) change(o.layers) }) }
+    each((layers) => layers.enable(CASTS))
+    scene.overrideMaterial = flat
+    renderer.setRenderTarget(target)
+    renderer.autoClear = !taken
+    taken = true
+    renderer.render(scene, eye)
+    renderer.setRenderTarget(null)
+    renderer.autoClear = true
+    scene.overrideMaterial = null
+    each((layers) => layers.disable(CASTS))
+  }
 }
 
 const pass = (uniforms, body) => new ShaderMaterial({

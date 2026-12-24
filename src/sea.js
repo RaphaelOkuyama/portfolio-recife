@@ -3,7 +3,7 @@ import {
   BackSide, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, Float32BufferAttribute, Group, InstancedBufferAttribute,
   InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Points, ShaderMaterial, SphereGeometry, SrcAlphaFactor, Vector3, ZeroFactor,
 } from 'three'
-import { common, shared, tones, WAKES } from './gouache.js'
+import { block, common, shared, tones, WAKES, wired } from './gouache.js'
 import { cave, caveRing, chimneys, current, floor, mounds, random, rockiness, SURFACE, WIDE } from './world.js'
 
 const rand = random(5)
@@ -32,7 +32,7 @@ const distant = /* glsl */ `
 
 const backdrop = () => {
   const m = loose(new Mesh(new SphereGeometry(400, 32, 24), new ShaderMaterial({
-    side: BackSide, depthWrite: false, uniforms: shared,
+    side: BackSide, depthWrite: false, ...wired,
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); }',
     fragmentShader: `${common} ${distant} varying vec3 vDir; void main() {
       vec3 dir = normalize(vDir);
@@ -45,9 +45,9 @@ const backdrop = () => {
 }
 
 const surface = () => loose(new Mesh(new PlaneGeometry(900, 900).rotateX(-Math.PI / 2), new ShaderMaterial({
-  side: DoubleSide, uniforms: shared,
+  side: DoubleSide, ...wired,
   vertexShader: `varying vec3 vWorld; void main() { vec3 p = position + vec3(cameraPosition.x, ${SURFACE.toFixed(1)}, cameraPosition.z); vWorld = p; ${VIEW} }`,
-  fragmentShader: `${common} ${distant} uniform vec3 uSplash; varying vec3 vWorld;
+  fragmentShader: `${common} ${distant} varying vec3 vWorld;
   // Noise with its exact slope, so waves get real facets. The looked-up noise is too coarse for slopes.
   vec4 relief(vec3 x) {
     vec3 i = floor(x), f = fract(x), u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
@@ -122,15 +122,15 @@ function spray(at) {
   const N = 170, g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(Array.from({ length: N * 3 }, rand), 3))
   return loose(new Points(g, new ShaderMaterial({
-    ...DULL, uniforms: { ...shared, uSplash: at },
-    vertexShader: `uniform vec3 uSplash; uniform float uScale; void main() {
+    ...DULL, ...wired,
+    vertexShader: `${block} void main() {
       float a = position.x * 6.283, t = uSplash.z, out1 = 0.6 + position.y * 2.6;
       vec3 p = vec3(uSplash.x, ${SURFACE.toFixed(1)}, uSplash.y) + vec3(cos(a), 0.0, sin(a)) * (0.25 + out1 * t);
       p.y += (3.0 + 6.5 * position.z * (1.2 - position.y * 0.6)) * t - 6.0 * t * t;
       ${VIEW}
       gl_PointSize = p.y > ${SURFACE.toFixed(1)} && t < 2.0 ? min(60.0, uScale * (0.05 + 0.13 * position.y * position.z) / gl_Position.w) : 0.0;
     }`,
-    fragmentShader: `uniform vec3 uWater[3]; void main() {
+    fragmentShader: `${block} void main() {
       float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
       gl_FragColor = vec4(mix(uWater[2], vec3(0.96, 1.0, 0.98), step(r, 0.72)), 0.95); ${OUT} }`,
   })))
@@ -141,8 +141,8 @@ function rays() {
   g.instanceCount = 26
   g.setAttribute('aSpot', new InstancedBufferAttribute(Float32Array.from({ length: 26 * 3 }, rand), 3))
   return loose(new Mesh(g, new ShaderMaterial({
-    ...DULL, side: DoubleSide, uniforms: shared,
-    vertexShader: `uniform vec3 uBeam; attribute vec3 aSpot; varying vec2 vUv; varying float vSeed; varying float vFade;
+    ...DULL, side: DoubleSide, ...wired,
+    vertexShader: `${block} attribute vec3 aSpot; varying vec2 vUv; varying float vSeed; varying float vFade;
       void main() {
         vUv = uv; vSeed = aSpot.z;
         vec2 spot = mod(aSpot.xy * 80.0 - cameraPosition.xz, 80.0) - 40.0;
@@ -167,8 +167,8 @@ function plankton() {
   const g = new BufferGeometry()
   g.setAttribute('position', new Float32BufferAttribute(Array.from({ length: 2200 * 3 }, () => rand() * 40), 3))
   return loose(new Points(g, new ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: shared,
-    vertexShader: `uniform float uTime, uScale, uGlow; uniform vec3 uFish; uniform vec2 uCarried; varying float vA; varying float vBright;
+    transparent: true, depthWrite: false, ...wired,
+    vertexShader: `${block} varying float vA; varying float vBright;
       void main() {
         // Specks live in a box that wraps around the camera, so they never run out.
         vec3 p = position + vec3(sin(uTime * 0.3 + position.y), uTime * 0.12, cos(uTime * 0.25 + position.x));
@@ -185,7 +185,7 @@ function plankton() {
         ${VIEW}
         gl_PointSize = uScale * (0.03 + 0.05 * fract(position.z * 3.1)) * (1.0 + 2.2 * vBright) / gl_Position.w;
       }`,
-    fragmentShader: `uniform vec3 uPlankton; varying float vA; varying float vBright; void main() {
+    fragmentShader: `${common} varying float vA; varying float vBright; void main() {
       float r = length(gl_PointCoord - 0.5) * 2.0;
       float core = smoothstep(1.0, 0.7, r * (1.0 + 1.3 * vBright));
       gl_FragColor = vec4(uPlankton, vA * max(core, 0.28 * vBright * (1.0 - r))); if (r > 1.0) discard; ${OUT} }`,
@@ -199,11 +199,11 @@ function createBubbles() {
   g.setAttribute('position', new BufferAttribute(pos, 3))
   g.setAttribute('aSize', new BufferAttribute(size, 1))
   const mesh = loose(new Points(g, new ShaderMaterial({
-    ...DULL, uniforms: shared,
-    vertexShader: `uniform float uScale, uTime; attribute float aSize; varying float vFar;
+    ...DULL, ...wired,
+    vertexShader: `${block} attribute float aSize; varying float vFar;
       void main() { vec3 p = position + vec3(sin(uTime * 2.0 + aSize * 90.0), 0.0, cos(uTime * 1.7 + aSize * 70.0)) * 0.12;
         ${VIEW} vFar = exp(-pow(gl_Position.w * 0.022, 1.5)); gl_PointSize = min(160.0, uScale * aSize / gl_Position.w); }`,
-    fragmentShader: `uniform float uMurk; uniform vec3 uWater[3]; varying float vFar; void main() {
+    fragmentShader: `${block} varying float vFar; void main() {
       vec2 q = (gl_PointCoord - 0.5) * 2.0; float r = length(q); if (r > 0.98) discard;
       float rim = smoothstep(0.66, 0.74, r), shine = smoothstep(0.24, 0.18, length(q - vec2(-0.34, -0.36)));
       gl_FragColor = vec4(mix(uWater[2], vec3(0.93, 1.0, 0.97), max(rim, shine)), (0.16 + 0.7 * max(rim * smoothstep(-0.9, 0.5, -q.x - q.y + 0.6), shine)) * vFar * (1.0 - 0.75 * uMurk)); ${OUT} }`,
@@ -249,8 +249,8 @@ function createDust() {
   g.setAttribute('position', at)
   g.setAttribute('aBorn', born)
   const mesh = loose(new Points(g, new ShaderMaterial({
-    ...DULL, uniforms: { ...shared, uSand: tones('sand') },
-    vertexShader: `uniform float uTime, uScale; uniform vec2 uTide; attribute float aBorn; varying float vAge, vOwn; varying vec3 vWorld;
+    ...DULL, ...wired, uniforms: { ...wired.uniforms, uSand: tones('sand') },
+    vertexShader: `${block} attribute float aBorn; varying float vAge, vOwn; varying vec3 vWorld;
       void main() {
         float t = uTime - aBorn; vAge = t / ${LIFE.toFixed(1)}; vOwn = fract(aBorn * 7.13 + position.x);
         vec3 p = position + vec3(uTide.x, 0.0, uTide.y) * t * 0.35;
@@ -295,7 +295,7 @@ function createTrail() {
   g.setIndex(index)
   const uSpeed = { value: 0 }
   const mesh = loose(new Mesh(g, new ShaderMaterial({
-    transparent: true, depthWrite: false, side: DoubleSide, uniforms: { ...shared, uSpeed },
+    transparent: true, depthWrite: false, side: DoubleSide, ...wired, uniforms: { ...wired.uniforms, uSpeed },
     vertexShader: `varying vec2 vUv; varying vec3 vWorld; void main() { vUv = uv; vec3 p = position; vWorld = p; ${VIEW} }`,
     fragmentShader: `${common} uniform float uSpeed; varying vec2 vUv; varying vec3 vWorld; void main() {
       if (vWorld.y > ${SURFACE.toFixed(1)}) discard;
@@ -339,7 +339,7 @@ function createStream() {
   const length = current.getLength()
   const strokes = Array.from({ length: N }, () => ({ t: rand(), a: rand() * 6.28, r: 0.6 + Math.sqrt(rand()) * 3.6, v: 5 + rand() * 4 }))
   const mesh = loose(new Mesh(g, new ShaderMaterial({
-    ...DULL, side: DoubleSide, uniforms: shared,
+    ...DULL, side: DoubleSide, ...wired,
     vertexShader: `attribute vec4 aAt; attribute vec3 aDir; varying vec2 vUv; varying float vA; varying vec3 vWorld;
       void main() { vUv = uv; vA = aAt.w;
         vec3 side = normalize(cross(aDir, cameraPosition - aAt.xyz));
@@ -373,7 +373,7 @@ export function createSea() {
   const group = new Group()
   const bubbles = createBubbles(), trail = createTrail(), dust = createDust(), stream = createStream()
   const specks = plankton()
-  group.add(backdrop(), surface(), rays(), stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray(shared.uSplash))
+  group.add(backdrop(), surface(), rays(), stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray())
   // One more splash for each dolphin.
   const spouts = Array.from({ length: 4 }, () => ({ value: new Vector3(0, 0, 99) }))
   group.add(...spouts.map(spray))

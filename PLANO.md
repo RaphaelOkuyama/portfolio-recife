@@ -153,8 +153,18 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 ## Poseidon e o peixe gigante, esculpidos de novo
 
 - Base: fotos do Netuno de Florença, do bronze de Artemísio e de garoupas (mero e garoupa-de-nassau) no Wikimedia Commons. Só para olhar; nenhum arquivo foi baixado ou usado.
-- Formas: `tools/sculpt.js` funde sólidos macios numa superfície só e grava `src/sculpt.bin` (1,4 MB) com a sombra das dobras em cada ponto. Para mudar uma forma, editar e rodar `npm run sculpt`. Se o arquivo não carregar, a estátua some e a saída vira só o escurecer.
+- Formas: `tools/sculpt.js` funde sólidos macios numa superfície só e grava `src/sculpt.bin` (1,4 MB) com a sombra das dobras em cada ponto. Para mudar uma forma, editar e rodar `npm run sculpt`. Ele chega depois que o recife abre; até lá, ou se não carregar, falta o rosto da estátua e a saída é só o escurecer.
 - Poseidon: corpo largo e cheio, sem costelas à mostra; ombreiras em concha, braçadeiras e cinto de bronze, corrente de pérolas, manto azul e tridente. A estátua da entrada usa a mesma cabeça.
 - Peixe: um tamboril abissal gigante (trocou o mero), com dentes de agulha, olhos leitosos, chifres, nadadeiras rasgadas, uma fileira de luzes no flanco e a isca na ponta da vara.
 - Cena da isca, 10 s na primeira vez e 6 na segunda: o mar escurece (`uMurk`), uma luz pisca longe (menos de uma vez por segundo, por segurança), o Aka se aproxima, a luz mostra os dentes, apaga, e vem o bote. Depois ele é cuspido no recife. A luz (`uLure`) ilumina de verdade tudo o que está perto. Com movimento reduzido, só o escurecer.
 - Corpo sólido: `src/passage.js` faz um mapa de altura de tudo que é sólido e procura um caminho só por água livre. O corpo do peixe curva por esse caminho. Poseidon sobe de um abismo atrás da borda do fundo. Um teste confere, em 49 saídas ao redor da baía, que nenhum dos dois entra no chão ou em algo sólido. O visitante também não atravessa o peixe. Algas moles e outros animais não contam.
+
+## Otimização geral
+
+- Abertura: `src/sculpt.bin` não segura mais a entrada. O recife abre e as esculturas chegam depois, uma por quadro (`arm` em `src/secrets.js` e `src/escape.js`). O rosto da estátua só aparece com o shader pronto; sem isso havia um engasgo de 145 ms, agora são 11.
+- Sombra (`createShade` em `src/light.js`): a primeira chamada fotografa o recife; as seguintes só somam o que chegou, porque nessa altura a lista tem só as plantas à vista.
+- Visitas seguintes: `vercel.json` guarda `/assets` por um ano (o nome do arquivo muda quando o conteúdo muda) e `/work` por um dia. Ao trocar uma imagem em `/work` mantendo o nome, quem já visitou pode ver a antiga por alguns dias.
+- `vite.config.js` avisa o navegador logo no HTML sobre o recife e as duas letras da primeira tela.
+- Quadro: os valores comuns do mar vão num bloco só por imagem (`block` e `wired` em `src/gouache.js`), em vez de um envio por material. Todo material que usa `common` precisa de `...wired`. Luzes de lanterna, água-viva e do Aka só são calculadas onde alcançam.
+- Imagem conferida por comparação de pixels com a versão anterior, sete lugares, dia e noite: iguais, fora as bolhas, que são sorteadas.
+- Placa de vídeo em 2560×1520, melhor qualidade, antes e depois: recife 2,56 e 2,44 ms; aberto 2,70 e 2,53; navio 2,69 e 2,56; nome 1,73 e 1,64. O que resta é a pintura de cada ponto; cortar mais mudaria a imagem.

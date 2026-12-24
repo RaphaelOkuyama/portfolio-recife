@@ -146,7 +146,6 @@ const smallFish = () => {
 function createResidents(count) {
   const mesh = new InstancedMesh(smallFish(), gouache({
     uniforms: { uA: tones('coral'), uB: tones('lagoon'), uC: tones('foam') },
-    vertexHead: 'uniform vec3 uFish; uniform float uGlow;',
     move: /* glsl */ `
       vec3 home = instanceMatrix[3].xyz;
       float sleep = smoothstep(0.7, 1.0, uGlow);
@@ -214,7 +213,7 @@ const CREEP = /* glsl */ `
 function createCritters(geometry, count, { move, paint, size, ring, tone }) {
   const mesh = new InstancedMesh(geometry, gouache({
     uniforms: { uBody: tones(tone), uPale: tones('foam') },
-    vertexHead: `${PARTS} uniform vec3 uFish;`, move: CREEP + move,
+    vertexHead: PARTS, move: CREEP + move,
     head: `${PART} uniform vec3 uBody[3], uPale[3];`,
     paint: `light += 0.08 + web * 0.2; col = threeTones(uBody, light); ${paint} if (vPart == 3.0) col = vec3(0.012, 0.006, 0.035);`,
   }), count)
