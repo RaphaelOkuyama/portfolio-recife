@@ -147,7 +147,7 @@ const cleaner = () => mergeGeometries([
 // How each one lives. ways: 0 circles over its home, 1 stays and watches, 2 creeps, 3 leaps from the surface, 4 crosses in a group.
 const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, shy = 2, flat = 0, sink = 0, fins = 0.25 }) => gouache({
   uniforms: { uA: tones(a), uB: tones(b), uC: tones(c ?? 'foam'), uSkin: { value: skin }, uLife: { value: new Vector4(way, beat, bend, shy) }, uFlat: { value: flat }, uFins: { value: fins }, uSink: { value: sink } },
-  vertexHead: 'attribute float aPart; attribute vec4 aPath; varying float vRaw; uniform vec4 uLife; uniform float uFlat, uFins, uSink, uGlow; uniform vec3 uFish;',
+  vertexHead: 'attribute float aPart; attribute vec4 aPath; varying float vRaw; uniform vec4 uLife; uniform float uFlat, uFins, uSink;',
   move: /* glsl */ `
     vRaw = aPart;
     vec3 home = (modelMatrix * instanceMatrix[3]).xyz;

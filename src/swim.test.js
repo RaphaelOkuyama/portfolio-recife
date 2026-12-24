@@ -14,11 +14,11 @@ import { about, contacts, finds, projects } from './content.js'
 import { createSecrets, writing } from './secrets.js'
 import { createDeep } from './deep.js'
 import { createEscape, refuge } from './escape.js'
-import { unpack } from './sculpt.js'
+import { pieces } from './sculpt.js'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 
-const sculpt = unpack(new Uint8Array(gunzipSync(readFileSync('src/sculpt.bin'))))
+const sculpt = Object.fromEntries(pieces(new Uint8Array(gunzipSync(readFileSync('src/sculpt.bin')))))
 import { muffle } from './sound.js'
 
 const open = { floor: () => -1000, ceiling: 1000, boundary: () => 0, flow: () => 0, colliders: [] }
@@ -322,7 +322,8 @@ test('whoever leaves the bay is brought back to open water, from any side and mo
   for (const calm of [false, true]) for (let a = 0; a < 6.28; a += 0.21) {
     const s = createSwim(new Vector3(Math.cos(a) * EDGE.rx * 0.93, 0, EDGE.z + Math.sin(a) * EDGE.rz * 0.93)), look = { yaw: 0, pitch: 0 }
     s.pos.y = Math.min(SURFACE - 2, floor(s.pos.x, s.pos.z) + 5)
-    const escape = createEscape({ sculpt, swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, lure: none, gulp: none, blow: none, splash: none }, dusk, calm: () => calm })
+    const escape = createEscape({ swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, lure: none, gulp: none, blow: none, splash: none }, dusk, calm: () => calm })
+    escape.arm(sculpt)
     for (let time = 0; time < 2; time++) {
       const out = new Vector3(Math.cos(a) * EDGE.rx, 0, Math.sin(a) * EDGE.rz).normalize(), input = { dir: out, speed: SPEED.fast }
       let left = 0, held = 0
@@ -352,7 +353,9 @@ test('neither the anglerfish nor Poseidon ever enters the ground, a rock or anyt
   for (let a = 0; a < 6.28; a += 0.13) {
     const s = createSwim(new Vector3(Math.cos(a) * EDGE.rx * 0.955, 0, EDGE.z + Math.sin(a) * EDGE.rz * 0.955)), look = { yaw: 0, pitch: 0 }
     s.pos.y = Math.min(SURFACE - 2, floor(s.pos.x, s.pos.z) + 2 + (a * 7) % 9)
-    const { holds, update, gulper, god, flesh } = createEscape({ sculpt, swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, lure: none, gulp: none, blow: none, splash: none }, dusk: { style: {} }, calm: () => false })
+    const escape = createEscape({ swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, lure: none, gulp: none, blow: none, splash: none }, dusk: { style: {} }, calm: () => false })
+    escape.arm(sculpt)
+    const { holds, update, gulper, god, flesh } = escape
     update(0.05, true)
     assert.ok(holds())
     let shows = 0, was = false
@@ -392,7 +395,7 @@ test('secrets: off the route, inside the bay, and the characters lie clear on op
   assert.ok(Math.max(...heights) - Math.min(...heights) < 2.5)
   // The oyster opens for whoever comes near.
   applyDaylight(12)
-  const secrets = createSecrets(sculpt), lid = secrets.group.children[0].children[1], s = createSwim(new Vector3(0, 0, 0))
+  const secrets = createSecrets(), lid = secrets.group.children[0].children[1], s = createSwim(new Vector3(0, 0, 0))
   const settle = () => { for (let i = 0; i < 60 * 5; i++) secrets.update(1 / 60, s); return lid.rotation.x }
   const shut = settle()
   s.pos.set(SECRETS.pearl[0] - 5, -28, SECRETS.pearl[1])

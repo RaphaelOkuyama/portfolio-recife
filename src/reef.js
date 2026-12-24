@@ -286,7 +286,6 @@ const KINDS = {
   cabbage: { far: 0.24, make: ruffle(9, 0.8, 1.1, 1.4), n: 70, patch: [3, 2.6], ship: 4, size: [0.9, 1.9], solid: [0.4, 0.7], paint: () => painted('peach', 'foam', { lit: '#5AC8FF', kin: ['lagoon', 0.45], thin: 0.25, tipAt: 0.9 }) },
   whips: { far: 0.2, make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', kin: ['ruby', 0.4], flex: 0.55, tipAt: 0.93 }) },
   worms: { far: 0.17, make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', { lit: '#7FE8FF',
-    vertexHead: 'uniform vec3 uFish;',
     move: 'p.y -= aGrow * 0.42 * (1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish))); p.xz = mix(p.xz, p.xz * 0.75, 1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish)));',
     extra: 'tip *= step(0.5, fract(vObj.y * 9.0)) * step(0.5, vGrow);',
   }) },
@@ -482,7 +481,12 @@ function scatter(group) {
       const x = among(-0.9, 0.9) * EDGE.rx, z = EDGE.z + among(-0.9, 0.9) * EDGE.rz
       if (edge(x, z) > 0.9 || !free(x, z)) continue
       n++
-      const near = spots.reduce((d, [a, b]) => Math.min(d, (a - x) ** 2 + (b - z) ** 2), Infinity)
+      let near = Infinity
+      for (const [a, b] of spots) {
+        const dx = a - x, dz = b - z, d = dx * dx + dz * dz
+        // Already closer than the best place so far: no need to look further.
+        if (d < near && (near = d) <= room) break
+      }
       if (near > room) { room = near; best = [x, z] }
     }
     return best
@@ -539,11 +543,12 @@ const stone = () => gouache({
 // Splits the floor in squares that share its vertices, so what is behind the camera is skipped.
 function tiles(g, material) {
   const group = new Group(), at = g.attributes.position, squares = new Map(), p = new Vector3()
-  for (let i = 0; i < g.index.count; i += 3) {
-    const v = [0, 1, 2].map((k) => g.index.getX(i + k))
-    const key = `${Math.floor(at.getX(v[0]) / 38)} ${Math.floor(at.getZ(v[0]) / 40)}`
-    if (!squares.has(key)) squares.set(key, [])
-    squares.get(key).push(...v)
+  const order = g.index.array, xyz = at.array
+  for (let i = 0; i < order.length; i += 3) {
+    const a = order[i], key = Math.floor(xyz[a * 3] / 38) * 1000 + Math.floor(xyz[a * 3 + 2] / 40)
+    let square = squares.get(key)
+    if (!square) squares.set(key, square = [])
+    square.push(a, order[i + 1], order[i + 2])
   }
   for (const index of squares.values()) {
     const part = new BufferGeometry()

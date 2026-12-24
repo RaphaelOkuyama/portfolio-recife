@@ -1,4 +1,4 @@
-import { Color, Data3DTexture, DoubleSide, LinearFilter, MathUtils, Matrix4, RedFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three'
+import { Color, Data3DTexture, DoubleSide, LinearFilter, MathUtils, Matrix4, RedFormat, RepeatWrapping, ShaderMaterial, UniformsGroup, Vector2, Vector3, Vector4 } from 'three'
 import { cave, current, EDGE, inShip, random, START, SURFACE } from './world.js'
 
 export const PALETTE = {
@@ -80,6 +80,19 @@ export const shared = {
   uMask: { value: 0 }, // 1 while alpha carries the glow for the bloom
   uPlankton: { value: new Color(PALETTE.plankton) },
 }
+
+// All of it except the pictures travels in one block, sent once per picture instead of once per material.
+const { uNoise, uWeb, uShade, uSun: _sun, uPlankton: _plankton, ...rest } = shared
+const kind = (v) => (typeof v === 'number' ? 'float' : v.isVector2 ? 'vec2' : v.isVector4 ? 'vec4' : v.isMatrix4 ? 'mat4' : 'vec3')
+const SMALL = ['float', 'vec2', 'vec3', 'vec4', 'mat4']
+// Numbers first: three.js packs a number after a vec3 differently from the GPU.
+const packed = Object.entries(rest).sort(([, a], [, b]) => Array.isArray(a.value) - Array.isArray(b.value) || SMALL.indexOf(kind([a.value].flat()[0])) - SMALL.indexOf(kind([b.value].flat()[0])))
+const seaBlock = new UniformsGroup().setName('Sea')
+for (const [, uniform] of packed) seaBlock.add(uniform)
+export const block = `layout(std140) uniform Sea {\n${packed.map(([name, { value }]) => `highp ${kind([value].flat()[0])} ${name}${Array.isArray(value) ? `[${value.length}]` : ''};`).join('\n')}\n};`
+// What every material that uses the block needs.
+export const wired = { uniforms: { uNoise, uWeb, uShade }, uniformsGroups: [seaBlock] }
+
 // 0 from dawn to dusk, 1 at night. The shaders have the same formula.
 export const night = () => MathUtils.smoothstep(shared.uGlow.value, 0.7, 1)
 
@@ -90,22 +103,15 @@ const constant = (name, v) => (Array.isArray(v) ? `const vec3 ${name}[${v.length
 export const common = /* glsl */ `
   #define SURFACE ${SURFACE.toFixed(1)}
   #define SUN_AT normalize(vec3(-0.42, 0.2, 1.0))
-  uniform float uTime, uSunny, uGlow, uMask, uStorm, uFlash, uMurk;
-  uniform vec4 uLure;
-  uniform vec4 uJelly[4];
+  ${block}
   uniform sampler2DShadow uShade;
   uniform sampler2D uWeb;
   uniform highp sampler3D uNoise;
-  uniform mat4 uShadeAt;
-  uniform vec3 uBeam, uTint, uFish;
   ${constant('uSun', shared.uSun.value)}
   ${constant('uPlankton', shared.uPlankton.value)}
   ${constant('uMouth', cave.mouth)}
   ${constant('uEnd', cave.end)}
   ${constant('uLamp', [inShip(-2.2, 4.6, -5), inShip(2.2, 4.6, 3), inShip(0, 6.4, 10.6)])}
-  uniform vec4 uRay;
-  uniform vec3 uWater[3];
-  uniform vec3 uSky[2];
 
   float hash(vec3 p) {
     p = fract(p * 0.3183099 + 0.1);
@@ -197,7 +203,10 @@ export const common = /* glsl */ `
     if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return 0.0;
     q.z -= shadeBias / ${(SHADE.deep - 1).toFixed(1)};
     vec2 r = vec2(0.4 / ${(SHADE.x * 2).toFixed(1)}, 0.4 / ${(SHADE.y * 2).toFixed(1)});
-    float lit = texture(uShade, q) + texture(uShade, q + vec3(r.x, r.y * 0.4, 0.0)) + texture(uShade, q + vec3(-r.x * 0.4, r.y, 0.0))
+    float lit = texture(uShade, q);
+    // In the haze one look is enough.
+    if (distance(world, cameraPosition) > 60.0) return smoothstep(0.1, 0.9, 1.0 - lit + (noise(world * 2.6) - 0.5) * 0.25);
+    lit += texture(uShade, q + vec3(r.x, r.y * 0.4, 0.0)) + texture(uShade, q + vec3(-r.x * 0.4, r.y, 0.0))
       + texture(uShade, q - vec3(r.x, r.y * 0.4, 0.0)) + texture(uShade, q - vec3(-r.x * 0.4, r.y, 0.0));
     return smoothstep(0.1, 0.9, 1.0 - lit / 5.0 + (noise(world * 2.6) - 0.5) * 0.25);
   }
@@ -214,15 +223,20 @@ export const common = /* glsl */ `
     dim = mix(dim, dim * vec3(0.30, 0.46, 0.62), smoothstep(-9.0, -32.0, world.y));
     dim = mix(dim, uWater[0] * 0.35 + c * vec3(0.03, 0.05, 0.08), dark);
     // Warm lanterns inside the ship.
-    float warm = 0.0;
-    for (int i = 0; i < 3; i++) warm = max(warm, 1.0 - smoothstep(1.5, 9.0, distance(world, uLamp[i]) + (noise(world * 1.2) - 0.5) * 1.6));
-    dim = mix(dim, c * vec3(1.0, 0.84, 0.62), warm * 0.9);
+    float near = min(distance(world, uLamp[0]), min(distance(world, uLamp[1]), distance(world, uLamp[2])));
+    // Each light is only worked out where it can reach.
+    if (near < 9.9) dim = mix(dim, c * vec3(1.0, 0.84, 0.62), (1.0 - smoothstep(1.5, 9.0, near + (noise(world * 1.2) - 0.5) * 1.6)) * 0.9);
     // Jellyfish light the way in the deep and at night.
-    float pale = 0.0, grain = (noise(world * 1.1) - 0.5) * 1.8;
-    for (int i = 0; i < 4; i++) pale = max(pale, uJelly[i].w * (1.0 - smoothstep(1.0, 8.5, distance(world, uJelly[i].xyz) + grain)));
-    dim = mix(dim, c * vec3(0.72, 0.92, 0.98), pale * 0.6);
-    float reach = distance(world, uFish) + (noise(world * 1.5) - 0.5) * 1.2;
-    float lamp = 1.0 - smoothstep(1.5, 8.5, reach);
+    if (uJelly[0].w + uJelly[1].w + uJelly[2].w + uJelly[3].w > 0.0) {
+      vec4 far = vec4(distance(world, uJelly[0].xyz), distance(world, uJelly[1].xyz), distance(world, uJelly[2].xyz), distance(world, uJelly[3].xyz));
+      if (min(min(far.x, far.y), min(far.z, far.w)) < 9.5) {
+        vec4 pale = vec4(uJelly[0].w, uJelly[1].w, uJelly[2].w, uJelly[3].w) * (1.0 - smoothstep(1.0, 8.5, far + (noise(world * 1.1) - 0.5) * 1.8));
+        dim = mix(dim, c * vec3(0.72, 0.92, 0.98), max(max(pale.x, pale.y), max(pale.z, pale.w)) * 0.6);
+      }
+    }
+    float reach = distance(world, uFish);
+    if (reach > 9.2) return dim;
+    float lamp = 1.0 - smoothstep(1.5, 8.5, reach + (noise(world * 1.5) - 0.5) * 1.2);
     return mix(dim, c * vec3(0.86, 0.97, 0.93), lamp * mix(0.8 * uGlow * (1.0 - 0.6 * uSunny), 0.75, dark));
   }
   vec3 fogged(vec3 c, vec3 world) {
@@ -237,7 +251,7 @@ export const common = /* glsl */ `
 `
 
 const vertexShader = (head, move) => /* glsl */ `
-  uniform float uTime;
+  ${block}
   varying vec3 vObj;
   varying vec3 vWorld;
   varying vec3 vNormalW;
@@ -249,9 +263,7 @@ const vertexShader = (head, move) => /* glsl */ `
   #else
     attribute float aGrow; // 0 at the root, 1 at the tip
     varying float vGrow;
-    uniform float uFlex, uSway;
-    uniform vec4 uWake[${WAKES}];
-    uniform vec2 uTide;
+    uniform float uFlex;
     ${constant('uStream', current.points)}
     // Pull of the ocean current on whatever grows near it.
     vec2 streamAt(vec2 at) {
@@ -329,7 +341,8 @@ export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head =
   new ShaderMaterial({
     side: DoubleSide,
     defines,
-    uniforms: { ...shared, uFlex: { value: flex }, ...uniforms },
+    ...wired,
+    uniforms: { ...wired.uniforms, uFlex: { value: flex }, ...uniforms },
     vertexShader: vertexShader(vertexHead, move),
     fragmentShader: /* glsl */ `
       ${common}

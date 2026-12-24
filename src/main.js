@@ -17,7 +17,7 @@ import { progress } from './loader.js'
 import { createMap } from './map.js'
 import { createSound } from './sound.js'
 import { createPhoto } from './photo.js'
-import { bakeShade, createBloom, createWeb } from './light.js'
+import { createBloom, createShade, createWeb } from './light.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createTouch, touching } from './touch.js'
 import { onPanel, openAbout, openAll, openContact, openFind, openMap, openProject, openSecret, openSkills, panelOpen, visit } from './panels.js'
@@ -27,11 +27,11 @@ const { clamp, lerp, smoothstep } = MathUtils
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
-// Without them there is no statue, and the way back is only a darker moment.
-const sculpting = loadSculpt().catch(() => null)
 await progress(0.3)
 const canvas = document.querySelector('#sea')
 const renderer = new WebGLRenderer({ canvas, antialias: true })
+// Reading a shader's log makes the browser wait for its compiler.
+renderer.debug.checkShaderErrors = import.meta.env.DEV
 const scene = new Scene()
 const camera = new PerspectiveCamera(55, 1, 0.1, 600)
 
@@ -60,8 +60,7 @@ const animals = createAnimals((text) => {
 })
 await progress(0.5)
 const wreck = createWreck()
-const sculpt = await sculpting
-const secrets = createSecrets(sculpt)
+const secrets = createSecrets()
 const deep = createDeep()
 await progress(0.6)
 const reef = createReef()
@@ -295,7 +294,7 @@ addEventListener('resize', resize)
 // Camera rig
 const rig = { yaw: look.yaw, pitch: look.pitch, distance: 5.4, focus: swim.pos.clone(), roll: 0, air: 0 }
 const escape = createEscape({
-  sculpt, swim, look, rig, sea, sound, dusk: document.querySelector('.dusk'), calm: () => calm.matches,
+  swim, look, rig, sea, sound, dusk: document.querySelector('.dusk'), calm: () => calm.matches,
   hide: [sea.group, reef, wreck.group, secrets.group, deep, animals.group, fauna.group],
 })
 scene.add(escape.group)
@@ -420,13 +419,25 @@ function plunge(dt) {
 }
 
 await progress(0.85)
-bakeShade(renderer, scene, [reef, wreck.group, secrets.group, deep], weak ? 1024 : 2048)
+const shade = createShade(renderer, scene, weak ? 1024 : 2048)
+shade([reef, wreck.group, secrets.group, deep])
 
 // Includes the ray and the whale, still hidden, so their first visit does not stutter.
 await renderer.compileAsync(scene, camera)
 update(0)
 draw()
 await progress(1)
+
+// The big sculptures weigh more than all the rest and nobody meets them in the first seconds, so they come after the reef is up.
+loadSculpt().then(async (sculpt) => {
+  const face = secrets.arm(sculpt)
+  // Drawn before its shader is ready, it would hold the frame.
+  face.visible = false
+  escape.arm(sculpt)
+  await renderer.compileAsync(scene, camera)
+  face.visible = true
+  shade([face])
+}).catch(console.warn)
 
 let last = performance.now()
 renderer.setAnimationLoop((now) => {

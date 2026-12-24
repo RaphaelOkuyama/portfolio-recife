@@ -1,5 +1,5 @@
 // Three things nobody is told about: a pearl, a statue and two characters written in coral. No counter, no prize.
-import { Color, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion } from 'three'
+import { Color, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Object3D, Quaternion } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { gouache, shared, tones } from './gouache.js'
 import { thin } from './reef.js'
@@ -95,14 +95,15 @@ export const marble = (carved = false) => gouache({
   `,
 })
 // A statue of him from long ago, sunk in the sand, with a hand that still reaches up.
-function createStatue(sculpt) {
+// Its face comes later than the rest, see arm in createSecrets.
+function createStatue() {
   const finger = (x, long, lean, z = 0) => sweep([V(x, 0.75, z), V(x * 1.25, 0.75 + long * 0.5, z + 0.1), V(x * 1.3 + lean, 0.75 + long * 0.8, z + 0.3), V(x * 1.3 + lean, 0.75 + long, z + 0.62), V(x * 1.3 + lean, 0.78 + long, z + 0.68)], (t) => 0.18 * (t > 0.9 ? 0.55 : 1 - 0.22 * t), 10)
   const hand = mergeGeometries([
     ball(0.62, 0, 0.35, 0, 1, 1.05, 0.42), sweep([V(0, 0.2, 0), V(0, -0.7, -0.1), V(0, -2.4, -0.3)], (t) => 0.42 + 0.08 * t, 14),
     finger(-0.44, 0.95, -0.03), finger(-0.15, 1.2, 0), finger(0.14, 1.12, 0), finger(0.42, 0.85, 0.05),
     sweep([V(-0.45, 0.1, 0.1), V(-0.85, 0.45, 0.3), V(-0.95, 0.8, 0.45), V(-0.95, 0.9, 0.48)], (t) => 0.2 * (t > 0.9 ? 0.55 : 1 - 0.2 * t), 10),
   ].map((k) => part(0, k)))
-  const group = new Group(), material = marble(), face = new Mesh(sculpt.head, marble(true)), reach = new Mesh(hand, material)
+  const group = new Group(), material = marble(), face = new Object3D(), reach = new Mesh(hand, material)
   // Looks back at whoever starts to swim, sunk to the lips and leaning.
   face.position.copy(onFloor(SECRETS.statue, 0.35))
   face.rotation.set(-0.28, 2.3, 0.3, 'YXZ')
@@ -112,7 +113,7 @@ function createStatue(sculpt) {
   reach.scale.setScalar(1.5)
   group.add(face, reach)
   colliders.push({ c: face.position.clone().add(V(0, 0.4, 0)), r: 3, small: true }, { c: reach.position.clone().add(V(0, 0.8, 0)), r: 0.9, small: true })
-  return group
+  return { group, face }
 }
 
 // 奥山, "deep mountain", on a square of ten by ten. y grows upward.
@@ -157,10 +158,9 @@ function createWriting() {
   return mesh
 }
 
-// sculpt: the shapes of sculpt.bin. Without them the statue is missing and the rest works.
-export function createSecrets(sculpt) {
-  const group = new Group(), oyster = createOyster()
-  group.add(oyster.group, createWriting())
-  if (sculpt) group.add(createStatue(sculpt))
-  return { group, update: oyster.update }
+// arm: brings the shapes of sculpt.bin. Without them the face of the statue is missing and the rest works.
+export function createSecrets() {
+  const group = new Group(), oyster = createOyster(), writing = createWriting(), statue = createStatue()
+  group.add(oyster.group, writing, statue.group)
+  return { group, update: oyster.update, arm: (sculpt) => statue.face.add(new Mesh(sculpt.head, marble(true))) }
 }
