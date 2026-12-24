@@ -1,5 +1,5 @@
 // The painted chart: a porthole that follows the fish, and the whole reef on a sheet with a numbered key.
-import { cave, current, EDGE, floor, mounds, NAME_Z, SHIP, tour, WIDE } from './world.js'
+import { cave, current, EDGE, floor, mounds, NAME_Z, outer, SHIP, tour, WIDE } from './world.js'
 
 const K = 3.4 // pixels per unit on the painting
 const W = Math.ceil(EDGE.rx * 2 + 8), H = Math.ceil(EDGE.rz * 2 + 8), FAR = EDGE.z + EDGE.rz + 4
@@ -34,7 +34,7 @@ function paint() {
     c.fill('evenodd')
   }
   // Lit from the upper left, with coral on the shaded side, like the rocks of the reef.
-  for (const m of mounds) {
+  for (const m of [...mounds, ...outer]) {
     blob(m.x, m.z, m.r * 0.98, '#3F8F62')
     blob(m.x + m.r * 0.2, m.z + m.r * 0.22, m.r * 0.55, '#8CC67E')
     for (let i = 0; i < 5; i++) blob(m.x + Math.sin(i * 2.4 + m.x) * m.r * 0.62, m.z + Math.cos(i * 2.4 + m.x) * m.r * 0.62, m.r * 0.13, ['#F2603F', '#F59BB0', '#FFC3A1'][i % 3])

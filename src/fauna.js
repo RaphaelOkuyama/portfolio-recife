@@ -142,23 +142,39 @@ const cleaner = () => mergeGeometries([
   ...both((s) => part(4, sweep([V(s * 0.02, 0.18, 0.24), V(s * 0.16, 0.36, 0.36), V(s * 0.34, 0.34, 0.6)], (t) => 0.009 - 0.004 * t, 4))), ...legs([0.12, 0.04, -0.04], 0.12, 0.13), ...both((s) => part(3, ball(0.02, s * 0.035, 0.2, 0.21, 1, 1, 1, 6))),
 ])
 
+// fins: how much the side fins row; animals that steer with them keep them still.
+// flat: what does the pushing. 0 tail sideways, 1 tail up and down, 2 wings, 3 tall fins sculling together, 4 a jet.
 // How each one lives. ways: 0 circles over its home, 1 stays and watches, 2 creeps, 3 leaps from the surface, 4 crosses in a group.
-const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, shy = 2, flat = 0, sink = 0 }) => gouache({
-  uniforms: { uA: tones(a), uB: tones(b), uC: tones(c ?? 'foam'), uSkin: { value: skin }, uLife: { value: new Vector4(way, beat, bend, shy) }, uFlat: { value: flat }, uSink: { value: sink } },
-  vertexHead: 'attribute float aPart; attribute vec4 aPath; varying float vRaw; uniform vec4 uLife; uniform float uFlat, uSink, uGlow; uniform vec3 uFish;',
+const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, shy = 2, flat = 0, sink = 0, fins = 0.25 }) => gouache({
+  uniforms: { uA: tones(a), uB: tones(b), uC: tones(c ?? 'foam'), uSkin: { value: skin }, uLife: { value: new Vector4(way, beat, bend, shy) }, uFlat: { value: flat }, uFins: { value: fins }, uSink: { value: sink } },
+  vertexHead: 'attribute float aPart; attribute vec4 aPath; varying float vRaw; uniform vec4 uLife; uniform float uFlat, uFins, uSink, uGlow; uniform vec3 uFish;',
   move: /* glsl */ `
     vRaw = aPart;
     vec3 home = (modelMatrix * instanceMatrix[3]).xyz;
     float size = length(instanceMatrix[0].xyz), own = aPath.w * 6.2832;
     // At night those with a sink go down to their coral and barely stir. Position, not rate, so nobody jumps.
     float sleep = uSink > 0.0 ? smoothstep(0.7, 1.0, uGlow) : 0.0;
-    float back = max(0.0, 0.45 - p.z), beat = uTime * uLife.y + own * 3.0 - p.z * 5.0;
+    float back = max(0.0, 0.45 - p.z), beat = uTime * uLife.y + own * 3.0;
     if (uLife.x < 0.5 || uLife.x > 2.5) {
-      // Fish wave sideways; whales and dolphins up and down; rays flap.
-      if (uFlat < 0.5) p.x += sin(beat) * uLife.z * back * back * (1.0 - 0.6 * sleep);
-      else if (uFlat < 1.5) p.y += sin(beat) * uLife.z * back * back;
-      else p.y += sin(uTime * uLife.y + own - abs(p.x) * 4.0) * uLife.z * p.x * p.x * 3.0;
-      if (aPart == 1.0 && abs(position.x) > 0.05) p.y += sin(uTime * uLife.y * 0.7 + own) * abs(position.x) * 0.25;
+      // The wave has to run from the head (+z) to the tail, or the animal seems to swim backward.
+      // Whoever leaps glides with everything still while in the air.
+      float work = uLife.x == 3.0 ? 1.0 - smoothstep(0.45, 0.5, fract(uTime * 0.09 + aPath.w)) : 1.0;
+      if (uFlat < 0.5) p.x += sin(beat + p.z * 5.0) * uLife.z * back * back * (1.0 - 0.6 * sleep) * work;
+      else if (uFlat < 1.5) p.y += sin(beat + p.z * 3.2) * uLife.z * back * back;
+      else if (uFlat < 2.5) p.y += sin(uTime * uLife.y + own - abs(p.x) * 4.0) * uLife.z * p.x * p.x * 3.0;
+      else if (uFlat < 3.5) p.x += sin(beat + p.z * 3.0) * uLife.z * max(0.0, abs(p.y) - 0.25);
+      else {
+        // The mantle snaps shut and pushes; the arms close behind it and drift open again.
+        float jet = pow(sin(beat) * 0.5 + 0.5, 4.0), arms = smoothstep(-0.25, -0.6, p.z);
+        p.xy *= mix(1.0 - 0.24 * jet, 1.5 - 0.7 * jet, arms);
+        p.z += 0.16 * sin(beat - 1.2);
+        if (aPart == 1.0) p.y += sin(uTime * 7.0 + p.z * 14.0) * abs(position.x) * 0.35;
+      }
+      if (aPart == 1.0 && abs(position.x) > 0.05 && uFlat < 3.5) {
+        float row = uTime * max(uLife.y * 0.7, 2.6) + own;
+        p.y += sin(row) * abs(position.x) * uFins * work;
+        p.z += cos(row) * abs(position.x) * uFins * 0.5 * work;
+      }
     }
     if (aPart == 2.0) p.y += max(0.0, sin(uTime * 9.0 + position.z * 40.0 + sign(position.x))) * 0.03;
     vec3 shift = vec3(0.0);
@@ -297,18 +313,18 @@ const SPECIES = {
   tang: { make: () => fish({ tall: 0.24, wide: 0.34, tail: 0.19, top: 0.07, low: 0.06 }), n: 36, size: [0.8, 1.1], home: overRock([2.4, 3.4], [3, 5], 1.7, 9), look: { sink: 1.4, colors: ['azure', 'peach', 'whale'], skin: 2, beat: 10, shy: 2.6 } },
   butterfly: { make: () => fish({ tall: 0.29, wide: 0.24, nose: 0.55, tail: 0.13, top: 0.1, low: 0.1, fork: 0.02 }), n: 26, size: [0.7, 1], home: overRock([1.3, 2.4], [0.8, 2], 0.7, 2), look: { sink: 0.5, colors: ['foam', 'whale', 'peach'], skin: 3, beat: 7 } },
   angel: { make: () => fish({ tall: 0.3, wide: 0.26, tail: 0.17, top: 0.26, low: 0.24, fork: 0.02 }), n: 14, size: [1.2, 1.7], home: overRock([1.8, 3], [2, 3.6], 0.9), look: { sink: 0.8, colors: ['lagoon', 'whale', 'lime'], skin: 3, beat: 5 } },
-  lionfish: { make: lion, n: 9, size: [1.3, 1.8], home: overRock([1, 1.8], [0.8, 1.8], 0.28), look: { colors: ['foam', 'wine'], skin: 4, beat: 2, bend: 0.05, shy: 1.4 } },
+  lionfish: { make: lion, n: 9, size: [1.3, 1.8], home: overRock([1, 1.8], [0.8, 1.8], 0.28), look: { colors: ['foam', 'wine'], skin: 4, beat: 2, bend: 0.04, fins: 0.4, shy: 1.4 } },
   mandarin: { make: () => fish({ tall: 0.14, wide: 0.8, nose: 0.3, tail: 0.13, top: 0.18, low: 0.05, side: 0.2, fork: 0.03 }), n: 22, size: [0.4, 0.55], home: overRock([0.7, 1], [0.4, 0.9], 0.3), look: { sink: 0.3, colors: ['azure', 'coral', 'lagoon'], skin: 5, beat: 6, shy: 1 } },
   parrot: { make: () => fish({ tall: 0.2, wide: 0.55, nose: 0.3, tail: 0.17, top: 0.06, low: 0.05, fork: 0.03 }), n: 14, size: [1.5, 2.1], home: overRock([1.6, 2.6], [2.4, 4.4], 1.3), look: { sink: 0.7, colors: ['lagoon', 'anemone'], skin: 6, beat: 7, shy: 2.6 } },
-  puffer: { make: puffer, n: 10, size: [0.8, 1.2], home: overRock([1.2, 2], [0.8, 2], 0.4), look: { sink: 0.4, colors: ['shell', 'peach', 'foam'], skin: 7, beat: 8, bend: 0.05, shy: 1.5 } },
-  sunfish: { make: sunfish, n: 2, size: [4.6, 5.4], home: patrol([[34, 26, 10], [-40, 108, 8]], 9, 0.8), reach: 130, look: { colors: ['jelly', 'whale'], skin: 10, beat: 1.4, bend: 0.03, shy: 4 } },
-  flying: { make: flying, n: 14, size: [0.9, 1.3], home: () => { const z = range(6, 150) * WIDE; return { pos: V(pathX(z) + range(-24, 24), SURFACE, z), path: [range(16, 26), 0, 0, rand()] } }, radius: 15, reach: 130, look: { colors: ['whale', 'jelly', 'foam'], skin: 8, way: 3, beat: 20, bend: 0.12 } },
+  puffer: { make: puffer, n: 10, size: [0.8, 1.2], home: overRock([1.2, 2], [0.8, 2], 0.4), look: { sink: 0.4, colors: ['shell', 'peach', 'foam'], skin: 7, beat: 8, bend: 0.03, fins: 0.7, shy: 1.5 } },
+  sunfish: { make: sunfish, n: 2, size: [4.6, 5.4], home: patrol([[34, 26, 10], [-40, 108, 8]], 9, 0.8), reach: 130, look: { colors: ['jelly', 'whale'], skin: 10, beat: 2, flat: 3, bend: 0.4, shy: 4 } },
+  flying: { make: flying, n: 14, size: [0.9, 1.3], home: () => { const z = range(6, 150) * WIDE; return { pos: V(pathX(z) + range(-24, 24), SURFACE, z), path: [range(16, 26), 0, 0, rand()] } }, radius: 15, reach: 130, look: { colors: ['whale', 'jelly', 'foam'], skin: 8, way: 3, beat: 20, bend: 0.12, fins: 0 } },
   napoleon: { make: () => fish({ tall: 0.26, wide: 0.5, nose: 0.34, tail: 0.18, top: 0.05, low: 0.05, fork: 0.03, eye: 0.03 }), n: 3, size: [3.2, 4], home: patrol([[-14, 34, 9], [20, 66, 9], [-18, 78, 8]], 2.6, 1), reach: 120, look: { sink: 0.9, colors: ['lagoon', 'moss'], skin: 6, beat: 3, shy: 3.4 } },
   barracuda: { make: () => fish({ tall: 0.07, wide: 0.7, nose: 0.36, tail: 0.13, top: 0.06, low: 0.05, side: 0.08, eye: 0.022 }), n: 8, size: [2.2, 2.8], home: overRock([4.6, 6], [5, 8], 0.8, 4), look: { colors: ['jelly', 'whale', 'foam'], skin: 8, beat: 4, bend: 0.06, shy: 3 } },
-  blacktip: { make: () => shark('point'), n: 4, size: [5, 6.2], home: patrol([[4, 48, 24], [-6, 84, 20], [18, 30, 17], [-20, 52, 16]], 3.4, 2.4), reach: 130, look: { colors: ['stone', 'ink', 'foam'], skin: 8, beat: 3.4, bend: 0.16, shy: 5 } },
-  hammerhead: { make: () => shark('hammer'), n: 3, size: [6.4, 7.6], home: patrol([[34, 96, 15], [-32, 118, 14], [30, 128, 16]], 7, 2.2), reach: 140, look: { colors: ['stone', 'whale', 'foam'], skin: 8, beat: 2.8, bend: 0.16, shy: 5 } },
+  blacktip: { make: () => shark('point'), n: 4, size: [5, 6.2], home: patrol([[4, 48, 24], [-6, 84, 20], [18, 30, 17], [-20, 52, 16]], 3.4, 2.4), reach: 130, look: { colors: ['stone', 'ink', 'foam'], skin: 8, beat: 3.4, bend: 0.16, fins: 0, shy: 5 } },
+  hammerhead: { make: () => shark('hammer'), n: 3, size: [6.4, 7.6], home: patrol([[34, 96, 15], [-32, 118, 14], [30, 128, 16]], 7, 2.2), reach: 140, look: { colors: ['stone', 'whale', 'foam'], skin: 8, beat: 2.8, bend: 0.16, fins: 0, shy: 5 } },
   eagle: { make: stingray, n: 5, size: [2.8, 3.6], home: patrol([[8, 20, 12], [-24, 60, 10], [20, 82, 12], [-10, 104, 11], [0, 134, 14]], 1.6, 1.7), reach: 120, look: { colors: ['whale', 'whale', 'foam'], skin: 7, flat: 2, beat: 2.4, bend: 0.32, shy: 3 } },
-  squid: { make: squid, n: 14, size: [0.9, 1.3], home: overRock([3.6, 5], [2.4, 4], 1.1, 7), look: { colors: ['anemone', 'peach', 'ruby'], skin: 10, beat: 4, bend: 0.03, shy: 3.4 } },
+  squid: { make: squid, n: 14, size: [0.9, 1.3], home: overRock([3.6, 5], [2.4, 4], 1.1, 7), look: { colors: ['anemone', 'peach', 'ruby'], skin: 10, beat: 4, flat: 4, shy: 3.4 } },
   seahorse: { make: seahorse, n: 24, size: [0.7, 1], home: onFloor([0.6, 1.2], [0, 0, 0], 0.2), look: { colors: ['peach', 'coral'], skin: 9, way: 1, beat: 1.4, bend: 0.05, shy: 1.4 } },
   slugs: { make: slug, n: 46, size: [0.5, 0.95], home: onFloor([0.2, 1.1], [0.3, 1, 0]), look: { colors: ['jelly', 'coral', 'foam'], skin: 5, way: 2, beat: 2, bend: 0.5 } },
   cucumber: { make: cucumber, n: 22, size: [0.9, 1.5], home: onFloor([1.1, 1.7], [0.4, 0.6, 0]), look: { colors: ['wine', 'coral'], skin: 10, way: 2, beat: 1.2, bend: 0.5 } },
@@ -432,7 +448,7 @@ function createStation() {
       vRaw = aPart;
       float k = smoothstep(1.3, 2.4, p.z), back = max(0.0, 0.3 - p.z);
       p.y *= mix(1.0, mix(0.3, 1.0, uOpen), k);
-      p.x += sin(uTime * 1.6 - p.z * 1.2) * back * back * 0.035;
+      p.x += sin(uTime * 1.6 + p.z * 1.2) * back * back * 0.035;
       // Gills and side fins keep it in place.
       if (aPart == 2.0) p.x += sign(p.x) * (0.05 + 0.05 * sin(uTime * 2.2)) * smoothstep(1.4, 0.5, p.z);
       if (aPart == 1.0 && abs(position.x) > 0.3) p.z += sin(uTime * 2.6 + position.y * 2.0) * (abs(position.x) - 0.4) * 0.45;
@@ -508,11 +524,11 @@ export function createFauna(reef) {
   const inGroup = (slots) => (i) => ({ pos: V(...slots[i]), path: [0, 0, 0, i * 0.23] })
   const dolphins = passing(populate('dolphins', {
     make: dolphin, n: 4, size: [3.6, 4.4], reach: 0, home: inGroup([[0, 0, 0], [2.6, 0.7, -3], [-2.2, -0.5, -4.4], [0.8, 1.4, -7]]),
-    look: { colors: ['stone', 'whale', 'foam'], skin: 8, way: 4, flat: 1, beat: 6, bend: 0.14 },
+    look: { colors: ['stone', 'whale', 'foam'], skin: 8, way: 4, flat: 1, beat: 11, bend: 0.15, fins: 0 },
   }), { first: 45, again: 110, speed: 15, side: 6, lift: 1.6, stay: 14, delays: [0.1, 0.35, 0.2, 0.5] })
   const whaleshark = passing(populate('whaleshark', {
     make: () => shark('wide'), n: 1, size: [15, 15], reach: 0, home: inGroup([[0, 0, 0]]),
-    look: { colors: ['whale', 'whale', 'foam'], skin: 7, way: 4, beat: 1.4, bend: 0.12 },
+    look: { colors: ['whale', 'whale', 'foam'], skin: 7, way: 4, beat: 2.8, bend: 0.12, fins: 0 },
   }), { first: 95, again: 200, speed: 9, side: 15, lift: 6, stay: 0 })
   const station = createStation()
   group.add(dolphins.mesh, whaleshark.mesh, station.group)

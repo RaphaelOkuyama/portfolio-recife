@@ -54,6 +54,8 @@ body:has(.loader:not(.done)) :is(.intro, .tools) { visibility: hidden; }
 @keyframes rise-up { 20% { opacity: .8; } to { opacity: 0; transform: translate(.8rem, -55vh); } }
 @media (prefers-reduced-motion: reduce) { .wave, .wave + .wave, .aka, .water i { animation: none; } .water { transition: none; } }
 
+/* The water darkens toward the end of the bay, see escape.js. */
+.dusk { position: fixed; inset: 0; background: #050d1c; opacity: 0; pointer-events: none; }
 .foam { position: fixed; inset: 0; background: var(--foam); opacity: 0; pointer-events: none; }
 
 .intro {

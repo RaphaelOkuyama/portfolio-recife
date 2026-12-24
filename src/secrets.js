@@ -76,8 +76,22 @@ function createOyster() {
   }
 }
 
-// The head of a giant, sculpted by pushing the points of a ball in and out, and a hand that still reaches up.
-function createStatue() {
+// Old white stone, cracked and overgrown. The temple of the deep is cut from the same.
+export const marble = () => gouache({
+  uniforms: { uTone: tones('foam'), uMoss: tones('moss'), uShade2: tones('stone') },
+  head: 'uniform vec3 uTone[3], uMoss[3], uShade2[3];',
+  paint: /* glsl */ `
+    light += (noise(vWorld * vec3(2.0, 5.0, 2.0)) - 0.5) * 0.16 + web * 0.25;
+    col = mix(threeTones(uShade2, light + 0.1), threeTones(uTone, light), 0.62);
+    // Moss on what looks up, cracks everywhere else.
+    col = mix(col, threeTones(uMoss, light - 0.05), edge(0.8, N.y * 0.62 + noise(vWorld * 1.1) * 0.55));
+    float crack = abs(noise(vWorld * 1.3 + 9.0) - 0.5) + noise(vWorld * 5.0) * 0.03;
+    col = mix(col * 0.55, col, edge(0.022, crack));
+    glow = alive(uPlankton * 0.4, vWorld) * (1.0 - edge(0.012, crack));
+  `,
+})
+// The head of a giant with its crown of shells, sculpted by pushing the points of a ball in and out.
+export function giant() {
   const bump = (x, y, X, Y, w, h) => Math.exp(-(((x - X) / w) ** 2) - ((y - Y) / h) ** 2)
   const g = mergeVertices(withGrow(new SphereGeometry(1, 150, 110), () => 0), 1e-4), p = g.attributes.position, d = V()
   for (let i = 0; i < p.count; i++) {
@@ -102,27 +116,18 @@ function createStatue() {
     const a = -1.5 + i * 0.25, tall = 0.24 - 0.012 * Math.abs(i - 6)
     return ball(1, 0, 0, 0, 0.115, tall, 0.06, 12).rotateX(-0.25).translate(0, 0.62 + tall * 0.6, 0.86).rotateY(a)
   })
-  const head = mergeGeometries([g, ...crown, sweep([V(0, -0.7, -0.15), V(0, -1.8, -0.2)], () => 0.5, 20)].map((k) => part(0, k)))
+  return { face: g, crown: mergeGeometries(crown), neck: sweep([V(0, -0.7, -0.15), V(0, -1.8, -0.2)], () => 0.5, 20) }
+}
+// A statue of him from long ago, sunk in the sand, with a hand that still reaches up.
+function createStatue() {
+  const head = mergeGeometries(Object.values(giant()).map((k) => part(0, k)))
   const finger = (x, long, lean, z = 0) => sweep([V(x, 0.75, z), V(x * 1.25, 0.75 + long * 0.5, z + 0.1), V(x * 1.3 + lean, 0.75 + long * 0.8, z + 0.3), V(x * 1.3 + lean, 0.75 + long, z + 0.62), V(x * 1.3 + lean, 0.78 + long, z + 0.68)], (t) => 0.18 * (t > 0.9 ? 0.55 : 1 - 0.22 * t), 10)
   const hand = mergeGeometries([
     ball(0.62, 0, 0.35, 0, 1, 1.05, 0.42), sweep([V(0, 0.2, 0), V(0, -0.7, -0.1), V(0, -2.4, -0.3)], (t) => 0.42 + 0.08 * t, 14),
     finger(-0.44, 0.95, -0.03), finger(-0.15, 1.2, 0), finger(0.14, 1.12, 0), finger(0.42, 0.85, 0.05),
     sweep([V(-0.45, 0.1, 0.1), V(-0.85, 0.45, 0.3), V(-0.95, 0.8, 0.45), V(-0.95, 0.9, 0.48)], (t) => 0.2 * (t > 0.9 ? 0.55 : 1 - 0.2 * t), 10),
   ].map((k) => part(0, k)))
-  const material = gouache({
-    uniforms: { uTone: tones('foam'), uMoss: tones('moss'), uShade2: tones('stone') },
-    head: 'uniform vec3 uTone[3], uMoss[3], uShade2[3];',
-    paint: /* glsl */ `
-      light += (noise(vWorld * vec3(2.0, 5.0, 2.0)) - 0.5) * 0.16 + web * 0.25;
-      col = mix(threeTones(uShade2, light + 0.1), threeTones(uTone, light), 0.62);
-      // Moss on what looks up, cracks everywhere else.
-      col = mix(col, threeTones(uMoss, light - 0.05), edge(0.8, N.y * 0.62 + noise(vWorld * 1.1) * 0.55));
-      float crack = abs(noise(vWorld * 1.3 + 9.0) - 0.5) + noise(vWorld * 5.0) * 0.03;
-      col = mix(col * 0.55, col, edge(0.022, crack));
-      glow = alive(uPlankton * 0.4, vWorld) * (1.0 - edge(0.012, crack));
-    `,
-  })
-  const group = new Group(), face = new Mesh(head, material), reach = new Mesh(hand, material)
+  const group = new Group(), material = marble(), face = new Mesh(head, material), reach = new Mesh(hand, material)
   // Looks back at whoever starts to swim, sunk to the lips and leaning.
   face.position.copy(onFloor(SECRETS.statue, 0.35))
   face.rotation.set(-0.28, 2.3, 0.3, 'YXZ')

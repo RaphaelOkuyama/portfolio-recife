@@ -140,3 +140,12 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Beleza: colônias da mesma espécie em cores diferentes (`kin` em `src/reef.js`), base escura entre os galhos, sol atravessando folhas finas, corais-mesa com dois andares e anéis, areia sem manchas fortes e com marcas de onda, teia de luz com borda quente e fria. Três novidades: coral-nuvem, coral-pilar e pedrinhas.
 - Leveza: a teia de luz é pintada uma vez por quadro numa textura (`createWeb` em `src/light.js`), corais a mais de 40 unidades usam malha leve (`far`, tamanho do cubo que junta vértices), areia e fundo são desenhados por último, cores fixas ficam escritas no shader (`fixed`), e a lista de plantas à vista só é refeita quando a câmera se move.
 - Medido girando a câmera, melhor qualidade, por quadro, antes e depois. 1280×760: recife 1,57 e 1,43 ms; aberto 1,43 e 1,22; navio 1,35 e 1,11; nome 0,88 e 0,58. 2560×1440: 3,4 e 3,0; 3,1 e 2,5; 3,1 e 2,4; 2,0 e 1,5.
+
+## Nado, vazios e saída do recife
+
+- Nado: em `src/fauna.js` a onda do corpo ia da cauda para a cabeça em quase todos. Agora vai da cabeça para a cauda, e um teste confere isso. Golfinhos e tubarões com peitorais firmes, peixe-leão e baiacu remam com as nadadeiras, peixe-lua rema com as duas altas, peixe-voador plana, lula pulsa.
+- Vazios: 13 montes novos perto da borda e da entrada (`outer` em `src/world.js`) e plantio que procura o ponto mais vazio (`rim` e `deep` em `src/reef.js`). Sem nada por perto, antes e depois: fundo 86% e 16%, entrada 27% e 0%, recife 20% e 4%.
+- Fundo (`src/deep.js`): templo com tridente de pedra, chaminés quentes com vermes-tubo, ossada de baleia, corais-lanterna e esponjas de vidro que brilham também de dia. O nome, os baús e 奥山 ficam livres.
+- Saída (`src/escape.js`): não há mais parede. A água escurece perto da borda. Nas laterais e na entrada, um peixe gigante engole o Aka e o cospe de volta; atrás do nome, Poseidon bate o tridente e um redemoinho o leva para casa. Da segunda vez é mais curto. Com movimento reduzido, a tela só escurece e clareia.
+- História sem texto: Poseidon tem o rosto da estátua da entrada, o templo é do mesmo mármore e o tridente do altar é o dele. Não explicar isso no site.
+- Custo por quadro em 1280×760, melhor qualidade, antes e depois: recife 1,34 e 1,41 ms; aberto 1,16 e 1,28; navio 1,04 e 1,23; nome 0,57 e 0,79.
