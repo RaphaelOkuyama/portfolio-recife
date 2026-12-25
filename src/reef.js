@@ -798,25 +798,33 @@ const CRAG = /* glsl */ `${SOFT}
     vec3 c = floor(at), j = vec3(hash(c), hash(c + 17.0), hash(c + 31.0));
     return vec2(length(at - c - 0.32 - 0.36 * j) / (0.17 + 0.14 * j.x), j.y);
   }
-  // Spreads a crust where v is above 0, pale along the rim where it grows.
-  vec3 crust(vec3 c, vec3 t[3], float v, float light) {
-    return mix(c, mix(soft3(t, light), t[2], 0.5 * (1.0 - smoothstep(0.02, 0.07, v))), smoothstep(0.0, 0.025, v));
+  // Spreads a crust where v is above 0, pale along the rim where it grows. soft: how wide its edge is.
+  vec3 crust(vec3 c, vec3 t[3], float v, float light, float soft) {
+    return mix(c, mix(soft3(t, light), t[2], 0.5 * (1.0 - smoothstep(0.02, 0.07, v))), smoothstep(0.0, soft, v));
   }
   // green: how much of it turf may cover. Its w is 1 on the cups that shine in the dark.
   vec4 crag(vec3 N, float light, float web, float green) {
-    float near = smoothstep(28.0, 9.0, distance(cameraPosition, vWorld)), shade = smoothstep(0.55, 0.25, light);
-    float torn = 0.0, bump = 0.0, bed = strata(vWorld), wide = noise(vWorld * 0.42 + 20.0);
+    // Edges get as narrow as the lens is near, or they would be a blur right below it.
+    float d = distance(cameraPosition, vWorld), near = smoothstep(28.0, 9.0, d), close = smoothstep(11.0, 5.0, d), soft = min(0.025, 0.0022 * d + 0.002), shade = smoothstep(0.55, 0.25, light);
+    float torn = 0.0, bump = 0.0, dab = 0.0, bed = strata(vWorld), wide = noise(vWorld * 0.42 + 20.0);
     if (near > 0.0) { torn = grit(vWorld); bump = (torn - grit(vWorld + uSun * 0.07)) * 0.9 * near; torn *= near; }
+    // From close by, flecks where the grain catches the light and pits between them.
+    if (close > 0.0) {
+      float grain = noise(vWorld * 15.0) * 0.55 + noise(vWorld * 34.0) * 0.45 - 0.5;
+      torn += grain * 0.45 * close;
+      dab = (smoothstep(0.06, 0.1, grain) * 0.14 - smoothstep(-0.07, -0.11, grain) * 0.17) * close;
+    }
     // Where two layers meet: a dark groove, and the lip of the lower one, which catches the light.
     float rung = fract(bed + torn * 0.12), joint = 1.0 - smoothstep(0.0, 0.11, min(rung, 1.0 - rung)), lip = smoothstep(0.62, 0.86, rung) * (1.0 - joint);
     // Each layer has its own tone, and bumps are lighter where they look at the sun.
     light += (hash(vec3(floor(bed + torn * 0.12), 2.0, 5.0)) - 0.5) * 0.22 + torn * 0.16 + bump - joint * 0.3 + lip * 0.14 + web * 0.3 + 0.2 * max(0.0, -N.y);
     vec3 c = soft3(uRock, light);
-    c = mix(c, soft3(uMoss, light - 0.05) * (0.86 + 0.4 * wide), smoothstep(0.0, 0.05, N.y * 0.5 + noise(vWorld * 0.7) * 0.55 + torn * 0.25 - 0.62) * green);
+    c = mix(c, soft3(uMoss, light - 0.05) * (0.86 + 0.4 * wide), smoothstep(0.0, soft * 2.0, N.y * 0.5 + noise(vWorld * 0.7) * 0.55 + torn * 0.25 - 0.62) * green);
     // Pink and red in the open, orange where the sun does not reach.
-    c = crust(c, uPink, wide - 0.74 + torn * 0.3, light);
-    c = crust(c, uRuby, 0.24 - wide + torn * 0.3, light);
-    c = crust(c, uOrange, shade * 0.3 + noise(vWorld * 1.1 + 40.0) - 0.97 + torn * 0.3, light + 0.08);
+    c = crust(c, uPink, wide - 0.74 + torn * 0.3, light, soft);
+    c = crust(c, uRuby, 0.24 - wide + torn * 0.3, light, soft);
+    c = crust(c, uOrange, shade * 0.3 + noise(vWorld * 1.1 + 40.0) - 0.97 + torn * 0.3, light + 0.08, soft);
+    c *= 1.0 + dab;
     if (near <= 0.0) return vec4(c, 0.0);
     vec2 cup = cups(vWorld * 2.1);
     float on = (1.0 - smoothstep(0.85, 1.0, cup.x)) * step(0.4, cup.y) * smoothstep(0.5, 0.56, noise(vWorld * 0.55 + 50.0)) * near, mouth = smoothstep(0.55, 0.3, cup.x);
@@ -903,6 +911,8 @@ function sand() {
       vec2 q = vTile;
       // The side of a ripple or a stone that looks at the sun is lighter: how much lower it lies one small step toward the sun.
       vec4 relief = texture(uRelief, q), sunny = (relief - texture(uRelief, q + vec2(0.0104, 0.0069))) * close;
+      // A finer copy of the same relief breaks the washes up right below the lens.
+      relief += (texture(uRelief, q * 5.3 + 0.37) - vec4(0.7, 0.85, 0.5, 0.5)) * vec4(0.2, 0.3, 0.0, 0.42) * smoothstep(13.0, 4.0, far);
       float dune = light * 0.58 + sin(q.y * 18.0 + q.x * 6.0) * 0.15 * near + (relief.a - 0.5) * 0.14 + web * 0.32 * near + sunny.r * 0.25;
       // The hollows are only a little darker than the crests, with fine ripples up close.
       col = mix(threeTones(uTone, max(dune, 0.5)), uTone[0], (1.0 - smoothstep(0.26, 0.50, dune)) * 0.42);
