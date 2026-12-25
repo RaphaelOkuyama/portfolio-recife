@@ -11,7 +11,7 @@ import { t as say } from './lang.js'
 import { createName } from './name.js'
 import { createFlat, createHeart, createPlanets } from './relics.js'
 import { build, lathe, piece as part, sweep } from './shapes.js'
-import { arches, cave, caveRing, colliders, DEN, floor, inShip, NAME_Z, NOTES, random, SHIP, ship, WIDE } from './world.js'
+import { arches, cave, caveRing, colliders, DEN, floor, inShip, NAME_Z, NOTES, random, SHIP, ship } from './world.js'
 
 const { lerp } = MathUtils
 const rand = random(43)

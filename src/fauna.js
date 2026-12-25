@@ -245,10 +245,31 @@ const moray = () => {
 }
 // Garden eels: a bed of them sways over the sand and sinks when the visitor comes.
 const eel = () => part(0, sweep(smooth([V(0, -0.1, 0), V(0, 0.3, 0.02), V(0, 0.6, 0), V(0, 0.79, 0.02), V(0, 0.875, 0.08), V(0, 0.885, 0.17), V(0, 0.87, 0.225)], 13), (t) => (t > 0.99 ? 0.004 : t > 0.9 ? 0.026 : 0.034 + 0.005 * Math.sin(t * 7)), 8))
-const cleaner = () => mergeGeometries([
-  part(0, sweep([V(0, 0.16, 0.24), V(0, 0.18, 0.08), V(0, 0.17, -0.1), V(0, 0.06, -0.24)], (t) => 0.02 + 0.045 * Math.sin(Math.PI * (0.1 + t * 0.8)), 7)), part(1, ball(0.06, 0, 0.04, -0.3, 1, 0.25, 1, 6)),
-  ...both((s) => part(4, sweep([V(s * 0.02, 0.18, 0.24), V(s * 0.16, 0.36, 0.36), V(s * 0.34, 0.34, 0.6)], (t) => 0.009 - 0.004 * t, 4))), ...legs([0.12, 0.04, -0.04], 0.12, 0.13), ...both((s) => part(3, ball(0.02, s * 0.035, 0.2, 0.21, 1, 1, 1, 6))),
+// Shrimp: a shield with a thorn between the eyes, plates over a bent back, a fan, and feelers longer than itself. plain: from afar.
+export const shrimp = (plain) => mergeGeometries([
+  trunk([[0.47, 0.375, 0.003, 0.004, 0.004], [0.4, 0.358, 0.012, 0.014, 0.012], [0.35, 0.34, 0.036, 0.034, 0.036], [0.26, 0.326, 0.066, 0.066, 0.07], [0.12, 0.326, 0.078, 0.084, 0.082], [0, 0.34, 0.074, 0.084, 0.078], [-0.03, 0.345, 0.05, 0.06, 0.055]], plain ? 5 : 10, plain ? 4 : 10),
+  trunk(Array.from({ length: 13 }, (_, i) => { const k = i / 12, r = (0.08 - 0.048 * k) * (i % 2 && !plain ? 0.84 : 1); return [-k * 0.42 + (i % 2 ? 0 : 0.012), 0.345 + 0.05 * Math.sin(k * 3.1) - 0.2 * k ** 2.4, r, r * 1.08, r * 0.95] }), plain ? 5 : 10, plain ? 4 : 12),
+  ...(plain ? [0] : [-0.8, -0.4, 0, 0.4, 0.8]).map((a) => fin([[Math.sin(a) * 0.015, 0.155, -0.4], ...Array.from({ length: plain ? 3 : 6 }, (_, i) => { const u = i / (plain ? 2 : 5), b = a + (u - 0.5) * (plain ? 1.9 : 0.42), r = 0.13 + 0.03 * Math.sin(u * Math.PI); return [Math.sin(b) * r, 0.155 - Math.cos(b) * r * 0.5, -0.4 - Math.cos(b) * r * 0.85] })])),
+  ...both((s) => part(4, sweep(smooth([V(s * 0.025, 0.37, 0.4), V(s * 0.09, 0.5, 0.56), V(s * 0.26, 0.6, 0.72), V(s * 0.54, 0.56, 0.8)], plain ? 2 : 8), (t) => 0.011 - 0.007 * t, 3))), ...legs(plain ? [0.2, 0.04] : [0.22, 0.14, 0.06, -0.02], 0.22, 0.27),
+  ...(plain ? [] : [
+    ...both((s) => part(4, sweep(smooth([V(s * 0.02, 0.36, 0.42), V(s * 0.05, 0.41, 0.6), V(s * 0.15, 0.37, 0.82), V(s * 0.3, 0.26, 0.96)], 6), (t) => 0.009 - 0.006 * t, 3))),
+    ...both((s) => part(2, sweep([V(s * 0.05, 0.27, 0.3), V(s * 0.15, 0.25, 0.45), V(s * 0.12, 0.21, 0.6), V(s * 0.09, 0.2, 0.68)], (t) => (t > 0.5 && t < 0.9 ? 0.026 : 0.014 - 0.01 * t), 5))),
+    // The little oars under the plates.
+    ...both((s) => [[-0.06, 0.29], [-0.14, 0.29], [-0.22, 0.265], [-0.3, 0.21]].map(([z, y]) => fin([[s * 0.045, y, z + 0.025], [s * 0.078, y - 0.1, z], [s * 0.052, y - 0.13, z - 0.035], [s * 0.03, y - 0.02, z - 0.04]]))).flat(),
+  ]),
+  ...both((s) => part(3, ball(0.026, s * 0.06, 0.385, 0.35, 1, 1, 1, plain ? 4 : 8))),
 ])
+// Its coat: scarlet with a white line down the back and pale flanks, or ringed with red. own: the dice of each one.
+export const COAT = /* glsl */ `
+  vec3 coat(vec3 red, vec3 pale, vec3 q, vec3 N, float kind, float grow, float own) {
+    vec3 skin = mix(red, pale, 0.6);
+    if (kind == 4.0) return pale;
+    if (kind == 1.0) return mix(red, pale, edge(0.75, grow));
+    if (kind == 2.0) return own < 0.5 ? skin : mix(pale, red, edge(0.22, abs(fract(q.y * 7.0) - 0.5)));
+    if (own < 0.5) return mix(pale, mix(red, skin, edge(0.05, abs(q.x) + 0.1 * step(N.y, -0.15))), edge(0.012, abs(q.x)));
+    return mix(pale, red, edge(0.23, abs(fract(q.z * 4.6 + 0.35) - 0.5)));
+  }`
+const cleaner = () => shrimp().scale(0.52, 0.52, 0.52)
 
 // fins: how much the side fins row; animals that steer with them keep them still.
 // flat: what does the pushing. 0 tail sideways, 1 tail up and down, 2 wings, 3 tall fins sculling together, 4 a jet.
@@ -321,7 +342,7 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
     if (uLife.x == 0.0) p += shift / size;
     else if (uLife.x == 3.0) p += shift / size;
   `,
-  head: `${FISHY} varying float vRaw; uniform vec3 uA[3], uB[3], uC[3]; uniform int uSkin;`,
+  head: `${FISHY} ${COAT} varying float vRaw; uniform vec3 uA[3], uB[3], uC[3]; uniform int uSkin;`,
   paint: /* glsl */ `
     float kind = floor(vRaw + 0.5);
     if (kind == 5.0 && noise(vWorld * 2.2 + uTime * 0.3) < 0.42) discard;
@@ -409,10 +430,8 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
       float sweep1 = length((q.yz - vec2(0.03, -0.02)) * vec2(1.7, 0.8));
       if (kind == 0.0) col = mix(c, a, edge(0.03, abs(sweep1 - 0.17) - 0.035));
       if (kind == 1.0) col = q.z < -0.36 ? b : a;
-    } else if (uSkin == 3) { // butterfly and angel: upright bands, one through the eye
-      float band = min(abs(q.z - 0.36), min(abs(q.z - 0.1), abs(q.z + 0.16)));
-      col = mix(b, a, edge(0.035, band));
-      if (kind == 1.0) col = mix(a, c, edge(0.7, vGrow));
+    } else if (uSkin == 3) { // cleaner shrimps
+      col = coat(a, b, q * 1.92, N, kind, vGrow, fract(vSeed * 17.0));
     } else if (uSkin == 4) { // lionfish: many stripes
       col = mix(b, a, edge(0.5, fract((kind == 1.0 ? vGrow * 1.2 : q.z * 1.6) * 5.0 + noise(q * 9.0) * 0.6)));
     } else if (uSkin == 5) { // mandarin: winding ribbons
@@ -462,8 +481,6 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
         }
       }
       if (kind == 0.0) col *= 1.0 - 0.62 * max(1.0 - edge(0.0022, lip), 1.0 - edge(0.0024, slit));
-    } else if (uSkin == 9) { // rings along the body
-      col = mix(b, a, edge(0.5, fract((q.y + q.z) * 9.0)));
     } else if (uSkin == 10) { // freckles
       col = mix(col, kind == 0.0 ? b : a, edge(0.66, noise(q * 17.0)));
     }
