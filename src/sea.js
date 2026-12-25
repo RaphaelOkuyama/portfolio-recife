@@ -104,21 +104,31 @@ const surface = () => loose(new Mesh(rings(), new ShaderMaterial({
     float drop = fract(uTime * 1.1 + hash(vec3(cell, 4.0)));
     float rain = (1.0 - abs(length(at) - drop * 0.42) * 16.0) * (1.0 - drop) * uStorm * exp(-d * 0.04);
     if (cameraPosition.y > SURFACE) {
-      vec3 N = normalize(vec3(-wave.y, 1.0 + d * 0.006, -wave.z));
+      // Ripples too small for the waves break up what the swell would leave smooth. Looked up as slopes, they need no facets.
+      vec2 ripple = vec2(noise(vec3(q * vec2(2.2, 4.6), uTime * 1.1)), noise(vec3(q * vec2(3.0, 3.8) + 40.0, uTime * 0.9))) - 0.5;
+      vec2 slope = wave.yz + ripple * 0.3 * exp(-d * 0.035);
+      vec3 N = normalize(vec3(-slope.x, 1.0 + d * 0.006, -slope.y));
       vec3 back = reflect(dir, N);
       back.y = abs(back.y);
-      // Flat strokes of colour: hollows, slopes, lit slopes, then the thin crests.
-      float lit = 0.5 - (wave.z * 0.9 + wave.y * 0.35) * 1.5 + wave.x * 0.28;
-      c = mix(uWater[0], mix(uWater[0], uWater[1], 0.6), edge(0.36, lit));
+      // Flat strokes of colour: hollows, slopes, lit slopes.
+      float lit = 0.5 - (slope.y * 0.9 + slope.x * 0.35) * 1.5 + wave.x * 0.28, clear = 1.0 - 0.8 * uStorm;
+      c = mix(mix(uWater[0], uWater[1], 0.25), mix(uWater[0], uWater[1], 0.7), edge(0.36, lit));
       c = mix(c, uWater[1], edge(0.52, lit));
       c = mix(c, mix(uWater[1], uWater[2], 0.6), edge(0.70, lit));
       float graze = pow(1.0 - max(0.0, dot(-dir, N)), 3.0);
-      c = mix(c, mix(uSky[0], uSky[1], smoothstep(0.0, 0.6, back.y)), graze * 0.6);
+      c = mix(c, mix(uSky[0], uSky[1], smoothstep(0.0, 0.6, back.y)), wash(graze, 5.0) * 0.6);
+      // The sun shines through the thin tops of the waves between it and the lens.
+      c = mix(c, uWater[2] * vec3(0.85, 1.12, 1.04), edge(0.42, wave.x * 0.8 + slope.y * 0.7) * 0.8 * clear * max(0.0, dot(dir, SUN_AT)));
+      // Foam gathers on the crests and trails behind them as lace.
       float crest = wave.x + (noise(vec3(q * vec2(2.2, 5.0), uTime * 0.8)) - 0.5) * 0.5;
-      c = mix(c, vec3(0.93, 1.0, 0.97), edge(0.74 - 0.18 * uStorm, crest) * 0.8 * exp(-d * 0.02));
-      alight = edge(0.58, crest) * exp(-d * 0.025);
-      // The sun breaks into flecks on the slopes that face it.
-      c = mix(c, vec3(1.0, 0.95, 0.85), edge(0.985, dot(back, SUN_AT)) * 0.95 * (1.0 - 0.8 * uStorm));
+      float lace = 1.0 - abs(noise(vec3(q * vec2(0.9, 1.6) + wave.yz * 0.8, uTime * 0.2)) - 0.5) * 9.0;
+      float foam = max(edge(0.74 - 0.18 * uStorm, crest), edge(0.62, lace * smoothstep(0.05, 0.5, crest)));
+      c = mix(c, vec3(0.93, 1.0, 0.97), foam * 0.85 * exp(-d * 0.02));
+      alight = max(edge(0.58, crest), foam) * exp(-d * 0.025);
+      // The sun breaks into flecks on the slopes that face it, each with a rim of lit water: small ones by the lens, where one would grow into a sheet.
+      float off = -distance(back + vec3(ripple.x, 0.0, ripple.y) * 0.7 * exp(-d * 0.05), SUN_AT), size = mix(0.10, 0.17, smoothstep(5.0, 40.0, d));
+      c = mix(c, uWater[2] * 1.35, edge(-size * 1.5, off) * 0.7 * clear);
+      c = mix(c, vec3(1.0, 0.97, 0.9), edge(-size, off) * 0.95 * clear);
       c = mix(skyColor(normalize(vec3(dir.x, 0.0, dir.z))), c, exp(-pow(d * 0.007, 1.4)));
     } else {
       // From below the sky fits in a round window overhead; around it the surface mirrors the deep.
