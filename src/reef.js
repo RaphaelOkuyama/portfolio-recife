@@ -220,13 +220,25 @@ function whips() {
     return sweep(path, (t) => 0.055 * (1 - 0.35 * t), 5, 0, 1, 3)
   }))
 }
-// Feather worms: a tube with a two-storey crown that ducks when the fish comes near.
-const worms = () => mergeGeometries(Array.from({ length: 5 }, (_, i) => {
-  const a = i * 2.4, d = i ? range(0.25, 0.5) : 0, h = range(0.35, 0.7), r = range(0.2, 0.3)
-  const crown = [[0.045, -0.2], [0.05, h], [r, h + 0.2], [r * 0.25, h + 0.17], [r * 0.7, h + 0.38], [0.02, h + 0.34], [0, h + 0.5]]
-  const g = new LatheGeometry(crown.map(([x, y]) => new Vector2(x, y)), 16)
-  return withGrow(g, (x, y) => (y > h + 0.05 ? 1 : 0)).translate(Math.cos(a) * d, 0, Math.sin(a) * d)
-}))
+// Christmas tree worms: out of each tube two little trees of feathers wound in a spiral, which duck when the fish comes near.
+// aMark: how many turns up its tree a point is, and how far out.
+const RINGS = 33
+function worms() {
+  const pos = [], grow = [], mark = [], index = [], tubes = []
+  for (let i = 0; i < 5; i++) {
+    const a = i * 2.4, d = i ? range(0.25, 0.5) : 0, h = range(0.35, 0.7), r = range(0.2, 0.3), x = Math.cos(a) * d, z = Math.sin(a) * d
+    tubes.push(withGrow(lathe([[0.05, -0.2], [0.055, h * 0.7], [0.08, h], [0.05, h + 0.02], [0, h - 0.02]], 8), () => 0).translate(x, 0, z))
+    for (const s of [-1, 1]) for (let j = 0; j < RINGS; j++) for (const k of [0.08, 0.6, 1]) {
+      const t = j / (RINGS - 1), way = s * t * 19 + a, wide = r * 0.85 * (1 - t) ** 0.75 + 0.012, high = t * r * 2.4, at = pos.length / 3
+      pos.push(x + s * 0.36 * high * Math.cos(a + 1) + Math.cos(way) * wide * k, h + 0.02 + high + k * k * wide * 0.45, z + s * 0.36 * high * Math.sin(a + 1) + Math.sin(way) * wide * k)
+      grow.push(0.7 + 0.3 * k); mark.push(t * 3, k)
+      if (j && k > 0.5) index.push(at - 4, at - 3, at - 1, at - 3, at, at - 1)
+    }
+  }
+  const g = mergeGeometries([build(pos, grow, index), ...tubes])
+  while (mark.length < g.attributes.position.count * 2) mark.push(0, 0)
+  return g.setAttribute('aMark', new Float32BufferAttribute(mark, 2))
+}
 // Low crust of polyps that spreads over the rock: short stalks that open into a disc with a raised brim.
 // aMark: where on its disc a point is, in parts of the radius.
 const crust = () => mergeGeometries(Array.from({ length: 11 }, (_, i) => {
@@ -413,9 +425,15 @@ const KINDS = {
       light -= 0.16 * (1.0 - edge(0.09, band)) + (gl_FrontFacing ? 0.13 : 0.2);
       tip = edge(0.968, vGrow + rough * 0.03);` }) },
   whips: { leafy: true, far: 0.2, make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', kin: ['ruby', 0.4], flex: 0.55, tipAt: 0.93 }) },
-  worms: { far: 0.17, make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', { lit: '#7FE8FF',
-    move: 'p.y -= aGrow * 0.42 * (1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish))); p.xz = mix(p.xz, p.xz * 0.75, 1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish)));',
-    extra: 'tip *= step(0.5, fract(vObj.y * 9.0)) * step(0.5, vGrow);',
+  worms: { leafy: true, far: (g) => flat(g, RINGS, [0, 3, 6, 9, 12, 15, 18, 21, 24, 28, 32], RINGS * 30), make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', { lit: '#7FE8FF', kin: ['azure', 0.5], thin: 0.3, cups: '0.45',
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', head: 'varying vec2 vMark;',
+    move: `vMark = aMark; float shy = 1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish));
+      p.y -= step(0.5, aGrow) * 0.42 * shy; p.xz *= 1.0 - 0.25 * shy;`,
+    // Each tree is a comb of feathers, pale at its edge and along its stem.
+    extra: `float comb = abs(fract(vMark.x * 24.0) - 0.5), plume = step(0.5, vGrow);
+      if (near > 0.0 && vMark.y > 0.84 && comb > 0.3) discard;
+      light += plume * (0.2 * vMark.y - near * 0.34 * (1.0 - edge(0.16, comb)));
+      tip = mix(0.6, max(edge(0.8, vMark.y), 1.0 - edge(0.14, vMark.y)), plume);`, where: 'step(0.5, vGrow) * tip',
   }) },
   crust: { far: 0.14, make: crust, n: 260, patch: [6, 2], ship: 14, light: true, size: [0.8, 2.1], paint: () => painted('anemone', 'foam', { lit: '#FF86B4', kin: ['lime', 0.3], cups: '0.45', where: 'fringe',
     vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;',

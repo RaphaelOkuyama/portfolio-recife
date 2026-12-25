@@ -7,6 +7,7 @@ import { FISHY, gouache, night, shared, SOFT, tones } from './gouache.js'
 import { ball, both, build, lathe, leaf, part, sweep, V } from './shapes.js'
 import { EYES, LIFT, OUTLINE, PEARL, RAM, SCUTES } from './anatomy.js'
 import { t } from './lang.js'
+import { COAT, shrimp } from './fauna.js'
 import { afar, thin, view } from './reef.js'
 import { angleDiff } from './swim.js'
 import { cave, DEN, floor, mounds, outer, pathX, random, ship, SHIP, SURFACE, tour, WIDE } from './world.js'
@@ -303,27 +304,18 @@ function crab() {
     ...[-0.18, -0.02, 0.13].flatMap((z) => both((s) => part(2, sweep([V(s * 0.3, 0.22, z), V(s * 0.58, 0.34, z * 1.8), V(s * 0.74, 0, z * 2.2)], (t) => 0.045 - 0.03 * t, 4)))),
   ])
 }
-function shrimp() {
-  return mergeGeometries([
-    part(0, sweep([V(0, 0.3, 0.5), V(0, 0.32, 0.36), V(0, 0.36, 0.12), V(0, 0.34, -0.16), V(0, 0.2, -0.36), V(0, 0.08, -0.4)], (t) => 0.02 + 0.1 * Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.8)), 7)),
-    part(0, build([0, 0.1, -0.36, 0.16, 0.04, -0.6, -0.16, 0.04, -0.6], [1, 1, 1], [0, 1, 2])),
-    ...both((s) => part(3, ball(0.035, s * 0.07, 0.38, 0.42, 1, 1, 1, 6))),
-    ...both((s) => part(1, sweep([V(s * 0.03, 0.34, 0.5), V(s * 0.2, 0.62, 0.7), V(s * 0.45, 0.6, 1.1)], (t) => 0.014 - 0.008 * t, 3))),
-    ...[0.3, 0.16, 0.02, -0.12].flatMap((z) => both((s) => part(2, sweep([V(s * 0.04, 0.26, z), V(s * 0.12, 0.12, z + 0.04), V(s * 0.1, 0, z)], () => 0.014, 3)))),
-  ])
-}
 const CREEP = /* glsl */ `
   vRaw = aPart;
   float own = fract(instanceMatrix[3].x * 3.7 + instanceMatrix[3].z * 5.3) * 60.0;
   float close = 1.0 - smoothstep(1.6, 4.5, distance((modelMatrix * instanceMatrix[3]).xyz, uFish));
 `
-function createCritters(geometry, count, { move, paint, size, ring, tone }) {
-  const mesh = new InstancedMesh(geometry, gouache({
+function createCritters(name, [geometry, plain], count, { move, paint, size, ring, tone, head = '' }) {
+  const mesh = Object.assign(new InstancedMesh(geometry, gouache({
     uniforms: { uBody: tones(tone), uPale: tones('foam') },
     vertexHead: PARTS, move: CREEP + move,
-    head: `${PART} uniform vec3 uBody[3], uPale[3];`,
+    head: `${PART} uniform vec3 uBody[3], uPale[3]; ${head}`,
     paint: `light += 0.08 + web * 0.2; col = threeTones(uBody, light); ${paint} if (vPart == 3.0) col = vec3(0.012, 0.006, 0.035);`,
-  }), count)
+  }), count), { name })
   const m = new Matrix4(), q = new Quaternion(), up = V(), UP = V(0, 1, 0)
   for (let i = 0; i < count; i++) {
     let k, x, z
@@ -339,10 +331,11 @@ function createCritters(geometry, count, { move, paint, size, ring, tone }) {
     mesh.setMatrixAt(i, m.compose(V(x, floor(x, z), z), q, V(s, s, s)))
   }
   mesh.frustumCulled = false
-  thin(mesh, 2, 45)
-  return mesh
+  const far = plain && afar(mesh, plain)
+  thin(mesh, 2, 45, null, true, far && { far, near: 9 })
+  return far ? [mesh, far] : [mesh]
 }
-const crabs = () => createCritters(crab(), 90, {
+const crabs = () => createCritters('crabs', [crab()], 90, {
   tone: 'coral', size: [0.5, 0.95], ring: [0.9, 1.3],
   // Sidesteps in short runs; raises the claws when watched from close.
   move: /* glsl */ `
@@ -354,16 +347,16 @@ const crabs = () => createCritters(crab(), 90, {
   `,
   paint: 'col = mix(col, threeTones(uPale, light), max(1.0 - edge(0.15, vObj.y), vPart == 0.0 ? edge(0.7, noise(vObj * 13.0)) : 0.0) * step(vPart, 1.0));',
 })
-const shrimps = () => createCritters(shrimp(), 130, {
+const shrimps = () => createCritters('shrimps', [shrimp(), shrimp(true)], 130, {
   tone: 'ruby', size: [0.6, 1.1], ring: [0.15, 0.95],
   // Flicks backward out of reach.
   move: /* glsl */ `
-    if (aPart == 1.0) p.xy += vec2(sin(uTime * 2.0 + own), cos(uTime * 2.7 + own)) * 0.12 * aGrow;
-    if (aPart == 2.0) p.z += sin(uTime * 7.0 + own + position.z * 20.0) * 0.03;
+    if (aPart == 4.0) p.xy += vec2(sin(uTime * 2.0 + own), cos(uTime * 2.7 + own)) * 0.12 * aGrow;
+    if (aPart == 2.0 || (aPart == 1.0 && position.z > -0.38)) p.z += sin(uTime * 7.0 + own + position.z * 20.0) * 0.03 * step(position.y, 0.24);
     p.y += abs(sin(uTime * 1.3 + own)) * 0.05 + close * 0.35;
     p.z -= close * 1.1;
   `,
-  paint: 'if (vPart < 1.0) col = mix(threeTones(uPale, light), col, edge(0.09, abs(vObj.y - 0.42) + abs(vObj.x) * 0.4)); else if (vPart < 3.0) col = threeTones(uPale, light);',
+  head: COAT, paint: 'col = coat(col, threeTones(uPale, light), vObj, N, vPart, vGrow, fract(vSeed * 17.0));',
 })
 
 // Loners that go from coral to coral, nose down, and come to look at a visitor who holds still.
@@ -1056,7 +1049,7 @@ export function createAnimals(say, touched) {
     createSchool({ count: 150, body: 'jelly', tip: 'lagoon', spread: 3.4, size: 0.85, side: 7, route: loop(2 * WIDE, 34 * WIDE, 15 * WIDE, 20 * WIDE, 0.1, 5.5) }),
     createSchool({ count: 60, body: 'coral', tip: 'foam', spread: 2.3, size: 0.62, side: -5.5, route: loop(-8 * WIDE, 66 * WIDE, 14 * WIDE, 14 * WIDE, -0.115, 4.5) }),
   ]
-  group.add(turtle.mesh, octopus.mesh, octopus.pearl, ...jelly.meshes, ray.mesh, whale.mesh, ...createResidents(385), crabs(), shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
+  group.add(turtle.mesh, octopus.mesh, octopus.pearl, ...jelly.meshes, ray.mesh, whale.mesh, ...createResidents(385), ...crabs(), ...shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
   return {
     group, schools, ray, whale, shoal, curious: curious.list, turtle: turtle.mesh, tourDone: turtle.done, jellies: jelly.list,
     // The sculptures weigh more than the rest and arrive after it, see src/sculpt.js.
