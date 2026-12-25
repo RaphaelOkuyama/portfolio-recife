@@ -1,7 +1,6 @@
 import {
   BufferGeometry, CatmullRomCurve3, FrontSide,
-  Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, SphereGeometry, Vector3, Euler,
-  Float32BufferAttribute,
+  Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, Vector3, Euler,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { FISHY, gouache, night, shared, tones } from './gouache.js'
