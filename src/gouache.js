@@ -14,6 +14,7 @@ export const PALETTE = {
   wine: ['#4F1838', '#93304F', '#CF5C6B'],
   moss: ['#1F5648', '#3F8F62', '#8CC67E'],
   lagoon: ['#136478', '#2FA9B0', '#8FE0CF'],
+  kelp: ['#2C4A2C', '#7B8E36', '#D8CC68'],
   shell: ['#5A3428', '#A5653F', '#DDA273'],
   skin: ['#2A6463', '#6DB09E', '#CFE9D2'],
   whale: ['#16324F', '#2F5B7A', '#6E9DB0'],
