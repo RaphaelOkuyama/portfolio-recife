@@ -1,6 +1,6 @@
 import { BufferGeometry, Color, CubicInterpolant, Float32BufferAttribute, MathUtils, Mesh, PerspectiveCamera, QuadraticBezierCurve3, SphereGeometry } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { gouache, shared, tones } from './gouache.js'
+import { gouache, shared, SOFT, tones } from './gouache.js'
 import { t } from './lang.js'
 import { sweep, V } from './shapes.js'
 import { START } from './world.js'
@@ -111,6 +111,14 @@ function body(section, long = LENGTH) {
     const y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = Math.hypot(y, z) || 1
     n.setXYZ(a, 0, y / l, z / l)
     n.setXYZ(b, 0, y / l, z / l)
+  }
+  // How far along and around it each point is, counted in girths: as many rows of scales at the tail as in the middle, each in its shape.
+  const p = g.attributes.position, info = g.attributes.aInfo, far = (a, b) => Math.hypot(p.getX(a) - p.getX(b), p.getY(a) - p.getY(b))
+  for (let i = 0, along = 0; i <= 64; i++) {
+    const first = i * 37, arc = [0]
+    for (let j = 1; j <= 36; j++) arc.push(arc[j - 1] + far(first + j, first + j - 1))
+    if (i) along += (p.getZ(first - 37) - p.getZ(first)) / Math.max(0.3, arc[36])
+    for (let j = 0; j <= 36; j++) info.setXYZ(first + j, PART.body, along, i ? arc[j] / arc[36] : j / 36)
   }
   return g
 }
@@ -242,42 +250,80 @@ export function createFish() {
   const motion = {
     uPhase: { value: 0 }, uAmp: { value: 0 }, uBend: { value: 0 }, uPaddle: { value: 1 },
   }
-  const look = { uKind: { value: 0 }, uOne: { value: null }, uTwo: { value: null }, uThree: { value: null }, uGill: { value: null }, uSnout: { value: 0 } }
+  const look = { uKind: { value: 0 }, uOne: { value: null }, uTwo: { value: null }, uThree: { value: null }, uGill: { value: null }, uEye: { value: null }, uSnout: { value: 0 } }
   const material = gouache({
     defines: { FISH: '' },
     uniforms: { ...motion, ...look },
+    vertexHead: 'varying vec3 vBack;',
+    move: 'vBack = -modelMatrix[2].xyz;',
     head: /* glsl */ `
-      varying vec3 vInfo;
-      uniform vec3 uOne[3], uTwo[3], uThree[3], uGill;
+      varying vec3 vInfo, vBack; // vBack: toward its tail
+      uniform vec3 uOne[3], uTwo[3], uThree[3], uGill, uEye;
       uniform float uSnout;
       uniform int uKind;
       const vec3 INK = vec3(0.012, 0.006, 0.035);
+      ${SOFT}
+      // Scales lie over each other like tiles, the one nearer the head on top. q: along the body and around it, in rows.
+      // xy: where on its scale this point is, from the root to the edge and across, z: a number of its own, w: the shadow of the one above.
+      vec4 tile(vec2 q, float rows) {
+        float column = floor(q.x), shadow = 0.0;
+        for (float i = 2.0; i > -0.5; i--) {
+          float k = column - i, row = q.y * 0.5 + 0.5 * mod(k, 2.0);
+          vec2 d = vec2((q.x - k) / 2.2, (fract(row) - 0.5) * 2.0);
+          float past = dot(d, d) - 1.0;
+          if (past < 0.0 || i < 0.5) return vec4(d, hash(vec3(k, mod(floor(row), rows * 0.5), 3.0)), shadow);
+          shadow = max(shadow, 1.0 - past * 3.0);
+        }
+        return vec4(0.0);
+      }
     `,
     paint: /* glsl */ `
       float part = floor(vInfo.x + 0.5);
-      vec3 o = vObj;
+      vec3 o = vObj, eye = normalize(cameraPosition - vWorld);
       bool fin = part == 1.0 || part == 3.0, strip = part == 1.0 && vInfo.y > 3.5, tail = part == 1.0 && vInfo.y > 1.5 && !strip;
       // 0 in the middle of the tail, 1 at both tips.
       float tip = abs(vInfo.y * 2.0 - 5.0);
 
-      // Fins are flat, so light them by height as well as by direction.
-      if (fin) light = mix(light, 0.62 + 0.3 * (vInfo.z - 0.5), 0.75);
-      // Dry-brush streaks along the body break the edge between tones.
-      light += (noise(vec3(o.x * 9.0, o.y * 26.0, o.z * 5.0)) - 0.5) * 0.13 + (fin ? 0.0 : 0.13 + o.y * 0.12 + 0.3 * smoothstep(-0.45, -0.9, o.z));
+      // The scales, how much of them shows here, and how far this point is from the edge of the gill cover.
+      float rows = uKind == 0 ? 44.0 : uKind == 3 ? 52.0 : uKind == 5 ? 24.0 : 68.0;
+      vec2 q = vInfo.yz * rows * vec2(1.18, 1.0);
+      float px = max(fwidth(q.x), fwidth(q.y)), plate = length((o.zy - uGill.xy) * vec2(1.0, 0.9)) - uGill.z;
+      bool skin = part == 0.0 && uKind != 6;
+      vec4 scale = tile(q, rows);
+      float scaly = skin ? (1.0 - smoothstep(0.3, 1.0, px)) * smoothstep(uGill.x - 0.12, uGill.x - 0.22, o.z) * smoothstep(0.0, 0.05, plate) : 0.0;
+      vec3 back = normalize(vBack), across = cross(back, N), M = normalize(N + (back * (scale.x - 0.55) + across * scale.y * 0.6) * 0.55 * scaly);
+
+      // Fins are flat, so light them by height as well as by direction, and by the waves that run through them.
+      if (fin) light = mix(light, 0.62 + 0.3 * (vInfo.z - 0.5), 0.75) + vInfo.z * 0.1 * cos(o.z * 8.0 + uTime * 4.0) - 0.16 * smoothstep(0.25, 0.0, vInfo.z);
+      // Dry-brush streaks along the body, and the web of light on its back. Sand throws light on the belly.
+      light += (noise(vec3(o.x * 9.0, o.y * 26.0, o.z * 5.0)) - 0.5) * 0.13;
+      if (!fin) {
+        light = max(light - 0.03 + o.y * 0.16 + 0.16 * smoothstep(-0.45, -0.9, o.z), 0.31 - 0.12 * N.y) + web * 0.16;
+        // On white only shadows show.
+        float white = skin && uKind == 5 ? 1.0 : 0.0;
+        light += scaly * (dot(M - N, uSun) * 0.7 - 0.2 * scale.w + (scale.z - 0.5) * 0.12) * (1.0 + 0.5 * white) - 0.2 * white;
+      }
+      if (skin) {
+        // The gill cover catches the light along its edge and throws a shadow behind it. The brow swells around the eye.
+        float flap = smoothstep(uGill.x - 0.08, uGill.x - 0.16, o.z), brow = length(o.zy - uEye.yx) / uEye.z;
+        light += flap * (0.16 * smoothstep(-0.06, -0.008, plate) * step(plate, 0.0) - 0.34 * smoothstep(0.075, 0.0, plate) * step(0.0, plate));
+        light += 0.14 * smoothstep(1.55, 1.2, brow) - 0.5 * smoothstep(1.16, 0.8, brow);
+      }
 
       // How much of the first colour covers the second and how much of the third covers both, then strokes of the deep tone
       // of each, then ink.
       float isOne = 1.0, isThree = 0.0, stroke = 0.0, ink = 0.0;
-      vec2 cell = o.zy * (uKind == 5 ? 11.0 : 17.0);
+      vec2 cell = o.zy * 17.0;
       cell.x += 0.5 * mod(floor(cell.y), 2.0);
-      // The first colour breaks into dots over the second, like the scales of the real fish, where this crosses 0.
-      float back = 1.0;
-      if (uKind == 0) back = (o.z + 0.12 - o.y * 0.35) / 0.42;
-      if (uKind == 2) back = (o.z + 0.24) / 0.2;
-      if (uKind == 3) back = (length((o.zy - vec2(-0.08, -0.02)) / vec2(0.75, 0.42)) - 0.78) / 0.4;
-      float size = 0.78 * smoothstep(-0.75, 0.75, back) + (noise(o * 14.0) - 0.5) * 0.12;
-      isOne = back > 0.8 ? 1.0 : 1.0 - edge(size, length(fract(cell) - 0.5));
-      if (back < -0.8) isOne = 0.0;
+      // The first colour breaks into dots over the second, one to a scale as on the real fish, where this crosses 0.
+      float turn = 1.0;
+      if (uKind == 0) turn = (o.z + 0.12 - o.y * 0.35) / 0.42;
+      if (uKind == 2) turn = (o.z + 0.24) / 0.2;
+      if (uKind == 3) turn = (length((o.zy - vec2(-0.08, -0.02)) / vec2(0.75, 0.42)) - 0.78) / 0.4;
+      float size = 0.78 * smoothstep(-0.75, 0.75, turn) + (noise(o * 14.0) - 0.5) * 0.12;
+      if (part == 0.0) isOne = 1.0 - smoothstep(size - 0.05 - 0.4 * px, size + 0.05 + 0.4 * px, length(vec2(scale.x * 1.87 - 1.05, scale.y)) * 0.62);
+      else isOne = 1.0 - edge(size, length(fract(cell) - 0.5));
+      if (abs(turn) > 0.8) isOne = step(0.0, turn);
       if (uKind == 0) {
         if (part == 3.0) isOne = step(o.y, -0.3) * (1.0 - edge(0.55, vInfo.z));
         // Dark spot on the front of the dorsal fin, the mark of the species.
@@ -356,20 +402,19 @@ export function createFish() {
           if (part == 0.0) isOne = min(isOne, 1.0 - 0.5 * (1.0 - smoothstep(0.03, 0.13, length(cheek))) * step(0.15, abs(o.x)));
         }
       } else if (part == 0.0) {
-        // Koi: white all over, with the red sun of Japan on its head, far enough back for the lens behind it to see, and only a
-        // hint of scales.
-        vec2 f = fract(cell) - 0.5;
-        stroke = 0.3 * (1.0 - edge(0.48, length(f))) * edge(0.43, length(f - vec2(0.17, 0.0))) * smoothstep(0.45, 0.3, o.z);
+        // Koi: white all over, with the red sun of Japan on its head, far enough back for the lens behind it to see.
         if (o.y > 0.0) isOne = edge(0.165, length(o.xz - vec2(0.0, 0.53)));
         light = mix(0.6, light + 0.1, isOne);
       }
-      col = mix(mix(threeTones(uTwo, light), threeTones(uOne, light), isOne), threeTones(uThree, uKind < 3 ? light - 0.35 : light), isThree);
-
       if (fin && !strip) {
-        float rays = part == 3.0 ? 7.0 : 22.0;
-        float ray = abs(fract(vInfo.y * rays) - 0.5) * 2.0;
-        stroke = (1.0 - edge(0.22, ray)) * (uKind == 6 ? 0.2 : 0.55);
+        // Each ray of a fin forks on its way out, but the first of the back are spines. The skin between them lets the light through.
+        float ray = abs(fract(vInfo.y * (part == 3.0 ? 9.0 : 22.0)) - 0.5), fork = 0.24 * smoothstep(0.35, 1.0, vInfo.z);
+        if (part == 1.0 && !tail && uKind != 6) fork *= smoothstep(0.3, 0.6, vInfo.y);
+        ray = 1.0 - edge(0.07, abs(ray - fork));
+        stroke = ray * (uKind == 6 ? 0.2 : 0.5) * (1.0 - 0.4 * vInfo.z);
+        light += (1.0 - ray) * vInfo.z * (0.12 + 0.3 * max(0.0, -dot(N, uSun)) * uSunny);
       }
+      col = mix(mix(soft3(uTwo, light), soft3(uOne, light), isOne), soft3(uThree, uKind < 3 ? light - 0.35 : light), isThree);
       col = mix(col, mix(mix(uTwo[0], uOne[0], isOne), uThree[0], isThree), stroke);
       if (part == 0.0) {
         // Stripe from snout through the eye, gill cover and mouth.
@@ -378,27 +423,47 @@ export function createFish() {
           float onFace = step(0.44, o.z) * smoothstep(0.045, 0.075, abs(o.x));
           col = mix(col, uOne[0] * 0.45, (1.0 - edge(0.0, stripe)) * onFace);
         }
-        float gill = abs(length((o.zy - uGill.xy) * vec2(1.0, 0.9)) - uGill.z) - 0.008;
-        col = mix(col, uOne[0], (1.0 - edge(0.0, gill)) * step(o.z, uGill.x - 0.13));
         if (uKind == 6) {
           // A smile from cheek to cheek, and two nostrils.
           float back = 1.0 - o.z, smile = abs(o.y - uSnout + 0.03 - 0.5 * back * back) - 0.007 * smoothstep(0.65, 0.8, o.z);
           col = mix(col, uOne[0] * 0.5, (1.0 - edge(0.0, smile)) * step(0.65, o.z));
           col = mix(col, uOne[0] * 0.5, (1.0 - edge(0.013, length(vec2(abs(o.x) - 0.055, o.y - uSnout - 0.03)))) * step(0.9, o.z));
         } else {
-          float mouth = abs(o.y - uSnout + 0.035 - (o.z - 0.9) * 0.35) - 0.007;
-          ink = max(ink, (1.0 - edge(0.0, mouth)) * step(0.86, o.z));
+          // Two lips, and the line between them that ends softly.
+          float mouth = o.y - uSnout + 0.035 - (o.z - 0.9) * 0.35, on = smoothstep(0.84, 0.89, o.z);
+          col *= 1.0 + on * (0.22 * smoothstep(0.02, 0.0, abs(abs(mouth) - 0.026)) - 0.3 * smoothstep(0.03, 0.0, abs(mouth + 0.065)));
+          ink = max(ink, (1.0 - edge(0.0, abs(mouth) - 0.006)) * on);
         }
       } else if (part == 2.0) {
         // The axolotl looks a little ahead, so its eyes show from the front too.
         vec2 e = uKind == 6 ? vInfo.yz - vec2(0.3, 0.06) : vInfo.yz;
         float r = length(e);
-        col = mix(uKind == 6 ? uOne[2] : vec3(1.0, 0.86, 0.5), uKind == 6 ? uOne[1] : uOne[0], edge(0.86, r));
-        col = mix(INK, col, edge(uKind == 6 ? 0.78 : 0.6, r));
-        col = mix(vec3(1.0), col, edge(0.2, length(e - vec2(0.24, 0.3))));
+        if (uKind == 6) {
+          col = mix(uOne[2], uOne[1], edge(0.86, r));
+          col = mix(INK, col, edge(0.78, r));
+        } else {
+          // An iris of amber with fine threads, a gold line around the pupil and a dark rim, all under glass that mirrors the water above.
+          float thread = noise(vec3(atan(e.y, e.x) * 7.0, r * 5.0, 4.0)) - 0.5;
+          vec3 iris = mix(vec3(0.42, 0.13, 0.03), vec3(1.0, 0.62, 0.16), smoothstep(-0.5, 0.6, e.y * 0.55 - (r - 0.6) * 1.6 + thread * 0.9));
+          iris = mix(iris, vec3(1.0, 0.88, 0.52), smoothstep(0.05, 0.0, abs(r - 0.5)) * 0.9);
+          col = mix(iris, INK, smoothstep(0.66, 0.8, r));
+          col = mix(col, soft3(uOne, light), smoothstep(0.86, 0.94, r));
+          col = mix(INK, col, edge(0.47, r));
+          col += waterColor(vec3(0.0, 0.9, 0.0)) * 0.2 * smoothstep(0.15, 0.8, reflect(-eye, N).y) * step(r, 0.88);
+        }
+        col = mix(vec3(1.0), col, edge(0.16, length(e - vec2(0.24, 0.27))));
+        col = mix(vec3(1.0), col, edge(0.07, length(e + vec2(0.2, 0.22))) * 0.6 + 0.4);
         ink = 0.0;
       }
       col = mix(col, INK, ink);
+      if (skin) {
+        // Wet: every scale is turned a little its own way, so they glint one after the other, and what turns away takes a cold sheen.
+        vec3 S = normalize(M + (back * (scale.z - 0.5) + across * (fract(scale.z * 7.0) - 0.5)) * 0.4 * scaly), up = normalize(uSun + eye);
+        float away = 1.0 - max(0.0, dot(N, eye)), lit = 0.35 + 0.65 * uSunny;
+        col *= 1.0 + 0.1 * (scaly * 0.6 + away) * cos(vec3(0.0, 2.1, 4.2) + scale.z * 4.0 * scaly + o.z * 5.0 + away * 5.0);
+        col += lit * (pow(max(0.0, dot(S, up)), 26.0) * 0.42 * mix(1.0, 0.6, float(uKind == 5)) + pow(max(0.0, dot(N, up)), 90.0) * 0.3);
+        col += mix(uWater[2], vec3(0.8), 0.4) * pow(away, 3.0) * (0.24 + 0.24 * N.y) * lit;
+      }
     `,
   })
   const mesh = new Mesh(new BufferGeometry(), material)
@@ -409,7 +474,7 @@ export function createFish() {
     mesh,
     kind: 'grama',
     wear(kind) {
-      const { colors: [one, two, three = two], gill, body, long = LENGTH } = KINDS[kind]
+      const { colors: [one, two, three = two], gill, eye, body, long = LENGTH } = KINDS[kind]
       fish.kind = kind
       // How far behind the middle its light trail starts, clear of the tail.
       fish.stern = long - 0.7
@@ -419,6 +484,7 @@ export function createFish() {
       look.uTwo.value = tones(two).value
       look.uThree.value = tones(three).value
       look.uGill.value = gill
+      look.uEye.value = eye
       look.uSnout.value = body[0][2]
     },
     // Every fish in profile, painted on the canvas of the sea by the shader that is already there. The next frame covers them.

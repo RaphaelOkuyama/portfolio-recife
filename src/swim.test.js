@@ -332,7 +332,9 @@ test('every fish to choose from is whole, has eyes that show and clears the sand
   for (const [kind, { name }] of Object.entries(KINDS)) {
     wear(kind)
     const { position, aInfo } = mesh.geometry.attributes, eyes = []
-    assert.ok(name && position.array.every(Number.isFinite), `${kind} has a broken point`)
+    assert.ok(name && position.array.every(Number.isFinite) && aInfo.array.every(Number.isFinite), `${kind} has a broken point`)
+    // Its scales: rings one after the other toward the tail, and each ring once around the body.
+    for (let i = 37; i < 65 * 37; i++) assert.ok(aInfo.getY(i) > aInfo.getY(i - 37) && (i % 37 ? aInfo.getZ(i) > aInfo.getZ(i - 1) : aInfo.getZ(i) === 0 && aInfo.getZ(i + 36) === 1), `scales of ${kind} at ${i}`)
     for (let i = 0; i < position.count; i++) if (aInfo.getX(i) === 2) eyes.push(new Vector3().fromBufferAttribute(position, i))
     const face = new Vector3().fromArray([0, 1, 2].map((k) => eyes.reduce((sum, p) => sum + [Math.abs(p.x), p.y, p.z][k], 0) / eyes.length))
     // The skin right where the eye is: a wide head bulges farther a little below it.
