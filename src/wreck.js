@@ -1,10 +1,11 @@
 // What people made and lost down here: the ship, the bottles, the keys and the relic in the cave. The name and the chests have files of their own.
-import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, FrontSide, Group, Mesh, MathUtils, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three'
+import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MathUtils, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { prow, RAM } from './anatomy.js'
 import { createCarvings } from './carvings.js'
 import { createCompressor } from './compressor.js'
 import { chest } from './chest.js'
+import { createBottle, createKey, FINDS } from './finds.js'
 import { GILT, gouache, PART, PART_IN, shared, SIGHT, tones } from './gouache.js'
 import { t as say } from './lang.js'
 import { createName } from './name.js'
@@ -22,25 +23,6 @@ const onFloor = (x, z, up = 0) => V(x, floor(x, z) + up, z)
 const box = (w, h, d, x = 0, y = 0, z = 0) => new BoxGeometry(w, h, d).translate(x, y, z)
 const beam = (points, r, sides = 7) => sweep(points, typeof r === 'function' ? r : () => r, sides)
 const both = (make) => [make(1), make(-1)]
-// Small objects: parts 0 to 3 take a palette tone each, part 9 is light.
-const toy = (names, lit = 0.12) => gouache({
-  side: FrontSide,
-  ...PART,
-  uniforms: { uTone: { value: [0, 1, 2, 3].flatMap((i) => tones(names[i] ?? names[0]).value) } },
-  head: `${PART_IN} uniform vec3 uTone[12];`,
-  paint: /* glsl */ `
-    light += (noise(vObj * vec3(4.0, 7.0, 4.0)) - 0.5) * 0.14 + 0.06;
-    if (vPart == 9.0) { col = uPlankton; glow = uPlankton * (0.55 + 0.25 * sin(uTime * 2.2 + vObj.x * 3.0)); }
-    else {
-      int k = int(vPart) * 3;
-      vec3 t[3] = vec3[3](uTone[k], uTone[k + 1], uTone[k + 2]);
-      col = threeTones(t, light);
-      glow = col * ${lit.toFixed(2)};
-    }
-  `,
-})
-const thing = (parts, material) => new Mesh(mergeGeometries(parts), material)
-
 // Planked wood. uBreak: where the hull snapped (z) and on which side the splinters are.
 const wood = (at, sign) => gouache({
   ...PART,
@@ -345,41 +327,6 @@ function createShip() {
 }
 const CABINS = [[-2.7, -4.6], [2.7, 3], [0, 11.6]]
 
-const bottle = () => thing([
-  part(0, lathe([[0, -0.75], [0.36, -0.74], [0.42, -0.62], [0.42, 0.18], [0.16, 0.52], [0.15, 0.86], [0.2, 0.88], [0.2, 0.96], [0, 0.96]], 22)),
-  part(1, new CylinderGeometry(0.11, 0.11, 0.62, 12).translate(0, 1.15, 0)), part(2, new TorusGeometry(0.115, 0.045, 6, 14).rotateX(Math.PI / 2).translate(0, 1.18, 0)),
-  part(1, new CylinderGeometry(0.43, 0.43, 0.42, 22, 1, true).translate(0, -0.2, 0)),
-], toy(['lagoon', 'foam', 'coral'], 0.22))
-const key = () => thing([
-  part(0, new TorusGeometry(0.3, 0.085, 8, 24).translate(0, 0.55, 0)), part(0, new CylinderGeometry(0.07, 0.07, 0.95, 10).translate(0, -0.2, 0)),
-  part(0, box(0.3, 0.12, 0.09, 0.17, -0.58, 0)), part(0, box(0.22, 0.12, 0.09, 0.13, -0.36, 0)), part(9, new SphereGeometry(0.13, 12, 8).translate(0, 0.55, 0)),
-], toy(['shell'], 0.45))
-
-// Things lost in the ruins, one for each project.
-const FINDS = {
-  cadeado: () => thing([
-    part(0, box(0.8, 0.66, 0.34)), part(1, new TorusGeometry(0.27, 0.075, 8, 18, Math.PI).translate(0, 0.33, 0)),
-    part(9, new SphereGeometry(0.1, 10, 8).translate(0, 0.05, 0.16)), part(9, new SphereGeometry(0.1, 10, 8).translate(0, 0.05, -0.16)),
-  ], toy(['shell', 'foam'], 0.3)),
-  bussola: () => thing([
-    part(0, new CylinderGeometry(0.52, 0.46, 0.2, 24).rotateX(1.1)), part(1, new CylinderGeometry(0.42, 0.42, 0.22, 24).rotateX(1.1)),
-    part(2, new CylinderGeometry(0.01, 0.09, 0.36, 4).translate(0, 0.18, 0).rotateZ(0.6).translate(0, 0, -0.02).rotateX(-0.47).translate(0, 0.06, 0.12)),
-    part(9, new SphereGeometry(0.07, 10, 8).translate(0, 0.06, 0.12)),
-  ], toy(['shell', 'foam', 'coral'], 0.3)),
-  engrenagem: () => thing([
-    part(0, new TorusGeometry(0.42, 0.14, 8, 26)), part(9, new SphereGeometry(0.15, 12, 8)),
-    ...Array.from({ length: 9 }, (_, i) => part(0, box(0.2, 0.24, 0.2, 0, 0.6, 0).rotateZ((i / 9) * Math.PI * 2))),
-    ...[0, 1, 2].map((i) => part(1, box(0.08, 0.8, 0.08).rotateZ((i / 3) * Math.PI))),
-  ], toy(['lagoon', 'shell'], 0.3)),
-  pergaminho: () => thing([
-    part(0, new CylinderGeometry(0.2, 0.2, 1.1, 16).rotateZ(1.2)), part(1, new CylinderGeometry(0.22, 0.22, 0.2, 16).rotateZ(1.2)),
-    ...both((s) => part(2, new CylinderGeometry(0.09, 0.09, 0.14, 10).translate(0, s * 0.62, 0).rotateZ(1.2))), part(9, new SphereGeometry(0.1, 10, 8).translate(0.02, 0.05, 0.2)),
-  ], toy(['foam', 'coral', 'shell'], 0.3)),
-  vitral: () => thing([
-    part(9, new SphereGeometry(0.3, 6, 4).scale(1, 1.5, 1)), ...[0, 1, 2].map((i) => part(0, new TorusGeometry(0.5, 0.05, 6, 24).rotateY((i / 3) * Math.PI))),
-  ], toy(['shell'], 0.3)),
-}
-
 export function createWreck() {
   const group = new Group()
   const hull = createShip()
@@ -413,7 +360,7 @@ export function createWreck() {
 
   const notes = [['agora', pathX(15 * WIDE) - 3.6, 15 * WIDE], ['antes', pathX(41 * WIDE) + 3.6, 41 * WIDE], ['fora', pathX(76 * WIDE) + 4, 76 * WIDE], ['busca', -7 * WIDE, 136 * WIDE], ['habilidades', -39 * WIDE, 60 * WIDE]]
   for (const [id, x, z] of notes) {
-    const mesh = bottle()
+    const mesh = createBottle()
     mesh.position.copy(onFloor(x, z, 1.5))
     mesh.rotation.z = 0.5
     mesh.scale.setScalar(1.15)
@@ -437,8 +384,7 @@ export function createWreck() {
   put('secret', 'secret', 3, NAME_Z + 7, 2.1, say('Abrir baú secreto', 'Open the secret chest'), false)
 
   const keys = [onFloor(...arches[2], 2.2), hull.bowKey, hull.nest].map((pos) => {
-    const mesh = key()
-    mesh.userData.noShade = true
+    const mesh = createKey()
     mesh.position.copy(pos)
     group.add(mesh)
     spin.push({ mesh, y: pos.y, turn: 1.4 })

@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferGeometry, Float32BufferAttribute, LatheGeometry, MathUtils, SphereGeometry, Vector2, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, CatmullRomCurve3, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry, MathUtils, Path, Shape, SphereGeometry, Vector2, Vector3 } from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
 const { lerp } = MathUtils
@@ -52,6 +52,14 @@ export const lathe = (points, segments = 14) =>
   withGrow(mergeVertices(new LatheGeometry(points.map(([x, y]) => new Vector2(x, y)), segments)), (x, y) => y)
 
 export const V = (x, y, z) => new Vector3(x, y, z)
+export const curve = (points, n) => new CatmullRomCurve3(points.map((p) => V(...p))).getPoints(n)
+// A wheel with teeth, flat in x and y, with a tooth at angle 0. holes: how many openings between its spokes.
+export function cog(teeth, out, root, depth, holes = 0, cut = 0) {
+  const shape = new Shape(), at = (a, r) => [Math.cos(a) * r, Math.sin(a) * r], full = Math.PI * 2
+  for (let k = 0; k < teeth; k++) [[-0.3, root], [-0.15, out], [0.15, out], [0.3, root]].forEach(([a, r], i) => shape[k || i ? 'lineTo' : 'moveTo'](...at(((k + a) / teeth) * full, r)))
+  for (let k = 0; k < holes; k++) shape.holes.push(new Path().absarc(...at((k / holes) * full, root * 0.6), root * 0.22, 0, full, true))
+  return new ExtrudeGeometry(shape, { depth, bevelEnabled: cut > 0, bevelSize: cut, bevelThickness: cut, bevelSegments: 1, curveSegments: 5 })
+}
 // Marks every vertex with the body part it belongs to.
 export function part(id, g) {
   g.setAttribute('aPart', new Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(id), 1))
