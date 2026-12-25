@@ -282,6 +282,7 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Baús (`src/chest.js`): tábuas, ferragens com rebites, fechadura. O tesouro de dentro só é desenhado com a tampa aberta.
 - Navio (`src/carvings.js`): na proa caída, um carneiro em homenagem ao Going Merry, o navio do Luffy em One Piece; o desenho original é do autor da série. Na popa, conchas, volutas e delfins dourados. As janelas acendem à noite.
 - PredictIQ (`src/compressor.js`): o compressor de ar do trem, com motor, correia que gira, torres de secagem, mostradores e a caixa que escuta tudo.
+- Cabines do navio (`src/relics.js`): IMACARDIOS é um coração de esmalte com coronárias de ouro, e o eletrocardiograma corre no anel em volta, no ritmo da batida. AETHER é um planetário de latão, com oito planetas pintados por conta, cada um na sua velocidade, e as órbitas têm folga para nenhum tocar no outro. Apartamento 3D é a maquete sobre a planta: manhã, meio-dia, tarde e noite passam em 32 segundos, e o sol entra só pelas janelas.
 - Templo (`src/deep.js`): colunas com 20 caneluras, frontão com hipocampos, um trono de concha com delfins. O mármore é um só para o templo, a estátua e a mão (`MARBLE` em `src/gouache.js`): veios, musgo que nasce nas juntas e rachaduras que brilham à noite.
 
 ## O que pagou as esculturas
