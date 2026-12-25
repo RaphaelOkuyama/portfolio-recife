@@ -6,7 +6,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { BED, bed, cover, FOOT, publish, SAND, stamp, survey, TURF } from './bed.js'
 import { CORALS } from './corals.js'
 import { build, lathe, sweep, V, withGrow } from './shapes.js'
-import { gouache, tones } from './gouache.js'
+import { gouache, SOFT, tones } from './gouache.js'
 import { ledges } from './name.js'
 import { arches, BONES, cave, caveDark, caveRing, chimneys, colliders, current, DEN, edge, EDGE, floor, inShip, mounds, NAME_Z, pathX, random, rockiness, SECRETS, SHIP, ship, STATION, TEMPLE, WIDE } from './world.js'
 
@@ -720,24 +720,74 @@ function scatter(group) {
   }
 }
 
-// Small strokes over rock and moss, for whoever swims close.
-const DABS = /* glsl */ `float dabs(vec3 at) {
-  float near = smoothstep(30.0, 10.0, distance(cameraPosition, at));
-  if (near <= 0.0) return 0.0;
-  float dab = noise(at * vec3(3.8, 5.6, 3.8));
-  return near * (0.20 * edge(0.60, dab) - 0.06 - 0.10 * (1.0 - edge(0.2, dab)));
-}`
+// Layers of old sea floor, bent a little: the same lines in the shape of a rock and in its paint.
+const strata = (x, y, z) => y * 0.9 + Math.sin(x * 0.31 + z * 0.23) * 0.7 + Math.sin(z * 0.53 - x * 0.17) * 0.35
+// Rock and what grows on it, the same for mounds, arches, boulders and the cave.
+const GROWTH = { uRock: tones('rock'), uMoss: tones('moss'), uPink: tones('anemone'), uRuby: tones('wine'), uOrange: tones('coral'), uGold: tones('yellow') }
+const CRAG = /* glsl */ `${SOFT}
+  float strata(vec3 at) { return at.y * 0.9 + sin(at.x * 0.31 + at.z * 0.23) * 0.7 + sin(at.z * 0.53 - at.x * 0.17) * 0.35; }
+  float grit(vec3 at) { return noise(at * vec3(2.3, 5.2, 2.3)) * 0.55 + noise(at * vec3(8.3, 13.1, 8.3)) * 0.45 - 0.5; }
+  // Little cups that sit on rock, one to a cell: how far a point is from the middle of its own, and that one's dice.
+  vec2 cups(vec3 at) {
+    vec3 c = floor(at), j = vec3(hash(c), hash(c + 17.0), hash(c + 31.0));
+    return vec2(length(at - c - 0.32 - 0.36 * j) / (0.17 + 0.14 * j.x), j.y);
+  }
+  // Spreads a crust where v is above 0, pale along the rim where it grows.
+  vec3 crust(vec3 c, vec3 t[3], float v, float light) {
+    return mix(c, mix(soft3(t, light), t[2], 0.5 * (1.0 - smoothstep(0.02, 0.07, v))), smoothstep(0.0, 0.025, v));
+  }
+  // green: how much of it turf may cover. Its w is 1 on the cups that shine in the dark.
+  vec4 crag(vec3 N, float light, float web, float green) {
+    float near = smoothstep(28.0, 9.0, distance(cameraPosition, vWorld)), shade = smoothstep(0.55, 0.25, light);
+    float torn = 0.0, bump = 0.0, bed = strata(vWorld), wide = noise(vWorld * 0.42 + 20.0);
+    if (near > 0.0) { torn = grit(vWorld); bump = (torn - grit(vWorld + uSun * 0.07)) * 0.9 * near; torn *= near; }
+    // Where two layers meet: a dark groove, and the lip of the lower one, which catches the light.
+    float rung = fract(bed + torn * 0.12), joint = 1.0 - smoothstep(0.0, 0.11, min(rung, 1.0 - rung)), lip = smoothstep(0.62, 0.86, rung) * (1.0 - joint);
+    // Each layer has its own tone, and bumps are lighter where they look at the sun.
+    light += (hash(vec3(floor(bed + torn * 0.12), 2.0, 5.0)) - 0.5) * 0.22 + torn * 0.16 + bump - joint * 0.3 + lip * 0.14 + web * 0.3 + 0.2 * max(0.0, -N.y);
+    vec3 c = soft3(uRock, light);
+    c = mix(c, soft3(uMoss, light - 0.05) * (0.86 + 0.4 * wide), smoothstep(0.0, 0.05, N.y * 0.5 + noise(vWorld * 0.7) * 0.55 + torn * 0.25 - 0.62) * green);
+    // Pink and red in the open, orange where the sun does not reach.
+    c = crust(c, uPink, wide - 0.74 + torn * 0.3, light);
+    c = crust(c, uRuby, 0.24 - wide + torn * 0.3, light);
+    c = crust(c, uOrange, shade * 0.3 + noise(vWorld * 1.1 + 40.0) - 0.97 + torn * 0.3, light + 0.08);
+    if (near <= 0.0) return vec4(c, 0.0);
+    vec2 cup = cups(vWorld * 2.1);
+    float on = (1.0 - smoothstep(0.85, 1.0, cup.x)) * step(0.4, cup.y) * smoothstep(0.5, 0.56, noise(vWorld * 0.55 + 50.0)) * near, mouth = smoothstep(0.55, 0.3, cup.x);
+    vec3 body = mix(soft3(uPink, light + 0.25), soft3(uGold, light + 0.3), shade);
+    return vec4(mix(c, mix(body, body * 0.45, mouth), on), on * shade * (1.0 - 0.6 * mouth));
+  }`
 const stone = () => gouache({
-  head: DABS,
-  fixed: { uTone: tones('rock'), uMoss: tones('moss') },
+  head: CRAG,
+  fixed: GROWTH,
   paint: /* glsl */ `
     float inside = caveDark(vWorld);
-    light += (noise(vWorld * vec3(1.2, 3.5, 1.2)) - 0.5) * 0.28 + web * 0.3 + dabs(vWorld);
-    float moss = edge(0.6, N.y * 0.75 + noise(vWorld * 0.9) * 0.4) * (1.0 - inside);
-    col = mix(threeTones(uTone, light), threeTones(uMoss, light - 0.1) * (0.9 + 0.35 * noise(vWorld * 0.6 + 3.0)), moss);
-    glow = colonies(vWorld) * max(inside * 0.8, NIGHT * 0.5);
+    vec4 made = crag(N, light, web, 1.0 - inside);
+    col = made.rgb;
+    glow = colonies(vWorld) * max(inside * 0.8, NIGHT * 0.5) + alive(uGold[1], vWorld) * made.w;
   `,
 })
+// Weathers a smooth rock that already stands in its place: each layer sticks out its own way, with a groove between one and the next.
+function weathered(mesh, deep) {
+  const { position, normal } = mesh.geometry.attributes, p = new Vector3(), n = new Vector3()
+  mesh.updateMatrixWorld()
+  for (let i = 0; i < position.count; i++) {
+    const { x, y, z } = p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld), bed = strata(x, y, z), layer = Math.floor(bed)
+    const out = (Math.abs(Math.sin(layer * 12.9898) * 43758.5453) % 1) * 0.9 - 0.45 - smoothstep(Math.abs(bed - layer - 0.5), 0.3, 0.5)
+    p.fromBufferAttribute(position, i).addScaledVector(n.fromBufferAttribute(normal, i), out * deep)
+    position.setXYZ(i, p.x, p.y, p.z)
+  }
+  mesh.geometry.computeVertexNormals()
+}
+// Half a ring of rock, thicker at its feet.
+function arch(R) {
+  const g = new TorusGeometry(R, 1.5, 28, R * 9, Math.PI), p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const a = Math.atan2(p.getY(i), p.getX(i)), k = 1 + 0.35 * Math.cos(a) ** 6, x = Math.cos(a) * R, y = Math.sin(a) * R
+    p.setXYZ(i, x + (p.getX(i) - x) * k, y + (p.getY(i) - y) * k, p.getZ(i) * k)
+  }
+  return lumpy(g, 0.35)
+}
 
 // Splits the floor in squares that share its vertices, so what is behind the camera is skipped.
 function tiles(g, material) {
@@ -779,8 +829,8 @@ function sand() {
   g.computeVertexNormals()
   g.deleteAttribute('uv')
   const look = (move) => gouache({
-    uniforms: bed, vertexHead: `${BED} varying vec2 vTile;`, move: `${move} vTile = tileAt(p);`, head: `${BED} varying vec2 vTile;`,
-    fixed: { uTone: tones('sand'), uRock: tones('rock'), uMoss: tones('moss'), uPink: tones('anemone'), uRuby: tones('wine') },
+    uniforms: bed, vertexHead: `${BED} varying vec2 vTile;`, move: `${move} vTile = tileAt(p);`, head: `${BED} varying vec2 vTile; ${CRAG}`,
+    fixed: { uTone: tones('sand'), ...GROWTH },
     paint: /* glsl */ `
       float far = distance(cameraPosition, vWorld), near = smoothstep(60.0, 10.0, far), close = smoothstep(26.0, 6.0, far);
       vec4 lies = bedAt(vWorld.xz);
@@ -803,21 +853,17 @@ function sand() {
       col = mix(col, threeTones(uTone, light * 0.8 + sunny.b * 0.5) * vec3(0.84, 0.84, 0.92), stones);
       vec3 lawn = threeTones(uMoss, light * 0.72 + (relief.a - 0.5) * 0.7 + web * 0.25);
       col = mix(col, lawn, edge(0.55, lies.b + (relief.a - 0.5) * 0.8 - (relief.r - 0.5) * 0.15) * (1.0 - stones));
-      float rough = (relief.g - 0.5) * 0.34 + sunny.g * 0.8 + close * (0.20 * edge(0.60, relief.a) - 0.06 - 0.10 * (1.0 - edge(0.34, relief.a)));
-      vec3 rock = threeTones(uRock, light + rough + web * 0.3);
-      float moss = noise(vWorld * 0.55), wide = noise(vWorld * 0.42 + 20.0) * 0.72, fine = relief.a * 0.28;
-      rock = mix(rock, threeTones(uMoss, light + rough - 0.12) * (0.88 + 0.5 * wide), edge(0.62, moss * 0.7 + N.y * 0.35));
-      // Pink and red crusts, so no rock is a single green.
-      rock = mix(rock, threeTones(uPink, light + rough), edge(0.72, wide + fine));
-      rock = mix(rock, threeTones(uRuby, light + rough), edge(0.74, 0.72 - wide + fine));
-      float bare = step(0.5, lies.g);
+      float bare = step(0.5, lies.g), stony = edge(0.38, lies.g + (relief.g - 0.5) * 0.35 - (relief.r - 0.5) * 0.08);
+      vec4 rock = vec4(0.0);
+      if (stony > 0.0) rock = crag(N, light + (relief.g - 0.5) * 0.34 + sunny.g * 0.8, web, 1.0);
       glow = sparks(vWorld * 1.9, vWorld) * bare;
       if (uGlow > 0.7) {
         glow = max(glow, colonies(vWorld * mix(0.8, 1.0, bare)) * NIGHT * mix(0.35, 0.6, bare));
         // Sand full of tiny lights that only shine when something swims over them.
         glow += SEA_FIRE * NIGHT * stirred(vWorld) * (0.3 + 1.6 * edge(0.55, texture(uRelief, q * 4.0).b));
       }
-      col = mix(col, rock, edge(0.38, lies.g + (relief.g - 0.5) * 0.35 - (relief.r - 0.5) * 0.08));
+      col = mix(col, rock.rgb, stony);
+      glow += alive(uGold[1], vWorld) * rock.w * stony;
       // Less light reaches the sand around the foot of things.
       col *= mix(vec3(1.0), vec3(0.56, 0.58, 0.74), smoothstep(0.05, 1.0, lies.a + (relief.a - 0.5) * 0.2));
       shadeBias = 0.08;
@@ -909,22 +955,23 @@ export function createReef() {
   const floorTiles = sand()
   group.add(floorTiles, new Mesh(caveRock(), rock))
   for (const [x, z, R, turn] of [[...arches[0], 6, 0.2], [...arches[1], 8, -0.3], [...arches[2], 6, 1]]) {
-    const m = new Mesh(lumpy(new TorusGeometry(R, 1.5, 20, 48, Math.PI), 0.35), rock)
+    const m = new Mesh(arch(R), rock)
     m.position.set(x, floor(x, z) - 0.8, z)
     m.rotation.y = turn
-    m.updateMatrixWorld()
+    weathered(m, 0.3)
     group.add(m)
     for (let i = 0; i <= 12; i++) {
       const a = (i / 12) * Math.PI
-      colliders.push({ c: m.localToWorld(new Vector3(Math.cos(a) * R, Math.sin(a) * R, 0)), r: 1.6 })
+      colliders.push({ c: m.localToWorld(new Vector3(Math.cos(a) * R, Math.sin(a) * R, 0)), r: 1.6 + 0.45 * Math.cos(a) ** 6 })
     }
   }
   for (let i = 0; i < 16; i++) {
     const spot = onSand(80)
     const r = range(0.8, 2.4)
     if (!spot || Math.abs(spot[0] - pathX(spot[1])) < r + 3 || current.getPoint(0.5).distanceTo(new Vector3(spot[0], 0, spot[1])) < 4) continue
-    const m = new Mesh(lumpy(new IcosahedronGeometry(r, 6), r * 0.13), rock)
+    const m = new Mesh(lumpy(new IcosahedronGeometry(r, 9), r * 0.13), rock)
     m.position.set(spot[0], floor(...spot) + r * 0.25, spot[1])
+    weathered(m, r * 0.12)
     group.add(m)
     colliders.push({ c: m.position, r })
   }
