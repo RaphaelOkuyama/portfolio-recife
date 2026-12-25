@@ -8,6 +8,7 @@ import { chest } from './chest.js'
 import { GILT, gouache, PART, PART_IN, shared, SIGHT, tones } from './gouache.js'
 import { t as say } from './lang.js'
 import { createName } from './name.js'
+import { createFlat, createHeart, createPlanets } from './relics.js'
 import { build, lathe, piece as part, sweep } from './shapes.js'
 import { arches, cave, caveRing, colliders, DEN, floor, inShip, NAME_Z, pathX, random, SHIP, ship, WIDE } from './world.js'
 
@@ -344,31 +345,6 @@ function createShip() {
 }
 const CABINS = [[-2.7, -4.6], [2.7, 3], [0, 11.6]]
 
-const heart = () => {
-  const s = new Shape().moveTo(0, -1).bezierCurveTo(-0.5, -0.5, -1.25, 0, -1.1, 0.55).bezierCurveTo(-1, 1.05, -0.25, 1.15, 0, 0.5)
-    .bezierCurveTo(0.25, 1.15, 1, 1.05, 1.1, 0.55).bezierCurveTo(1.25, 0, 0.5, -0.5, 0, -1)
-  const trace = [[-1.7, 0], [-0.75, 0], [-0.5, 0.18], [-0.3, 0], [-0.12, -0.25], [0.08, 0.75], [0.28, -0.5], [0.42, 0], [0.7, 0], [0.9, 0.2], [1.1, 0], [1.7, 0]]
-  return thing([
-    part(0, new ExtrudeGeometry(s, { depth: 0.3, bevelSize: 0.18, bevelThickness: 0.2, bevelSegments: 6, curveSegments: 14 }).translate(0, 0, -0.15)),
-    ...both((k) => part(1, beam(trace.map(([x, y]) => V(x, y, k * 0.42)), 0.055, 6))),
-  ], toy(['coral', 'foam'], 0.2))
-}
-const planet = () => thing([
-  part(0, new SphereGeometry(0.8, 28, 20)),
-  part(1, new TorusGeometry(1.35, 0.17, 8, 44).scale(1, 1, 0.2).rotateX(1.25)),
-  part(2, new TorusGeometry(1.72, 0.06, 6, 44).scale(1, 1, 0.4).rotateX(1.25)),
-  part(3, new SphereGeometry(0.2, 14, 10).translate(1.9, 0.62, 0)),
-], toy(['peach', 'foam', 'lagoon', 'anemone'], 0.2))
-const home = () => {
-  const roof = new CylinderGeometry(0.02, 1.35, 0.85, 4).rotateY(Math.PI / 4).scale(1.05, 1, 0.85).translate(0, 1.12, 0)
-  return thing([
-    part(0, box(1.7, 1.4, 1.3)), part(1, roof), part(1, box(0.28, 0.6, 0.28, 0.5, 1.25, 0.1)),
-    part(2, box(0.36, 0.72, 1.36, 0, -0.33, 0)),
-    ...both((s) => part(9, box(0.36, 0.36, 1.36, s * 0.53, 0.1, 0))),
-    ...both((s) => part(9, box(1.76, 0.36, 0.36, 0, 0.1, s * 0.3))),
-  ], toy(['foam', 'coral', 'wood'], 0.2))
-}
-
 const bottle = () => thing([
   part(0, lathe([[0, -0.75], [0.36, -0.74], [0.42, -0.62], [0.42, 0.18], [0.16, 0.52], [0.15, 0.86], [0.2, 0.88], [0.2, 0.96], [0, 0.96]], 22)),
   part(1, new CylinderGeometry(0.11, 0.11, 0.62, 12).translate(0, 1.15, 0)), part(2, new TorusGeometry(0.115, 0.045, 6, 14).rotateX(Math.PI / 2).translate(0, 1.18, 0)),
@@ -419,9 +395,9 @@ export function createWreck() {
   }
   add('dungeon', 'project', DEN.clone().setY(DEN.y + 1.5), 7.5, say('Abrir Dungeon.exe', 'Open Dungeon.exe'))
   const cabin = ([x, z]) => inShip(x, 2.5, z)
-  show(heart(), cabin(CABINS[0]), 'imacardios', say('Abrir IMACARDIOS', 'Open IMACARDIOS'))
-  show(planet(), cabin(CABINS[1]), 'aether', say('Abrir AETHER', 'Open AETHER'))
-  show(home(), cabin(CABINS[2]), 'apartamento', say('Abrir Apartamento 3D', 'Open 3D Apartment'))
+  show(createHeart(), cabin(CABINS[0]), 'imacardios', say('Abrir IMACARDIOS', 'Open IMACARDIOS'))
+  show(createPlanets(), cabin(CABINS[1]), 'aether', say('Abrir AETHER', 'Open AETHER'))
+  show(createFlat(), cabin(CABINS[2]), 'apartamento', say('Abrir Apartamento 3D', 'Open 3D Apartment'))
 
   const lost = (x, z) => { const p = inShip(x, 0, z); return onFloor(p.x, p.z, 1.3) }
   const spots = { cadeado: inShip(...ship.finds[0]), bussola: inShip(...ship.finds[1]), engrenagem: lost(-12, -2.5), vitral: lost(12, 0), pergaminho: onFloor(SHIP.x + 21, SHIP.z, 1.3) }
@@ -482,8 +458,6 @@ export function createWreck() {
         s.mesh.rotation.y += s.turn * dt
         s.mesh.position.y = s.y + Math.sin(t * 1.1 + i * 1.7) * 0.12
       })
-      const beat = 1 + 0.07 * Math.max(0, Math.sin(t * 5)) ** 6
-      spin[0].mesh.scale.setScalar(beat)
       machine.needle.rotation.z = -0.9 + Math.sin(t * 0.9) * 0.5 + Math.sin(t * 7) * 0.05
       const locked = keys.some((k) => !k.found)
       for (const c of chests) {
