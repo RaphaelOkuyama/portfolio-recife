@@ -7,7 +7,7 @@ import { FISHY, gouache, night, shared, SOFT, tones } from './gouache.js'
 import { ball, both, build, lathe, leaf, part, sweep, V } from './shapes.js'
 import { EYES, LIFT, OUTLINE, PEARL, RAM, SCUTES } from './anatomy.js'
 import { t } from './lang.js'
-import { thin, view } from './reef.js'
+import { afar, thin, view } from './reef.js'
 import { angleDiff } from './swim.js'
 import { cave, DEN, floor, mounds, outer, pathX, random, ship, SHIP, SURFACE, tour, WIDE } from './world.js'
 
@@ -227,18 +227,30 @@ function createTurtle(say) {
 // School: every fish holds a place around a moving centre and steers away from the visitor.
 // plain: for the crowds that are only seen from afar.
 const smallFish = (plain = false) => {
-  const pts = (plain ? [0.5, 0.36, 0.1, -0.2, -0.42] : [0.5, 0.46, 0.38, 0.26, 0.12, -0.03, -0.18, -0.31, -0.42]).map((z) => V(0, 0, z))
+  const zs = plain ? [0.5, 0.36, 0.1, -0.2, -0.42] : [0.5, 0.48, 0.43, 0.35, 0.24, 0.1, -0.06, -0.22, -0.34, -0.42]
+  const girth = (z) => { const t = (0.5 - z) / 0.92; return t < 0.36 ? 0.01 + 0.17 * Math.sin((t / 0.72) * Math.PI) ** 0.75 : 0.18 * lerp(0.24, 1, Math.cos(((t - 0.36) / 1.28) * Math.PI)) }
+  // A fin along the back or the belly: where each ray stands, how far it reaches and how far it leans toward the tail.
+  const sail = (...rays) => leaf(rays.flatMap(([z, h, lean]) => { const y = Math.sign(h) * girth(z) * 0.9; return [0, y, z, 0, y + h, z - lean] }),
+    rays.flatMap(() => [0.6, 1]), rays.slice(1).flatMap((_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]))
   return mergeGeometries([
-    sweep(pts, (t) => 0.02 + 0.165 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.06)) ** 0.8, plain ? 8 : 12, 0, 0.3).scale(0.42, 1, 1),
-    leaf([0, 0.03, -0.38, 0, 0.24, -0.72, 0, 0, -0.56, 0, -0.24, -0.72, 0, -0.03, -0.38], [0.8, 1, 1, 1, 0.8], [0, 1, 2, 0, 2, 4, 2, 3, 4]),
-    leaf([0, 0.17, 0.2, 0, 0.32, -0.08, 0, 0.13, -0.24], [0.8, 1, 1], [0, 1, 2]),
+    sweep(zs.map((z) => V(0, 0, z)), (t) => girth(zs[Math.round(t * (zs.length - 1))]), plain ? 8 : 10, 0, 0.3).scale(0.42, 1, 1),
+    ...(plain ? [
+      leaf([0, 0.03, -0.38, 0, 0.24, -0.72, 0, 0, -0.56, 0, -0.24, -0.72, 0, -0.03, -0.38], [0.8, 1, 1, 1, 0.8], [0, 1, 2, 0, 2, 4, 2, 3, 4]),
+      leaf([0, 0.17, 0.2, 0, 0.3, -0.08, 0, 0.13, -0.24], [0.8, 1, 1], [0, 1, 2]),
+    ] : [
+      leaf([0, 0, -0.36, 0, 0.04, -0.41, 0, 0.17, -0.55, 0, 0.27, -0.76, 0, 0.12, -0.63, 0, 0, -0.57, 0, -0.12, -0.63, 0, -0.27, -0.76, 0, -0.17, -0.55, 0, -0.04, -0.41],
+        [0.6, 0.7, 0.9, 1, 1, 1, 1, 1, 0.9, 0.7], [...Array(8)].flatMap((_, i) => [0, i + 1, i + 2])),
+      sail([0.24, 0.05, 0.05], [0.14, 0.12, 0.09], [0.03, 0.11, 0.1], [-0.09, 0.12, 0.13], [-0.2, 0.1, 0.13], [-0.28, 0.03, 0.08]),
+      sail([0.02, -0.03, 0.03], [-0.07, -0.11, 0.1], [-0.18, -0.1, 0.13], [-0.28, -0.03, 0.08]),
+      ...both((s) => leaf([s * 0.07, -0.03, 0.2, s * 0.13, 0.05, 0.1, s * 0.17, 0, 0.04, s * 0.15, -0.07, 0.04, s * 0.1, -0.1, 0.1], [0.6, 1, 1, 1, 1], [0, 1, 2, 0, 2, 3, 0, 3, 4])),
+    ]),
   ])
 }
 
 // Little residents that circle over their own coral head and dart away from the visitor. They live in the shader.
 function createResidents(count) {
   const mesh = new InstancedMesh(smallFish(), gouache({
-    uniforms: { uA: tones('coral'), uB: tones('lagoon'), uC: tones('foam') },
+    uniforms: { uA: tones('coral'), uB: tones('lagoon'), uC: tones('foam'), uD: tones('yellow') },
     move: /* glsl */ `
       vec3 home = instanceMatrix[3].xyz;
       float sleep = smoothstep(0.7, 1.0, uGlow);
@@ -254,16 +266,16 @@ function createResidents(count) {
       p = vec3(p.x * way.z + p.z * way.x, p.y, p.z * way.z - p.x * way.x) + at / size;
       n = vec3(n.x * way.z + n.z * way.x, n.y, n.z * way.z - n.x * way.x);
     `,
-    head: `${FISHY} uniform vec3 uA[3], uB[3], uC[3];`,
+    head: `${FISHY} uniform vec3 uA[3], uB[3], uC[3], uD[3];`,
     paint: /* glsl */ `
       light += 0.12 + web * 0.2;
-      float kind = fract(vSeed * 11.0);
-      vec3 base = kind < 0.45 ? threeTones(uA, light) : threeTones(uB, light);
-      // Two pale bands on some, a pale tail on the others.
-      float band = kind < 0.45 ? 1.0 - edge(0.05, min(abs(vObj.z - 0.2), abs(vObj.z + 0.12))) : edge(0.6, vGrow);
-      col = fishy(mix(base, threeTones(uC, light), band), vObj, N, step(0.5, vGrow), vWorld);
-      glow = alive(kind < 0.45 ? vec3(0.95, 0.45, 0.4) : uPlankton, vWorld) * band * 0.6;
-      col = mix(vec3(0.012, 0.006, 0.035), col, edge(0.035, length(vObj.zy - vec2(0.33, 0.045))));
+      float kind = fract(vSeed * 11.0), fin = step(0.5, vGrow), tip = edge(0.66, vGrow);
+      float belly = (1.0 - edge(-0.04, vObj.y + 0.014 * sin(vObj.z * 26.0))) * (1.0 - fin);
+      // Some are coral, rosy below, with golden fins; the others blue-green, pale below and at the fins.
+      if (kind < 0.45) col = mix(mix(threeTones(uA, light), threeTones(uC, light) * vec3(1.0, 0.8, 0.76), belly * 0.7), threeTones(uD, light), tip);
+      else col = mix(threeTones(uB, light), threeTones(uC, light), max(tip, belly));
+      col = eyed(mouth(fishy(col, vObj, N, fin, vWorld), vObj), vObj);
+      glow = alive(kind < 0.45 ? vec3(0.95, 0.45, 0.4) : uPlankton, vWorld) * tip * 0.6;
     `,
   }), count)
   const m = new Matrix4(), spots = mounds.filter((k) => Math.hypot(k.x - DEN.x, k.z - DEN.z) > 3)
@@ -274,8 +286,10 @@ function createResidents(count) {
     mesh.setMatrixAt(i, m.makeScale(s, s, s).setPosition(x, floor(x, z) + range(1.4, 3.2), z))
   }
   mesh.frustumCulled = false
-  thin(mesh, 5, 75)
-  return mesh
+  mesh.name = 'residents'
+  const far = afar(mesh, smallFish(true))
+  thin(mesh, 5, 75, null, true, { far, near: 18 })
+  return [mesh, far]
 }
 
 // Crabs at the foot of the rocks and shrimps between the corals. Both live in the shader and answer to the visitor.
@@ -361,9 +375,7 @@ function createCurious(count) {
     paint: /* glsl */ `
       light += 0.12 + web * 0.2;
       col = mix(threeTones(uBand, light), threeTones(uBody, light), edge(0.05, min(abs(vObj.z - 0.33), abs(vObj.z + 0.08))) * (1.0 - edge(0.9, vGrow)));
-      col = fishy(col, vObj, N, step(0.5, vGrow), vWorld);
-      float eye = length(vObj.zy - vec2(0.33, 0.045));
-      col = mix(vec3(0.012, 0.006, 0.035), mix(vec3(1.0), col, edge(0.055, eye)), edge(0.034, eye));
+      col = eyed(mouth(fishy(col, vObj, N, step(0.5, vGrow), vWorld), vObj), vObj);
     `,
   }), count)
   mesh.frustumCulled = false
@@ -469,11 +481,8 @@ function createSchool({ count, body, tip, route, spread, size, side }) {
     paint: /* glsl */ `
       light += 0.12 + web * 0.2;
       col = mix(threeTones(uBody, light), threeTones(uTip, light), max(edge(0.6, vGrow), 1.0 - edge(0.035, abs(vObj.y - 0.02))));
-      col = fishy(col, vObj, N, step(0.5, vGrow), vWorld);
-      float eye = length(vObj.zy - vec2(0.33, 0.045));
-      col = mix(vec3(0.012, 0.006, 0.035), col, edge(0.035, eye));
-      col = mix(vec3(1.0), col, edge(0.016, length(vObj.zy - vec2(0.34, 0.055))));
-      glow = alive(uTip[1], vWorld) * (1.0 - edge(0.035, abs(vObj.y - 0.02))) * step(vObj.z, 0.25) * 0.7;
+      col = eyed(mouth(fishy(col, vObj, N, step(0.5, vGrow), vWorld), vObj), vObj);
+      glow = alive(uTip[1], vWorld) * (1.0 - edge(0.035, abs(vObj.y - 0.02))) * step(vObj.z, 0.25) * 0.45;
     `,
   }), count)
   mesh.frustumCulled = false
@@ -1047,7 +1056,7 @@ export function createAnimals(say, touched) {
     createSchool({ count: 150, body: 'jelly', tip: 'lagoon', spread: 3.4, size: 0.85, side: 7, route: loop(2 * WIDE, 34 * WIDE, 15 * WIDE, 20 * WIDE, 0.1, 5.5) }),
     createSchool({ count: 60, body: 'coral', tip: 'foam', spread: 2.3, size: 0.62, side: -5.5, route: loop(-8 * WIDE, 66 * WIDE, 14 * WIDE, 14 * WIDE, -0.115, 4.5) }),
   ]
-  group.add(turtle.mesh, octopus.mesh, octopus.pearl, ...jelly.meshes, ray.mesh, whale.mesh, createResidents(385), crabs(), shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
+  group.add(turtle.mesh, octopus.mesh, octopus.pearl, ...jelly.meshes, ray.mesh, whale.mesh, ...createResidents(385), crabs(), shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
   return {
     group, schools, ray, whale, shoal, curious: curious.list, turtle: turtle.mesh, tourDone: turtle.done, jellies: jelly.list,
     // The sculptures weigh more than the rest and arrive after it, see src/sculpt.js.
