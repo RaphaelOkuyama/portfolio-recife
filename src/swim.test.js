@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { FrontSide, Matrix4, PerspectiveCamera, Vector3 } from 'three'
 import { createSwim, stepSwim, SPEED } from './swim.js'
 import { createFish, KINDS } from './fish.js'
-import { cave, caveDark, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
+import { BONES, cave, caveDark, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
 import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
 import { shared } from './gouache.js'
 import { CORALS } from './corals.js'
@@ -558,7 +558,7 @@ test('every sculpture that arrives is whole and has its place, and the octopus l
   for (const group of [createWreck().group, createDeep()]) group.traverse((o) => waiting.add(o.name))
   const carvings = arrive('carvings'), herd = arrive('animals')
   for (const [name, { index, attributes }] of Object.entries({ ...sculpt, ...carvings, ...herd })) assert.ok(index.count > 0 && index.array.every((i) => i < attributes.position.count), name)
-  for (const name of ['ram', 'stern', 'pediment', 'throne']) assert.ok(carvings[name] && waiting.has(name), name)
+  for (const name of ['ram', 'stern', 'pediment', 'throne', 'skull']) assert.ok(carvings[name] && waiting.has(name), name)
   const animals = createAnimals()
   animals.arm(herd)
   const den = animals.group.getObjectByName('octopus'), at = new Vector3(), { position, aPart } = den.geometry.attributes
@@ -599,4 +599,21 @@ test('shapes drawn from the front alone have no piece turned inside out', () => 
       assert.ok(wrapped > -1e-6, `a piece of ${name} is inside out`)
     }
   }
+})
+
+// Last, because each reef takes its dice from where the one before it stopped.
+test('one can swim under the back of the whale, and nothing grows through its bones', () => {
+  const reef = createReef(), m = new Matrix4(), at = new Vector3()
+  createDeep()
+  for (let x = -3; x <= 3; x += 0.5) {
+    at.set(BONES[0] + x, floor(BONES[0] + x, BONES[1]) + 1.3, BONES[1])
+    for (const { c, r } of world.colliders) assert.ok(at.distanceTo(c) > r + 0.55, `bone at ${x}`)
+  }
+  reef.traverse((o) => {
+    for (let i = 0; o.isInstancedMesh && i < o.count; i++) {
+      o.getMatrixAt(i, m)
+      at.setFromMatrixPosition(m)
+      assert.ok(Math.abs(at.x - BONES[0] - 1) > 11 || Math.abs(at.z - BONES[1]) > 2.5, `${o.name} at ${at.toArray()}`)
+    }
+  })
 })
