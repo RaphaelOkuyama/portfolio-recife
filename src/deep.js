@@ -1,8 +1,8 @@
 // The deep past the ship: a drowned temple, warm chimneys and the bones of a whale. Nothing here is explained.
-import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, Float32BufferAttribute, Group, MathUtils, Matrix4, Mesh } from 'three'
+import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, Float32BufferAttribute, FrontSide, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Sphere } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { carving, halves } from './carvings.js'
-import { gouache, tones } from './gouache.js'
+import { gouache, SIGHT, SOFT, tones } from './gouache.js'
 import { ball, block, both, build, indexed, lathe, part, piece, sweep, V, withGrow } from './shapes.js'
 import { BONES, chimneys, colliders, floor, random, TEMPLE } from './world.js'
 
@@ -205,28 +205,92 @@ function temple() {
   return group
 }
 
-function vents() {
-  const parts = chimneys.map(({ x, z, h, r }) => {
-    const y = floor(x, z), lean = V(range(-0.4, 0.4), 0, range(-0.4, 0.4)), N = 14, knobs = rand() * 9
-    for (let k = 0.4; k < h; k += 0.9) solid(V(x + lean.x * (k / h), y + k, z + lean.z * (k / h)), lerp(r * 1.5, r * 0.8, k / h))
-    return sweep(Array.from({ length: N + 1 }, (_, i) => V(x + lean.x * (i / N), y - 0.4 + (h + 0.4) * Math.min(1, i / (N - 1)) - (i === N ? 0.5 : 0), z + lean.z * (i / N))),
-      (t) => (t === 1 ? 0.12 : lerp(r * 1.7, r * 0.62, t ** 0.6) * (1 + 0.2 * Math.sin(t * 21 + knobs))), 13)
-  })
-  const mesh = new Mesh(mergeGeometries(parts), gouache({
-    fixed: { uTone: tones('ink'), uRust: tones('shell'), uPale: tones('peach') },
+// One pipe of a black smoker: crust in lumps and folds, ledges where hot water pooled, and a mouth one can look into. Its aGrow goes to 1 at
+// the rim and to 2 down inside.
+function pipe(foot, lean, h, r) {
+  const SIDES = 16, up = Math.round(h * 5 + 6), pos = [], grow = [], index = [], a1 = range(0, 6), a2 = range(0, 6)
+  const ledges = Array.from({ length: Math.floor(h / 1.3) }, () => [range(0.3, 0.86) * h, range(0, 6.28), range(0.4, 0.9)])
+  const rim = [[1.06, 0.06, 1.05], [0.8, 0.02, 1.2], [0.62, -0.25, 1.6], [0.45, -0.7, 2]]
+  for (let i = 0; i <= up + rim.length; i++) for (let j = 0; j <= SIDES; j++) {
+    const [thin, over, deep] = rim[i - up - 1] ?? [1, 0, i / up], t = Math.min(1, i / up), a = (j / SIDES) * Math.PI * 2, y = t * h + over
+    let wide = r * lerp(1.75, 0.6, t ** 0.55) * (1 + 0.11 * Math.sin(a * 3 + a1 + t * 3) + 0.07 * Math.sin(a * 7 + a2 - t * 9) + 0.1 * Math.sin(y * 2.7 + a1 + Math.sin(a + a2)))
+    // Flat below and sloping above.
+    for (const [at, way, big] of ledges) { const d = y - at; wide += r * big * 0.55 * (d < 0 ? Math.max(0, 1 + d * 5) : Math.exp(-d * 3.4)) * Math.max(0, 0.35 + 0.65 * Math.cos(a - way)) }
+    pos.push(foot.x + lean.x * t * t + Math.sin(a) * wide * thin, foot.y + y, foot.z + lean.z * t * t + Math.cos(a) * wide * thin)
+    grow.push(deep)
+    if (i && j) { const b = i * (SIDES + 1) + j; index.push(b, b - 1, b - SIDES - 2, b, b - SIDES - 2, b - SIDES - 1) }
+  }
+  return build(pos, grow, index)
+}
+// What comes out of them: puffs that swell, drift and thin out on the way up.
+const PUFFS = 8
+function smoke(mouths) {
+  const mesh = new InstancedMesh(ball(1, 0, 0, 0, 1, 1, 1, 14), gouache({
+    side: FrontSide,
+    defines: { CARVED: '' },
+    fixed: { uTone: tones('ink'), uPale: tones('stone') },
+    vertexHead: 'varying float vLife;',
+    move: /* glsl */ `
+      float which = float(gl_InstanceID), life = fract(uTime * 0.075 + which / ${PUFFS.toFixed(1)} + floor(which / ${PUFFS.toFixed(1)}) * 0.37);
+      vLife = life;
+      p *= (0.7 + 2.9 * pow(life, 0.8)) * (1.0 + 0.14 * sin(position.y * 5.0 + which) * sin(position.x * 4.0 - which));
+      p += vec3(sin(life * 6.0 + which * 0.4 - uTime * 0.2) * life * 1.3 + life * life * 3.5, life * 13.0 - 0.6, cos(life * 5.0 + which) * life);`,
+    head: `varying float vLife; ${SOFT}`,
     paint: /* glsl */ `
-      float grit = noise(vWorld * vec3(2.4, 1.1, 2.4)), fine = noise(vWorld * 6.0);
-      light += (fine - 0.5) * 0.4;
-      col = mix(threeTones(uTone, light + 0.12), threeTones(uRust, light), edge(0.55, grit * 0.7 + fine * 0.3 + vGrow * 0.16));
-      col = mix(col, threeTones(uPale, light), edge(0.74, vGrow + (fine - 0.5) * 0.4));
-      // Heat shows at the mouth and through the cracks.
-      float crack = 1.0 - edge(0.03, abs(noise(vWorld * 1.7 + 4.0) - 0.5));
-      float hot = max(edge(0.92, vGrow), crack * smoothstep(0.25, 0.9, vGrow) * 0.7);
-      glow = vec3(1.0, 0.42, 0.12) * hot * (0.55 + 0.2 * sin(uTime * 1.3 + vWorld.x));
+      ${SIGHT}
+      vec3 eye = cameraPosition - vWorld;
+      float far = length(eye), fine = noise(vWorld * 9.0 - vec3(0.0, uTime * 0.9, 0.0));
+      float billow = noise(vObj * 2.1 + vec3(0.0, -uTime * 0.2, vSeed * 9.0)) * 0.5 + noise(vWorld * 3.2 - vec3(0.0, uTime * 0.5, 0.0)) * 0.3 + fine * 0.2;
+      // Torn at the edges, and more and more of it is gone the higher it gets. In front of the lens there is none.
+      if (dot(N, eye / far) < 0.14 + 0.62 * vLife + (billow - 0.5) * 1.7 + smoothstep(5.0, 2.5, far)) discard;
+      light += (billow - 0.5) * 1.3 + 0.05;
+      // It takes the colour of the water as it thins out.
+      col = mix(mix(soft3(uTone, light), soft3(uPale, light), 0.18 + 0.4 * vLife), waterColor(-eye / far), smoothstep(0.15, 1.0, vLife) * 0.75);
+      glow = vec3(1.0, 0.42, 0.12) * smoothstep(0.2, 0.0, vLife) * 0.6 * (1.2 - light);
     `,
-  }))
-  mesh.name = 'vents'
+  }), mouths.length * PUFFS), m = new Matrix4()
+  for (let i = 0; i < mesh.count; i++) { const { x, y, z, r } = mouths[Math.floor(i / PUFFS)]; mesh.setMatrixAt(i, m.makeScale(r, r, r).setPosition(x, y, z)) }
+  // The shader carries them away from where they start.
+  mesh.boundingSphere = new Sphere(V(mouths[0].x, mouths[0].y, mouths[0].z), 9)
+  mesh.name = 'smoke'
   return mesh
+}
+function vents() {
+  const material = gouache({
+    side: FrontSide,
+    defines: { CARVED: '' },
+    fixed: { uTone: tones('hide'), uRust: tones('shell'), uSulphur: tones('yellow'), uPale: tones('sand') },
+    head: SOFT,
+    paint: /* glsl */ `
+      float broad = noise(vWorld * vec3(1.5, 0.8, 1.5)), mid = noise(vWorld * 3.6), fine = noise(vWorld * 11.0), inside = smoothstep(1.02, 1.3, vGrow), high = min(vGrow, 1.0);
+      light += (mid - 0.5) * 0.55 + (fine - 0.5) * 0.4 + 0.04;
+      // Black crust, then rust, then sulphur where it is warm, then the white mats of what lives on it, on every ledge and around the mouth.
+      col = soft3(uTone, light + 0.12);
+      col = mix(col, soft3(uRust, light), smoothstep(0.44, 0.62, broad * 0.75 + mid * 0.25 + high * 0.1) * 0.85);
+      col = mix(col, soft3(uSulphur, light * 0.8) * vec3(1.0, 0.82, 0.55), smoothstep(0.58, 0.72, noise(vWorld * 2.2 + 7.0) * 0.55 + mid * 0.25 + high * high * 0.2) * 0.75);
+      col = mix(col, soft3(uPale, light + 0.12), smoothstep(0.62, 0.78, high * high * 0.5 + max(N.y, 0.0) * 0.34 + (mid + fine - 1.0) * 0.45));
+      // Heat shows in the mouth, and through cracks that run up to it.
+      float crack = smoothstep(0.03, 0.0, abs(noise(vWorld * vec3(4.2, 0.55, 4.2) + 4.0) + (mid - 0.5) * 0.12 - 0.5)) * smoothstep(0.35, 0.95, high) * smoothstep(0.4, 0.6, broad), beat = 0.75 + 0.25 * sin(uTime * 1.3 + vWorld.x);
+      col *= 1.0 - 0.75 * max(inside, crack);
+      glow = mix(vec3(1.0, 0.3, 0.06), vec3(1.0, 0.72, 0.3), max(smoothstep(1.5, 1.95, vGrow), crack * 0.4)) * max(inside, crack * 0.8) * beat + vec3(1.0, 0.36, 0.1) * 0.22 * smoothstep(0.85, 1.05, vGrow) * beat;
+    `,
+  }), all = new Group()
+  // Five to a cluster: a tall one with spires on its sides, and four low ones around it.
+  for (let c = 0; c < chimneys.length; c += 5) {
+    const parts = [], mouths = []
+    chimneys.slice(c, c + 5).forEach(({ x, z, h, r }, i) => {
+      const foot = V(x, floor(x, z) - 0.4, z), lean = V(range(-0.4, 0.4), 0, range(-0.4, 0.4)), tall = h + 0.4
+      for (let k = 0.4; k < h; k += 0.9) solid(V(x + lean.x * (k / h), foot.y + 0.4 + k, z + lean.z * (k / h)), lerp(r * 1.5, r * 0.8, k / h))
+      parts.push(pipe(foot, lean, tall, r))
+      if (i < 3) mouths.push({ x: x + lean.x, y: foot.y + tall, z: z + lean.z, r: r * 0.6 })
+      for (let k = 0; k < (i ? 1 : 4); k++) {
+        const at = tall * (i ? 0.35 : 0.22 + k * 0.16), a = i * 2 + k * 2.2, out = r * lerp(1.75, 0.6, (at / tall) ** 0.55) * 0.95
+        parts.push(pipe(foot.clone().add(V(Math.sin(a) * out + lean.x * (at / tall) ** 2, at, Math.cos(a) * out + lean.z * (at / tall) ** 2)), V(Math.sin(a) * 0.12, 0, Math.cos(a) * 0.12), range(0.7, 1.3), r * range(0.24, 0.36)))
+      }
+    })
+    all.add(Object.assign(new Mesh(mergeGeometries(parts), material), { name: 'vents' }), smoke(mouths))
+  }
+  return all
 }
 
 // Lies on its belly along x, head toward the way of the visitor.
