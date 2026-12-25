@@ -212,7 +212,7 @@ const cucumber = () => mergeGeometries([
   ...Array.from({ length: 30 }, (_, i) => { const z = 0.41 - (i % 10) * 0.09 - (i % 3) * 0.02, a = (Math.floor(i / 10) - 1) * 0.85 + (i % 2) * 0.3 - 0.15, k = Math.sqrt(1 - (z / 0.53) ** 4); return part(4, sweep([0.92, 1.1, 1.35].map((r) => V(Math.sin(a) * 0.13 * k * r, 0.112 + Math.cos(a) * 0.125 * k * r, z)), (t) => 0.026 * (1.04 - t), 5)) }),
 ])
 // The arm, the palm, and two fingers that do not quite meet.
-const claw = (s, x, y, z, r) => [
+export const claw = (s, x, y, z, r) => [
   part(1, sweep([V(s * x * 0.35, y, z * 0.35), V(s * x * 1.15, y + r * 0.6, z * 0.6), V(s * x, y + r * 0.3, z - r * 0.9)], (t) => r * (0.3 + 0.16 * t), 6)), part(1, ball(r, s * x, y + r * 0.3, z, 0.82, 0.6, 1.3, 9)),
   ...[1, -1].map((k) => part(1, sweep([V(s * x + k * r * 0.34, y + r * 0.3, z + r * 0.75), V(s * x + k * r * 0.72, y + r * 0.34, z + r * 1.55), V(s * x + k * r * 0.14, y + r * 0.3, z + r * 2.4)], (t) => r * 0.44 * (1.06 - t), 6))),
 ]
