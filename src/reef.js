@@ -112,6 +112,42 @@ function ribbon(height, width, segments, wave) {
   }
   return build(pos, grow, index)
 }
+// Giant kelp: stems that climb to the light, and along them leaves with a ruffled edge, each held up by a float full of gas.
+// Every leaf and every third of a stem has five rings, so flat can thin them out. aMark: how far along its leaf a point is and how far
+// across, from -1 to 1; 2 is a float.
+function kelp() {
+  const pos = [], grow = [], mark = [], index = [], floats = []
+  const strip = (ring) => {
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) {
+      const at = pos.length / 3, { p, t, along } = ring(i / 4, j - 1)
+      pos.push(p.x, p.y, p.z); grow.push(t); mark.push(along, j - 1)
+      if (i && j) index.push(at - 4, at - 3, at - 1, at - 3, at, at - 1)
+    }
+  }
+  for (let s = 0; s < 5; s++) {
+    const high = range(5, 8.5), turn = rand() * 6.28, x = range(-0.7, 0.7), z = range(-0.7, 0.7)
+    const stem = (t) => V(x + Math.sin(t * 6 + turn) * 0.5 * t, t * high - 0.1, z + Math.cos(t * 5 + turn) * 0.5 * t)
+    for (let k = 0; k < 3; k++) strip((q, side) => {
+      const t = (k + q) / 3, a = turn + side * 2.1, r = 0.05 - 0.025 * t
+      return { p: stem(t).add(V(Math.cos(a) * r, 0, Math.sin(a) * r)), t, along: 0 }
+    })
+    for (let k = 0; k < 14; k++) {
+      const t = 0.09 + k * 0.07, a = turn + k * 2.4, way = V(Math.cos(a), 0, Math.sin(a)), across = V(-way.z, 0, way.x), foot = stem(t)
+      // Small ones low down, where they would only be in the way of others.
+      const long = (0.7 + 0.95 * smoothstep(foot.y, 2, 4.2)) * (1 - 0.3 * smoothstep(t, 0.85, 1))
+      strip((q, side) => {
+        const wide = long * 0.18 * Math.sin(Math.PI * (0.1 + q * 0.88)), ruffle = side ? Math.sin(q * 9 + side * 1.3 + k) * 0.3 : -0.4
+        return { p: foot.clone().addScaledVector(way, 0.13 + long * q * 0.85).addScaledVector(across, side * wide).add(V(0, long * (1.05 * q - 0.85 * q * q) + ruffle * wide, 0)), t, along: q }
+      })
+      const float = mergeVertices(new IcosahedronGeometry(0.075, 0).deleteAttribute('normal').deleteAttribute('uv')).scale(1.5, 1, 1).rotateY(-a).translate(foot.x + way.x * 0.1, foot.y, foot.z + way.z * 0.1)
+      float.computeVertexNormals()
+      floats.push(withGrow(float, () => t))
+    }
+  }
+  const g = mergeGeometries([build(pos, grow, index), ...floats])
+  while (mark.length < g.attributes.position.count * 2) mark.push(0, 2)
+  return g.setAttribute('aMark', new Float32BufferAttribute(mark, 2))
+}
 const clump = (n, spread, make) => mergeGeometries(Array.from({ length: n }, (_, i) =>
   make(i).rotateY(rand() * 6.28).translate(range(-spread, spread), -0.1, range(-spread, spread))))
 const fan = () => {
@@ -194,8 +230,8 @@ const urchin = () => mergeGeometries([
 
 // Paint. kin: tones that some colonies of the species wear instead, and how many. thin: how much sun shines through.
 // tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece. deep: glows by day too, down where the sun does not reach.
-export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'tip', flex = 0, extra = '', tipAt = 0.55, vertexHead = '', move = '', deep = false }) => gouache({
-  flex, vertexHead, move, defines: { DODGES: '' },
+export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'tip', flex = 0, extra = '', tipAt = 0.55, vertexHead = '', head = '', move = '', deep = false }) => gouache({
+  flex, vertexHead, head, move, defines: { DODGES: '' },
   fixed: { uBody: tones(body), uKin: tones(kin[0]), uTip: tones(tip), uLit: { value: new Color(lit) } },
   paint: /* glsl */ `
     light += (vSeed - 0.5) * 0.12 + web * 0.4 + (vGrow - 0.4) * 0.16;
@@ -306,7 +342,17 @@ const KINDS = {
     float mesh = abs(fract(r * 6.0 + wobble * 2.0) - 0.5);
     if (r > rim || (veins > 0.17 && mesh > 0.12)) discard;
     tip = edge(rim - 0.14, r);` }) },
-  kelp: { leafy: true, far: (g) => flat(g, 23, [0, 4, 9, 14, 19, 22]), make: () => clump(5, 0.7, () => ribbon(range(5, 8.5), 0.26, 22, 0.35)), n: 108, size: [0.7, 1.3], paint: () => painted('moss', 'moss', { lit: '#46D890', kin: ['lime', 0.25], thin: 0.45, where: 'smoothstep(0.55, 0.95, fract(vGrow * 5.0 - uTime * 0.16 + vSeed)) * (0.35 + 0.65 * edge(0.55, N.y * 0.5 + 0.5))', flex: 1.5 }) },
+  kelp: { leafy: true, far: (g) => flat(g, 5, [0, 2, 4], g.attributes.aMark.array.indexOf(2) >> 1), make: kelp, n: 108, size: [0.7, 1.3], paint: () => painted('kelp', 'lime', {
+    lit: '#46D890', kin: ['moss', 0.3], thin: 0.45, flex: 1.5, vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', head: 'varying vec2 vMark;',
+    // The leaves flutter, the ends more than the roots.
+    move: 'vMark = aMark; p.y += aMark.x * aMark.x * 0.2 * sin(uTime * 1.4 - aMark.x * 2.2 + position.y * 2.3 + instanceMatrix[3].x);',
+    // Wrinkles across the leaf, a pale rib along it, and floats the light shines through.
+    extra: `
+      float leaf = step(0.001, vMark.x) * step(vMark.y, 1.5), far = abs(vMark.y);
+      light += leaf * (near * 0.09 * sin(vMark.x * 34.0 - far * 5.0) * smoothstep(0.1, 0.5, far) + 0.1 * (vMark.x - 0.4));
+      tip = max(step(1.5, vMark.y), leaf * max(0.7 * smoothstep(0.7, 1.0, far), 0.5 * (1.0 - smoothstep(0.05, 0.14, far))));`,
+    where: 'max(step(1.5, vMark.y) * 1.3, 0.7 * smoothstep(0.55, 0.95, fract(vGrow * 5.0 - uTime * 0.16 + vSeed)))',
+  }) },
   grass: { leafy: true, far: (g) => flat(g, 6, [0, 3, 5]), make: () => clump(9, 0.5, () => ribbon(range(0.6, 1.4), 0.05, 5, 0.08)), n: 1500, light: true, size: [0.8, 1.6], paint: () => painted('moss', 'moss', { lit: '#5FE8A0', kin: ['lime', 0.3], thin: 0.35, where: 'edge(0.8, vGrow) * 0.6', flex: 0.35 }) },
   bush: { leafy: true, make: bush, n: 230, patch: [7, 2.2], ship: 16, light: true, size: [0.8, 1.7], paint: () => painted('ruby', 'coral', { lit: '#FF6A78', thin: 0.4, where: 'tip * 0.6', flex: 0.5, tipAt: 0.8 }) },
   lettuce: { leafy: true, far: 0.22, make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'lime', { lit: '#8CFF9A', thin: 0.35, where: 'edge(0.9, vGrow)', flex: 0.3 }) },
@@ -419,10 +465,10 @@ export function lighten(o) {
   o.userData.shapes = [g, lighter.get(g)]
 }
 
-// Blades from afar: no fold down the middle, and bent only at these of their rings.
-function flat(g, rings, kept) {
+// Blades from afar: no fold down the middle, and bent only at these of their rings. end: where the blades end and something else begins.
+function flat(g, rings, kept, end = g.attributes.position.count) {
   const index = [], light = new BufferGeometry()
-  for (let at = 0; at < g.attributes.position.count; at += rings * 3) for (let i = 1; i < kept.length; i++) {
+  for (let at = 0; at < end; at += rings * 3) for (let i = 1; i < kept.length; i++) {
     const a = at + kept[i - 1] * 3, b = at + kept[i] * 3
     index.push(a, a + 2, b, a + 2, b + 2, b)
   }
