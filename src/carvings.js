@@ -99,7 +99,7 @@ const paint = () => gouache({
 let material = null
 export const carving = () => (material ??= paint())
 // How far away a lighter shape will do, see lighten in reef.js.
-const SWAP = { ram: 45, stern: 35, pediment: 35, throne: 30 }
+const SWAP = { ram: 45, stern: 35, pediment: 35, throne: 30, skull: 38 }
 const hung = (name) => Object.assign(new Mesh(new BufferGeometry(), carving()), { name, userData: { swap: SWAP[name], line: name === 'ram' ? 2 : -1 } })
 // One half and its image in the mirror.
 export const halves = (name, x, y, z) => [1, -1].map((s) => { const half = hung(name); half.position.set(x, y, z); half.scale.x = s; return half })

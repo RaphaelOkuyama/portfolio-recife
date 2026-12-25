@@ -3,7 +3,7 @@ import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, Float32BufferAttribute
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { carving, halves } from './carvings.js'
 import { gouache, SIGHT, SOFT, tones } from './gouache.js'
-import { ball, block, both, build, indexed, lathe, part, piece, sweep, V, withGrow } from './shapes.js'
+import { ball, block, both, build, curve, indexed, lathe, part, piece, sweep, V, withGrow } from './shapes.js'
 import { BONES, chimneys, colliders, floor, random, TEMPLE } from './world.js'
 
 const { lerp } = MathUtils
@@ -293,40 +293,83 @@ function vents() {
   return all
 }
 
-// Lies on its belly along x, head toward the way of the visitor.
+// A bone along a curve, rounded at both ends. thick(t): half its width there, first along flat and then across it.
+function bone(points, flat, thick, n = 10, sides = 7) {
+  const line = curve(points, n), pos = [], grow = [], index = [], T = V(), A = V(), B = V()
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, end = Math.sqrt(Math.max(0, 1 - Math.abs(t * 2 - 1) ** 12)), [a, b] = thick(t)
+    T.copy(line[Math.min(n, i + 1)]).sub(line[Math.max(0, i - 1)]).normalize()
+    A.copy(flat).addScaledVector(T, -flat.dot(T)).normalize()
+    B.crossVectors(T, A)
+    for (let j = 0; j <= sides; j++) {
+      const q = (j / sides) * Math.PI * 2, x = Math.cos(q) * a * end, y = Math.sin(q) * b * end, k = i * (sides + 1) + j, below = k - sides - 1
+      pos.push(line[i].x + A.x * x + B.x * y, line[i].y + A.y * x + B.y * y, line[i].z + A.z * x + B.z * y)
+      grow.push(Math.abs(t * 2 - 1))
+      if (i && j) index.push(below - 1, below, k - 1, below, k, k - 1)
+    }
+  }
+  return build(pos, grow, index)
+}
+// The bones of a whale on its belly along x, the skull toward the way of the visitor. Where ribs are gone one can swim under its back.
 function bones() {
-  const L = 19, parts = [], y0 = (x) => floor(BONES[0] + x, BONES[1])
-  const spine = (t) => { const x = lerp(-L / 2, L / 2 - 5, t); return V(x, y0(x) + 0.5 + 2.3 * Math.sin(Math.min(1, t * 1.25 + 0.1) * Math.PI * 0.72), Math.sin(t * 4) * 0.35) }
-  for (let i = 0; i < 30; i++) {
-    const t = i / 29, p = spine(t), r = lerp(0.14, 0.34, Math.sin(Math.min(1, t * 1.1 + 0.12) * Math.PI * 0.7))
-    parts.push(ball(r, p.x, p.y, p.z, 0.8, 1, 1, 9), sweep([p, V(p.x - r, p.y + r * 2.6, p.z)], (k) => r * 0.42 * (1.1 - k), 5))
+  const parts = [], sand = (x, z = 0) => floor(BONES[0] + x, BONES[1] + z), X = V(1, 0, 0), Z = V(0, 0, 1)
+  // Its back, from the end of the tail to the neck: along x, over the sand, and to the side.
+  const back = curve([[-10.8, 0.1, 1.1], [-8.6, 0.36, 0.35], [-6.2, 0.95, -0.15], [-3.8, 2.05, -0.15], [-1.4, 3.05, 0], [1.2, 3.45, 0.08], [3.2, 3.15, 0.04], [4.6, 2.2, 0], [5.35, 1.3, 0]], 33).map((p) => p.setY(p.y + sand(p.x, p.z)))
+  back.forEach((p, i) => {
+    const t = i / 33, size = 0.13 + 0.27 * Math.sin(Math.PI * Math.min(1, t * 0.8 + 0.06)) ** 0.8, sides = t < 0.3 ? 8 : 12, long = size * 0.92
+    // A spool, a blade on its back that leans toward the tail, a wing to each side, and a small fork under the tail.
+    const one = [
+      lathe([[0, -0.5], [0.85, -0.5], [1, -0.4], [0.76, -0.12], [0.76, 0.12], [1, 0.4], [0.85, 0.5], [0, 0.5]].map(([r, h]) => [r * size, h * long * 1.15]), sides).rotateZ(-Math.PI / 2),
+      bone([[0, size * 0.5, 0], [-size * 0.35, size * 1.7, 0], [-size * 0.95, size * (2 + 1.5 * Math.sin(Math.PI * t)), 0]], X, (k) => [size * (0.42 - 0.1 * k), size * (0.16 - 0.05 * k)], 5, 6),
+      ...both((s) => bone([[0, 0, s * size * 0.6], [-size * 0.15, size * 0.12, s * size * 1.7], [-size * 0.3, -size * 0.05, s * size * (1.9 + t)]], X, (k) => [size * (0.4 - 0.12 * k), size * 0.12], 5, 6)),
+      ...(t < 0.4 && t > 0.08 ? [bone([[0, -size * 0.8, 0], [-size * 0.3, -size * 1.9, 0]], X, () => [size * 0.22, size * 0.1], 4, 5)] : []),
+    ]
+    const ahead = back[Math.min(33, i + 1)].clone().sub(back[Math.max(0, i - 1)]).normalize()
+    for (const g of one) parts.push(g.rotateZ(Math.asin(ahead.y)).rotateY(-Math.atan2(ahead.z, ahead.x)).translate(p.x, p.y, p.z))
+    if (i % 2 === 0) solid(V(BONES[0] + p.x, p.y, BONES[1] + p.z), Math.max(0.45, size * 1.6))
+  })
+  // The ribs hang from the back and end in the sand. Two pairs are gone, some are broken, and one lies next to them.
+  for (let i = 0; i < 12; i++) for (const s of [1, -1]) {
+    if (i === 5 || i === 6 || i * s === -9) continue
+    const p = back[17 + i], wide = 0.72 + 0.28 * Math.sin(((i + 2) / 14) * Math.PI), down = p.y - sand(p.x, s * 2.2 * wide), broken = i * s === 8 || i * s === -2
+    const path = [[0, -0.06, 0.24], [-0.05, 0.12, 0.8], [-0.2, -0.32, 1.7], [-0.45, -down * 0.45, 2.3], [-0.75, -down * 0.78, 2.22], [-1, -down * 1.06, 1.85]].slice(0, broken ? 4 : 6)
+    for (const [x, y, z] of path.slice(2, 5)) solid(V(BONES[0] + p.x + x, p.y + y, BONES[1] + p.z + s * z * wide), 0.2)
+    parts.push(bone(path.map(([x, y, z]) => [p.x + x, p.y + y, p.z + s * z * wide]), X, (t) => [0.13 + 0.05 * Math.sin(t * 3.2) - 0.03 * t, 0.075 - 0.02 * t], broken ? 9 : 13, 7))
   }
-  for (let i = 0; i < 11; i++) for (const s of [-1, 1]) {
-    // A few ribs are broken or gone.
-    if ((i * 7 + (s > 0 ? 3 : 0)) % 13 === 5) continue
-    const t = 0.42 + i * 0.053, p = spine(t), w = 1.9 * Math.sin((i + 2.5) / 14 * Math.PI) ** 0.6, cut = (i * 5 + s) % 7 === 3 ? 0.6 : 1
-    const path = [0, 0.25, 0.5, 0.75, 1].map((k) => { const a = k * cut * 2.5; return V(p.x - 0.7 * k * cut, Math.max(p.y - (1 - Math.cos(a)) * 1.35, y0(p.x) - 0.35), p.z + s * Math.sin(a * 0.86) * w) })
-    parts.push(sweep(path, (k) => 0.15 * (1.1 - 0.6 * k), 6))
-  }
-  const h = L / 2 - 4.6, y = y0(h + 2) + 0.1
-  parts.push(ball(1.25, h + 0.3, y + 1.35, 0, 0.95, 0.85, 1.15, 16))
-  for (const s of [-1, 1]) {
-    parts.push(sweep([V(h + 0.6, y + 1.7, s * 0.9), V(h + 2.6, y + 1.75, s * 0.75), V(h + 4.6, y + 1.1, s * 0.3), V(h + 5.8, y + 0.4, s * 0.05)], (t) => 0.36 - 0.24 * t, 8))
-    parts.push(sweep([V(h, y + 0.4, s * 1.35), V(h + 1.8, y + 0.25, s * 1.9), V(h + 4, y + 0.2, s * 1.35), V(h + 5.7, y + 0.15, s * 0.35)], (t) => 0.27 - 0.14 * t, 8))
-  }
-  for (let x = -L / 2; x < L / 2; x += 1.3) solid(V(BONES[0] + x, y0(x) + 1.6, BONES[1]), 1.2)
-  const mesh = new Mesh(mergeGeometries(parts), gouache({
-    fixed: { uTone: tones('foam'), uOld: tones('sand'), uMoss: tones('moss') },
+  parts.push(bone([[-0.4, sand(-0.4, 3) + 0.05, 3.1], [0.7, sand(0.7, 3.4) + 0.16, 3.5], [2, sand(2, 3.2) + 0.12, 3.2], [2.8, sand(2.8, 2.7) + 0.04, 2.7]], Z, () => [0.14, 0.07], 11, 7))
+  // What is left of a flipper.
+  for (const [k, [x, z]] of [[1.9, 2.9], [2.6, 3.05], [3.2, 2.85], [3.05, 3.4], [2.5, 3.6]].entries()) parts.push(bone([[x + 1, sand(x + 1, z) + 0.06, z], [x + 1 + (k ? 0.45 : 0.6), sand(x + 1.5, z) + 0.07, z + (k - 2) * 0.09]], Z, (t) => [(k ? 0.06 : 0.13) * (1 + Math.abs(t - 0.5)), 0.06], 6, 6))
+  const geometry = mergeGeometries(parts), material = gouache({
+    side: FrontSide,
+    defines: { CARVED: '' },
+    fixed: { uTone: tones('foam'), uOld: tones('sand'), uMoss: tones('moss'), uRust: tones('horn') },
+    vertexHead: 'attribute float aShade; varying float vShade;',
+    move: 'vShade = aShade;',
+    head: `varying float vShade; ${SOFT}`,
     paint: /* glsl */ `
-      light += (noise(vWorld * vec3(3.0, 5.0, 3.0)) - 0.5) * 0.22 + 0.06;
-      col = mix(threeTones(uTone, light), threeTones(uOld, light), 0.45);
-      col = mix(col, threeTones(uMoss, light), edge(0.76, N.y * 0.35 + noise(vWorld * 1.6) * 0.75));
-      glow = col * 0.1 + max(colonies(vWorld * 1.6) * 0.5, sparks(vWorld * 3.0, vWorld));
+      ${SIGHT}
+      float fine = noise(vWorld * 15.0), mid = noise(vWorld * 4.3), broad = noise(vWorld * 1.3), hollow = 1.0 - vShade;
+      light = light * mix(0.35, 0.95, vShade) - 0.02 + (fine - 0.5) * 0.08 + (mid - 0.5) * 0.18 + web * 0.2;
+      // Ivory in the light, brown in the hollows and at the ends, where the bone is all pores.
+      col = mix(soft3(uOld, light + 0.08), soft3(uTone, light), smoothstep(0.35, 0.8, light + (broad - 0.5) * 0.5));
+      float ends = smoothstep(0.55, 1.0, vGrow + (mid - 0.5) * 0.7);
+      col = mix(col, soft3(uRust, light + 0.1), min(0.8, hollow * 0.75 + 0.3 * ends + 0.35 * smoothstep(0.5, 0.75, broad * 0.6 + mid * 0.4)));
+      col *= 1.0 - 0.35 * ends * smoothstep(0.42, 0.26, fine);
+      // The long seams of the skull.
+      float seam = noise(vWorld * vec3(0.9, 5.5, 5.5));
+      col *= 1.0 - 0.4 * step(${(BONES[0] + 5.8).toFixed(1)}, vWorld.x) * (1.0 - smoothstep(0.0, 0.035, abs(seam - 0.5))) * smoothstep(0.4, 0.6, mid);
+      float green = N.y * 0.3 + broad * 0.5 + mid * 0.25 + (fine - 0.5) * 0.3;
+      col = mix(col, soft3(uMoss, light * 0.7 + (green - 0.75) * 0.9), smoothstep(0.76, 0.84, green) * 0.85);
+      glow = col * 0.08 + max(colonies(vWorld * 1.6) * 0.5, sparks(vWorld * 3.0, vWorld));
     `,
-  }))
-  mesh.position.set(BONES[0], 0, BONES[1])
-  mesh.name = 'bones'
-  return mesh
+  })
+  geometry.setAttribute('aShade', new Float32BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(1), 1))
+  const skull = halves('skull', 5.5, sand(8.4) - 0.12, 0)
+  for (const half of skull) { half.material = material; half.rotation.y = Math.PI / 2 }
+  for (const [x, y, r] of [[6, 1, 1.3], [7.4, 1, 1.35], [8.8, 0.6, 1.2], [10.2, 0.4, 0.9], [11.4, 0.25, 0.5]]) solid(V(BONES[0] + x, sand(x) + y, BONES[1]), r)
+  const rest = Object.assign(new Mesh(geometry, material), { name: 'bones', userData: { swap: 45 } }), group = new Group().add(rest, ...skull)
+  group.position.set(BONES[0], 0, BONES[1])
+  return group
 }
 
 export const createDeep = () => new Group().add(temple(), vents(), bones())

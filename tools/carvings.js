@@ -3,7 +3,7 @@
 // Kinds: 0 white paint, 1 horn, 2 ink, 3 gold, 4 pearl, 5 the lamp, 6 iron, 7 eyes, 8 golden scales, 9 marble, 10 marble scales; 11, masonry, is for deep.js. On horn, iron, eyes and scales aGrow says
 // how far along (or out from the middle) a point is and aMore how far around; on the rest aMore is how open it is to the lamp.
 import { LANTERN, LIST, prow, RAM, RINGS, seat } from '../src/anatomy.js'
-import { abs, add, bake, bare, bead, clamp, cos, cross, distanceTo, dot, egg, exp, fin, floor, fresh, heading, hypot, join, lerp, max, mesh, min, mix, pair, PI, pipe, reseed, rope, round, sin, skin, smooth, soft, sqrt, sub, through, turned, unit, uphill, weave } from './clay.js'
+import { abs, add, bake, bare, bead, clamp, cos, cross, distanceTo, dot, egg, exp, fin, floor, fresh, heading, hypot, join, lerp, max, mesh, min, mix, only, pair, PI, pipe, reseed, rope, round, sin, skin, smooth, soft, sqrt, sub, through, turned, unit, uphill, weave } from './clay.js'
 
 const WHITE = 0, HORN = 1, INK = 2, GOLD = 3, PEARL = 4, LAMP = 5, IRON = 6, EYE = 7, GILT = 8, STONE = 9, SCALES = 10
 const WHOLE = [HORN, IRON, EYE, GILT, SCALES], plain = { grow: () => 0 }
@@ -268,5 +268,37 @@ export function throne() {
   const box = (a, b, c, w, h, d) => ({ k: 0.02, kind: STONE, at: [a, b, c], reach: hypot(w, h, d), d: (x, y, z) => max(abs(x - a) - w, abs(y - b) - h, abs(z - c) - d) })
   const shell = { k: 0.03, kind: STONE, at: BACK.out([0, 0.5, 0]), reach: 1.7, d(x, y, z) { const p = BACK.into([x, y, z]); return max(hypot(p[0], p[1] - 0.5) - 0.56, abs(p[2] - 0.05) - 0.06) * BACK.k } }
   bake(out, distanceTo([...solids.map(put(ARM)), ...line, shell, egg(add(TOP, [0, 1, 0], 0.27), [0.22, 0.22, 0.22], 0.01), box(0, 0.42, -0.24, 0.92, 0.42, 0.96), box(1.05, 0.38, -0.41, 0.16, 0.38, 0.79), box(0, -0.2, 0, 3, 0.2, 3)], 0.05, 0.7), 0.05, 1.8, { lamp: [0, 0.8, 0.6], whole: WHOLE })
+  return out
+}
+
+// ——— The skull of the whale in the deep, the half on the side of +x with one of its jaws. y from the sand, z from the neck to the snout.
+export function skull() {
+  reseed(64)
+  const out = fresh(), snout = through([[1.5, 1.24], [2.2, 1.14], [3.4, 0.96], [4.8, 0.64], [6.1, 0.3]]), wide = through([[1.5, 1.06], [2.1, 1.02], [3, 0.8], [4.4, 0.48], [5.6, 0.22], [6.1, 0.1]]), thick = through([[1.5, 0.26], [2.4, 0.2], [4.4, 0.13], [6.1, 0.07]])
+  const solids = [
+    // The brain case, the shield behind it that leans forward to a crest, and the two knobs that sat on the neck.
+    egg([0, 1.0, 0.78], [0.98, 0.7, 0.86], 0.25), egg([0, 1.36, 1.05], [0.62, 0.42, 0.72], 0.25), egg([0, 1.62, 1.5], [0.4, 0.16, 0.26], 0.16),
+    ...pair((s) => [
+      egg([s * 0.2, 0.8, -0.06], [0.2, 0.25, 0.17], 0.07),
+      // The wing that held the jaw, the bridge under the eye, and the roof over it.
+      rope([[s * 0.7, 0.95, 0.7], [s * 1.2, 0.8, 0.82], [s * 1.5, 0.6, 1.1]], (t) => 0.32 - 0.08 * t, 0.2), rope([[s * 1.5, 0.6, 1.05], [s * 1.56, 0.6, 1.45], [s * 1.4, 0.74, 1.86]], (t) => 0.16 - 0.06 * t, 0.1),
+      egg([s * 0.95, 1.12, 1.84], [0.62, 0.13, 0.34], 0.14), rope([[s * 1.3, 1.08, 1.62], [s * 1.52, 0.98, 1.86], [s * 1.36, 1.0, 2.12]], 0.09, 0.08),
+      // The long bones on both sides of the snout, over its plate.
+      rope([[s * 0.2, 1.5, 1.78], [s * 0.27, 1.36, 2.5], [s * 0.19, 1.1, 3.8], [s * 0.115, 0.74, 5], [s * 0.06, 0.36, 6.12]], (t) => 0.14 - 0.075 * t, 0.05),
+      // The jaw, bowed outward, with the hook its muscle held on to.
+      rope(Array.from({ length: 15 }, (_, i) => smooth([[s * 1.46, 0.44, 1.05], [s * 1.8, 0.33, 2.2], [s * 1.78, 0.27, 3.5], [s * 1.25, 0.22, 5.1], [s * 0.34, 0.2, 6.5]])(i / 14)), through([[0, 0.2], [0.07, 0.27], [0.2, 0.2], [0.55, 0.185], [0.9, 0.13], [1, 0.1]]), 0.03),
+      rope([[s * 1.68, 0.45, 1.72], [s * 1.7, 0.72, 1.95]], (t) => 0.14 - 0.08 * t, 0.12),
+      egg([s * 1.32, 0.82, 1.62], [0.26, 0.17, 0.25], 0.07, WHITE, { cut: true }), egg([s * 0.6, 1.36, 2.35], [0.05, 0.12, 0.1], 0.03, WHITE, { cut: true }), egg([s * 0.5, 1.25, 2.95], [0.04, 0.1, 0.09], 0.03, WHITE, { cut: true }), egg([s * 0.38, 1.08, 3.6], [0.035, 0.1, 0.08], 0.03, WHITE, { cut: true }),
+    ]),
+    { k: 0.12, kind: WHITE, at: [0, 0.75, 3.8], reach: 2.6, d(x, y, z) {
+      const c = clamp(z, 1.5, 6.1), w = wide(c), h = thick(c), X = x / w, Y = (y - snout(c) + 0.1 * X * X) / h, m = hypot(X, Y), n = hypot(X / w, Y / h)
+      return max(n < 1e-9 ? -h : (m * (m - 1)) / n, abs(z - 3.8) - 2.3)
+    } },
+    // The nostrils on top, the groove from there to the tip, and the hole for the spine.
+    egg([0, 1.62, 2.12], [0.15, 0.4, 0.4], 0.08, WHITE, { cut: true }), rope([[0, 1.46, 2.3], [0, 1.24, 3.2], [0, 0.98, 4.2], [0, 0.62, 5.4]], (t) => 0.11 - 0.05 * t, 0.05, WHITE, { cut: true }), egg([0, 0.98, -0.12], [0.13, 0.13, 0.3], 0.04, WHITE, { cut: true }),
+  ]
+  const whole = mesh(solids, 0.09, { detail: 0.5 }), side = (i) => whole.pos[i * 3] > -0.004
+  join(out, only(whole, (a, b, c) => side(a) || side(b) || side(c)))
+  bake(out, distanceTo([...solids, { k: 0.01, kind: WHITE, at: [0, -1, 3], reach: 5, d: (x, y) => y - 0.12 }], 0.06, 0.8), 0.06, 1.8, { lamp: [0, 1, 0], whole: WHOLE })
   return out
 }

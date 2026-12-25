@@ -667,6 +667,8 @@ function scatter(group) {
   for (const { c, r, small } of colliders) if (!small && Math.abs(c.y - floor(c.x, c.z)) < r + 1) take([c.x, c.z, r * 0.85])
   // The broken bow lies among them.
   for (let z = 0; z < 8.5; z += 1.2) { at.set(0, 1, z).applyMatrix4(ship.bow); take([at.x, at.z, 4.6 * Math.sqrt(1 - (z / 9.5) ** 2)]) }
+  // So do the bones of the whale.
+  for (let x = -10; x < 13; x += 2) take([BONES[0] + x, BONES[1], 4])
   garden = []
   const size = ({ name, s, first }) => (first ? 1000 : name === 'grass' ? -1000 : 0) + prints[name][0][3] * s
   // Seen from above once it leans with the ground: its middle moves, and its height shows a little.
