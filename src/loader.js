@@ -1,7 +1,7 @@
 // The first screen fills with water as the reef gets ready. It moves only with transforms, so it stays smooth
 // while the main thread is busy building.
 const loader = document.querySelector('.loader')
-const count = loader.querySelector('b')
+const count = loader?.querySelector('b')
 
 export function progress(share) {
   loader.style.setProperty('--level', share)

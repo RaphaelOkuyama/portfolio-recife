@@ -24,7 +24,10 @@
 </head>
 <body>
   <div class="loader">
-    <p role="status">Filling the sea <b aria-hidden="true">0%</b></p>
+    <div class="wait">
+      <p role="status">Filling the sea <b aria-hidden="true">0%</b></p>
+      <a href="/en/projects/" class="all-work">See projects</a>
+    </div>
     <div class="water" aria-hidden="true">
       <svg class="aka" viewBox="-60 -40 120 80"><path fill="#FFC21A" d="M-18 0C-34-6-40-22-56-24-50-10-50 10-56 24-40 22-34 6-18 0ZM-14-17C-6-34 14-33 24-19L8-14ZM-10 16C-6 29 6 29 12 18Z"/><path fill="#FFC21A" d="M-26 0C-14-19 4-23 22-19 38-16 48-6 52 1 44 13 32 20 16 21-2 21-16 14-26 0Z"/><path fill="#8E3FA8" d="M8-20C32-22 47-9 52 1 44 13 30 20 14 21 24 8 20-8 8-20Z"/><circle cx="36" cy="-4" r="5" fill="#fff"/><circle cx="37" cy="-4" r="3" fill="#0B2A45"/></svg>
       <svg class="wave" viewBox="0 0 2400 80" preserveAspectRatio="none"><path fill="#2FA9B0" d="M0 80V34Q150-10 300 34T600 34 900 34 1200 34 1500 34 1800 34 2100 34 2400 34V80Z"/></svg>
@@ -32,7 +35,6 @@
       <i></i><i></i><i></i><i></i><i></i><i></i>
     </div>
   </div>
-  <noscript><style>.loader { display: none }</style></noscript>
   <canvas id="sea" tabindex="-1" aria-label="Open water with a Brazilian gramma fish that you control"></canvas>
   <div class="dusk" aria-hidden="true"></div>
   <div class="foam" aria-hidden="true"></div>
@@ -41,7 +43,7 @@
     <p>Full-stack developer. My work lives at the bottom of the sea.</p>
     <div>
       <button type="button">Dive in</button>
-      <button type="button" class="all-work">See projects</button>
+      <a href="/en/projects/" class="all-work">See projects</a>
     </div>
   </main>
   <nav class="tools" aria-label="Shortcuts">
@@ -49,6 +51,7 @@
     <button type="button" class="more" aria-expanded="false">More</button>
     <button type="button" id="sound" aria-pressed="false">Sound off</button>
     <button type="button" id="photo">Photo</button>
+    <button type="button" id="fish" aria-label="Change character">Character</button>
     <a href="/" lang="pt-BR" hreflang="pt-BR">Português</a>
   </nav>
   <div class="chart">
@@ -78,12 +81,12 @@
     <h2>How to swim</h2>
     <dl class="by-keys">
       <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>swim</dd></div>
-      <div><dt>Mouse</dt><dd id="look">look around</dd></div>
+      <div><dt>Mouse, arrows</dt><dd id="look">look around</dd></div>
       <div><dt><kbd>Space</kbd></dt><dd>faster; going up, leap</dd></div>
       <div><dt><kbd>Shift</kbd></dt><dd>slower</dd></div>
       <div><dt><kbd>E</kbd></dt><dd>open what is near</dd></div>
       <div><dt><kbd>C</kbd><kbd>V</kbd><kbd>M</kbd></dt><dd>map, see all, sound</dd></div>
-      <div><dt><kbd>F</kbd></dt><dd>photo mode</dd></div>
+      <div><dt><kbd>F</kbd><kbd>P</kbd></dt><dd>photo, change character</dd></div>
       <div><dt><kbd>Esc</kbd></dt><dd>release the mouse</dd></div>
     </dl>
     <dl class="by-touch">

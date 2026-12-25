@@ -1,11 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Matrix4, Vector3 } from 'three'
+import { FrontSide, Matrix4, Vector3 } from 'three'
 import { createSwim, stepSwim, SPEED } from './swim.js'
-import { cave, caveDark, current, edge, EDGE, floor, mounds, outer, pathX, inShip, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
+import { createFish, KINDS } from './fish.js'
+import { cave, caveDark, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
 import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
 import { shared } from './gouache.js'
-import { coarse, createReef } from './reef.js'
+import { CORALS } from './corals.js'
+import { coarse, createReef, sparse } from './reef.js'
+import { cover, FOOT, SAND } from './bed.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createAnimals } from './animals.js'
 import { createFauna } from './fauna.js'
@@ -314,6 +317,41 @@ test('every body wave runs from the head to the tail', async () => {
   for (const w of waves) assert.ok(w.includes('+ p.z'), w)
 })
 
+test('every fish to choose from is whole, has eyes that show and clears the sand', () => {
+  const { mesh, wear } = createFish()
+  for (const [kind, { name }] of Object.entries(KINDS)) {
+    wear(kind)
+    const { position, aInfo } = mesh.geometry.attributes, eyes = []
+    assert.ok(name && position.array.every(Number.isFinite), `${kind} has a broken point`)
+    for (let i = 0; i < position.count; i++) if (aInfo.getX(i) === 2) eyes.push(new Vector3().fromBufferAttribute(position, i))
+    const face = new Vector3().fromArray([0, 1, 2].map((k) => eyes.reduce((sum, p) => sum + [Math.abs(p.x), p.y, p.z][k], 0) / eyes.length))
+    // The skin right where the eye is: a wide head bulges farther a little below it.
+    let skin = 0, away = 0.04
+    for (let i = 0; i < position.count; i++) {
+      const d = Math.hypot(position.getY(i) - face.y, position.getZ(i) - face.z)
+      if (aInfo.getX(i) === 0 && d < away) [skin, away] = [Math.abs(position.getX(i)), d]
+    }
+    assert.ok(Math.max(...eyes.map((p) => Math.abs(p.x))) > skin + 0.005 && face.x < skin, `the eyes of ${kind} are not on its face`)
+    // The water holds a resting fish 1.3 units over the sand, and the lens is 5.4 units behind it.
+    mesh.geometry.computeBoundingBox()
+    const { min, max } = mesh.geometry.boundingBox
+    assert.ok(min.y > -1 && max.z - min.z < 3, `${kind} reaches ${min.y.toFixed(2)} and is ${(max.z - min.z).toFixed(2)} long`)
+  }
+})
+
+test('the wall behind the rim holds the fish instead of lifting it, and the way back is over the top', () => {
+  for (let a = 0; a < 6.28; a += 0.3) {
+    const at = (k) => [Math.cos(a) * EDGE.rx * k, EDGE.z + Math.sin(a) * EDGE.rz * k], [x, z] = at(1.2), top = floor(...at(1.06))
+    const s = createSwim(new Vector3(x, top - 14, z)), home = new Vector3(-Math.cos(a) * EDGE.rx, 0, -Math.sin(a) * EDGE.rz).normalize()
+    run(s, { dir: home, speed: SPEED.fast }, 5, world)
+    assert.ok(Math.abs(s.pos.y - top + 14) < 3 && edge(s.pos.x, s.pos.z) > 1.05, `thrown to ${s.pos.toArray()} at ${a}`)
+    s.pos.set(x, SURFACE - 3, z)
+    s.vel.set(0, 0, 0)
+    run(s, { dir: home, speed: SPEED.fast }, 6, world)
+    assert.ok(edge(s.pos.x, s.pos.z) < 1, `shut out at ${s.pos.toArray()}`)
+  }
+})
+
 test('whoever leaves the bay is brought back to open water, from any side and more than once', () => {
   createReef()
   createDeep()
@@ -329,7 +367,11 @@ test('whoever leaves the bay is brought back to open water, from any side and mo
       let left = 0, held = 0
       while (!escape.holds() && left++ < 60 * 20) { escape.update(1 / 60, true); if (!escape.holds()) stepSwim(s, input, 1 / 60, world) }
       assert.ok(escape.holds(), `no one came at ${a}`)
-      while (escape.holds() && held++ < 60 * 12) escape.update(1 / 60, false)
+      assert.ok(edge(s.pos.x, s.pos.z) > 1.2, `someone came before the open water at ${a}`)
+      while (escape.holds() && held++ < 60 * 12) {
+        escape.update(1 / 60, false)
+        assert.ok(s.pos.y > floor(s.pos.x, s.pos.z), `carried through the rim at ${s.pos.toArray()}`)
+      }
       went.add(escape.god.mesh.visible + ' ' + escape.gulper.mesh.visible)
       assert.ok(held < 60 * 11, `held for ${held / 60} s`)
       assert.ok(edge(s.pos.x, s.pos.z) < 0.86, `left at ${s.pos.toArray()}`)
@@ -351,9 +393,10 @@ test('neither the anglerfish nor Poseidon ever enters the ground, a rock or anyt
     if (hit) assert.fail(`${who} inside ${JSON.stringify(hit)} at ${q.toArray()}, exit ${a}`)
   }
   for (let a = 0; a < 6.28; a += 0.13) {
-    const s = createSwim(new Vector3(Math.cos(a) * EDGE.rx * 0.955, 0, EDGE.z + Math.sin(a) * EDGE.rz * 0.955)), look = { yaw: 0, pitch: 0 }
-    s.pos.y = Math.min(SURFACE - 2, floor(s.pos.x, s.pos.z) + 2 + (a * 7) % 9)
-    const escape = createEscape({ swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, lure: none, gulp: none, blow: none, splash: none }, dusk: { style: {} }, calm: () => false })
+    // Every other one leaves by diving along the wall.
+    const deep = Math.round(a / 0.13) % 2, k = deep ? 1.17 : 1.255
+    const s = createSwim(new Vector3(Math.cos(a) * EDGE.rx * k, deep ? -42.5 : 12 - (a * 29) % 54, EDGE.z + Math.sin(a) * EDGE.rz * k)), look = { yaw: 0, pitch: 0 }
+    const escape = createEscape({ swim: s, look, rig: { focus: new Vector3() }, sea: { bubble: none, burst: none }, sound: { deep: none, lure: none, gulp: none, blow: none, splash: none }, dusk: { style: {} }, calm: () => false, wide: () => (Math.round(a / 0.13) % 3 ? 1 : 0.36) })
     escape.arm(sculpt)
     const { holds, update, gulper, god, flesh } = escape
     update(0.05, true)
@@ -415,6 +458,61 @@ test('every project card has a drawing and a recording that exists', async () =>
   }
 })
 
+test('the page with every project arrives with its words written, in both languages', async () => {
+  const { execFileSync } = await import('node:child_process')
+  for (const lang of ['pt-BR', 'en']) {
+    const page = execFileSync(process.execPath, ['tools/page.js', lang], { encoding: 'utf8' })
+    for (const p of projects) assert.ok(page.includes(`id="${p.id}"`) && p.links.every(([, url]) => page.includes(`href="${url}"`)), `${p.id}, ${lang}`)
+    assert.ok(page.includes(lang === 'en' ? 'Skills' : 'Habilidades') && !/undefined|\[object/.test(page), lang)
+  }
+})
+
+test('the picture of the floor agrees with the ground and knows what stands on it', () => {
+  createReef()
+  const read = (x, z) => cover.subarray(((z - SAND.z0) * (SAND.x * 2 + 1) + x + SAND.x) * 4).subarray(0, 4)
+  for (const m of [...mounds, ...outer]) {
+    const x = Math.round(m.x), z = Math.round(m.z), [height, rock] = read(x, z)
+    assert.ok(Math.abs(height - floor(x, z)) < 1e-3 && Math.abs(rock - rockiness(x, z)) < 1e-3 && rock > 0.5, `rock at ${x}, ${z}`)
+  }
+  const standing = world.colliders.filter(({ c, r }) => r >= 1 && Math.abs(c.y - floor(c.x, c.z)) < r * 0.5)
+  assert.ok(standing.length > 20 && standing.every(({ c }) => read(Math.round(c.x), Math.round(c.z))[FOOT] > 0.5), 'something stands on lit ground')
+})
+
+test('no coral stands on another', () => {
+  const reef = createReef()
+  // Seen from above, each one marks the squares of 15 cm that its own points cover. One square between two neighbours is only their border.
+  const m = new Matrix4(), p = new Vector3(), covered = new Map(), shared = new Map()
+  let id = 0
+  for (const mesh of reef.children) {
+    if (!mesh.isInstancedMesh || mesh.name.endsWith('far') || mesh.name === 'grass') continue
+    const at = mesh.geometry.attributes.position, step = Math.ceil(at.count / 400)
+    for (let i = 0; i < mesh.count; i++, id++) {
+      mesh.getMatrixAt(i, m)
+      const mine = new Set()
+      for (let k = 0; k < at.count; k += step) {
+        // Kelp sways far above its neighbours: only its foot counts.
+        if (p.fromBufferAttribute(at, k).y > 3.3) continue
+        p.applyMatrix4(m)
+        mine.add(Math.floor(p.x / 0.15) * 10000 + Math.floor(p.z / 0.15))
+      }
+      for (const square of mine) {
+        const other = covered.get(square), pair = other && `${other} and ${mesh.name} ${id}`
+        if (pair) shared.set(pair, (shared.get(pair) ?? 0) + 1)
+        covered.set(square, `${mesh.name} ${id}`)
+      }
+    }
+  }
+  assert.ok(id > 2500, `only ${id} plants`)
+  let high = 0
+  for (const mesh of reef.children) if (mesh.isInstancedMesh) for (let i = 0; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, m)
+    p.setFromMatrixPosition(m)
+    if (Math.abs(p.z - NAME_Z) < 2 && Math.abs(p.x) < 21 && p.y > floor(p.x, p.z) + 1) high++
+  }
+  assert.ok(high > 5, `only ${high} corals on the letters`)
+  assert.deepEqual([...shared].filter(([, n]) => n > 1), [])
+})
+
 test('distant corals keep their size with far fewer triangles', () => {
   const reef = createReef()
   for (const [name, cell] of [['staghorn', 0.2], ['anemone', 0.2], ['pillars', 0.24]]) {
@@ -422,5 +520,71 @@ test('distant corals keep their size with far fewer triangles', () => {
     light.computeBoundingSphere()
     assert.ok(light.index.count > 90 && light.index.count < g.index.count * 0.6, `${name}: ${light.index.count} of ${g.index.count}`)
     assert.ok(Math.abs(light.boundingSphere.radius - g.boundingSphere.radius) < cell, name)
+  }
+})
+
+test('what is heavy has a lighter shape from afar, of the same size, with every paint apart and thin lines whole', () => {
+  const g = createDeep().getObjectByName('temple').geometry, light = sparse(g, 0.11, 3)
+  const paints = ({ index, attributes: { aPart } }) => {
+    const found = {}
+    for (let i = 0; i < index.count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => aPart.getX(index.getX(i + k)))
+      assert.ok(a === b && b === c, 'two paints in one triangle')
+      found[a] = (found[a] ?? 0) + 1
+    }
+    return found
+  }
+  const all = paints(g), few = paints(light)
+  assert.deepEqual(Object.keys(few), Object.keys(all))
+  assert.ok(few[3] === all[3] && light.index.count < g.index.count * 0.5, `${light.index.count} of ${g.index.count}`)
+  for (const h of [g, light]) h.computeBoundingBox()
+  for (const end of ['min', 'max']) assert.ok(light.boundingBox[end].distanceTo(g.boundingBox[end]) < 0.2, end)
+})
+
+test('every sculpture that arrives is whole and has its place, and the octopus lies on its rock', () => {
+  const arrive = (file) => Object.fromEntries(pieces(new Uint8Array(gunzipSync(readFileSync(`src/${file}.bin`))))), waiting = new Set()
+  for (const group of [createWreck().group, createDeep()]) group.traverse((o) => waiting.add(o.name))
+  const carvings = arrive('carvings'), herd = arrive('animals')
+  for (const [name, { index, attributes }] of Object.entries({ ...sculpt, ...carvings, ...herd })) assert.ok(index.count > 0 && index.array.every((i) => i < attributes.position.count), name)
+  for (const name of ['ram', 'stern', 'pediment', 'throne']) assert.ok(carvings[name] && waiting.has(name), name)
+  const animals = createAnimals()
+  animals.arm(herd)
+  const den = animals.group.getObjectByName('octopus'), at = new Vector3(), { position, aPart } = den.geometry.attributes
+  den.updateMatrixWorld()
+  let low = Infinity
+  for (let i = 0; i < position.count; i++) if (aPart.getX(i) === 0) { at.fromBufferAttribute(position, i).applyMatrix4(den.matrixWorld); low = Math.min(low, at.y - floor(at.x, at.z)) }
+  assert.ok(low > -0.45 && low < 0.25, `the octopus is ${low.toFixed(2)} from the ground`)
+})
+
+test('the twelve corals grow from the start of the path to the ship, clear of what there is to read', () => {
+  const { places } = createWreck(), m = new Matrix4(), reef = createReef()
+  for (const [name, { size }] of Object.entries(CORALS)) {
+    const mesh = reef.getObjectByName(name), light = reef.getObjectByName(`${name}, far`).geometry
+    const spots = Array.from({ length: mesh.count }, (_, i) => { mesh.getMatrixAt(i, m); return [new Vector3().setFromMatrixPosition(m), m.getMaxScaleOnAxis()] })
+    assert.ok(spots.length >= 20 && spots.some(([p]) => p.z < 24) && spots.some(([p]) => p.y > floor(p.x, p.z) + 1.5), `${name}: ${spots.length}, too few, none at the start or none on the ship`)
+    for (const [p, s] of spots) {
+      assert.ok(edge(p.x, p.z) < 1 && s < size[1] + 1e-6 && p.y > floor(p.x, p.z) - 0.1, `${name} stands outside the bay or in the ground`)
+      for (const { id, pos } of places) assert.ok(pos.distanceTo(p) > s + 0.5, `${name} covers ${id}`)
+    }
+    light.computeBoundingSphere()
+    assert.ok(light.index.count < mesh.geometry.index.count * 0.6 && Math.abs(light.boundingSphere.radius - mesh.geometry.boundingSphere.radius) < 0.1, `${name} changes size with distance`)
+  }
+})
+
+test('shapes drawn from the front alone have no piece turned inside out', () => {
+  const closed = createReef().children.filter((o) => o.isInstancedMesh && o.material.side === FrontSide && !o.name.endsWith('far'))
+  assert.ok(closed.length > 20)
+  for (const { name, geometry: { index: { array: index }, attributes: { position } } } of closed) {
+    // Points joined by triangles make a piece. What it wraps, seen from its middle, is below zero when its faces look inward.
+    const up = Array.from({ length: position.count }, (_, i) => i), root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i }
+    for (let i = 0; i < index.length; i += 3) for (const k of [1, 2]) up[root(index[i])] = root(index[i + k])
+    const pieces = {}, at = (i) => new Vector3().fromBufferAttribute(position, i)
+    for (const i of index) (pieces[root(i)] ??= []).push(at(i))
+    for (const corners of Object.values(pieces)) {
+      const middle = corners.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(corners.length)
+      let wrapped = 0
+      for (let i = 0; i < corners.length; i += 3) { const [a, b, c] = corners.slice(i, i + 3).map((p) => p.clone().sub(middle)); wrapped += a.dot(b.cross(c)) }
+      assert.ok(wrapped > -1e-6, `a piece of ${name} is inside out`)
+    }
   }
 })

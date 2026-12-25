@@ -1,6 +1,6 @@
 # Portfólio subaquático
 
-Portfólio de Raphael Okuyama, desenvolvedor full-stack. O visitante é Aka, um peixe grama-brasileiro, e nada por um recife em 3D onde cada lugar guarda um projeto.
+Portfólio de Raphael Okuyama, desenvolvedor full-stack. O visitante é Aka, um peixe, e nada por um recife em 3D onde cada lugar guarda um projeto. Aka começa como grama-brasileiro e pode virar outros cinco peixes ou um axolote rosa.
 
 **[Mergulhar](https://portfolio-recife.vercel.app)** · **[In English](https://portfolio-recife.vercel.app/en/)**
 
@@ -9,7 +9,8 @@ Portfólio de Raphael Okuyama, desenvolvedor full-stack. O visitante é Aka, um 
 - Tudo é gerado em código: animais, corais, navio e texturas. Nenhum modelo 3D foi baixado.
 - Three.js e JavaScript, sem framework e sem biblioteca de física.
 - A qualidade se ajusta sozinha à velocidade do aparelho, e "reduzir movimento" é respeitado.
-- Quem não quer nadar lê tudo em "Ver tudo". Sem WebGL, essa página abre direto.
+- Relevo do chão, grama, luz dentro da água e brilho noturno são calculados pela placa de vídeo.
+- Quem não quer nadar lê tudo em [Ver projetos](https://portfolio-recife.vercel.app/projetos/), uma página que abre mesmo sem 3D e sem JavaScript.
 
 ## Rodar
 

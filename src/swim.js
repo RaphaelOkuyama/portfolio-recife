@@ -114,7 +114,17 @@ function substep(s, { dir, speed, twirl = true }, dt, world) {
 }
 
 function collide(s, dt, { floor, ceiling, surface, boundary, colliders }) {
-  const low = floor(s.pos.x, s.pos.z)
+  let low = floor(s.pos.x, s.pos.z)
+  if (s.pos.y < low + 1.3) {
+    const { x, z } = s.pos, up = away.set(floor(x + 0.5, z) - floor(x - 0.5, z), 0, floor(x, z + 0.5) - floor(x, z - 0.5)).length()
+    // Steeper than any rock of the bay: this is the wall behind the rim, and a wall holds instead of lifting.
+    if (up > 3) {
+      away.divideScalar(up)
+      s.pos.addScaledVector(away, -Math.min(1, (low + 1.3 - s.pos.y) / up))
+      s.vel.addScaledVector(away, -Math.max(0, s.vel.dot(away)))
+      low = floor(s.pos.x, s.pos.z)
+    }
+  }
   // Soft cushion first, hard stop behind it.
   s.vel.y += Math.max(0, low + 1.3 - s.pos.y) * 45 * dt
   const top = s.pos.y - ceiling + 1

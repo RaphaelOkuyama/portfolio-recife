@@ -1,5 +1,6 @@
 import { Color, Data3DTexture, DoubleSide, LinearFilter, MathUtils, Matrix4, RedFormat, RepeatWrapping, ShaderMaterial, UniformsGroup, Vector2, Vector3, Vector4 } from 'three'
-import { cave, current, EDGE, inShip, random, START, SURFACE } from './world.js'
+import { LANTERN } from './anatomy.js'
+import { cave, current, EDGE, inShip, random, ship, START, SURFACE } from './world.js'
 
 export const PALETTE = {
   purple: ['#4A1C74', '#8E3FA8', '#C07AD6'],
@@ -23,14 +24,18 @@ export const PALETTE = {
   azure: ['#123C8C', '#2F74D0', '#8DBBF0'],
   stone: ['#46586B', '#7D92A3', '#C3D0D6'],
   ink: ['#10192B', '#22304A', '#48597A'],
+  iron: ['#171E28', '#3B4652', '#8E9BA4'],
   flesh: ['#33272A', '#AD7A5A', '#F2CDA2'],
   beard: ['#263B49', '#7E98A0', '#E6EEE8'],
   bronze: ['#3A2410', '#A06A22', '#FFD987'],
-  linen: ['#0B2340', '#1F6585', '#8CD2CE'],
+  murex: ['#1E0B33', '#6A2470', '#C98AC4'],
+  mauve: ['#4B2B66', '#A56CB4', '#EBC4E4'],
+  mint: ['#2FA57C', '#7DF0BF', '#EFFFF6'],
   hide: ['#0B0C10', '#2F2725', '#7C6455'],
   bars: ['#050609', '#17171C', '#3E3638'],
   lips: ['#1C0F12', '#54302F', '#9A6A5C'],
   gullet: ['#24060F', '#75202F', '#C86A68'],
+  horn: ['#3C282B', '#8E6B5F', '#DDBDA2'],
   plankton: '#B9F5D0',
 }
 
@@ -77,7 +82,7 @@ export const shared = {
   uFlash: { value: 0 },
   uMurk: { value: 0 }, // 1 while the only light in the sea is the one the anglerfish carries
   uLure: { value: new Vector4(0, 999, 0, 0) }, // where that light is and how strong
-  uMask: { value: 0 }, // 1 while alpha carries the glow for the bloom
+  uMask: { value: 0 }, // 1 while alpha carries the glow for the bloom and the distance for the light in the water, see signal()
   uPlankton: { value: new Color(PALETTE.plankton) },
 }
 
@@ -113,12 +118,60 @@ export const FISHY = /* glsl */ `
   }
 `
 
+// Pieces of one shape that are painted apart: each vertex carries the number of its own, vPart in the paint. See piece in shapes.js.
+export const PART = { vertexHead: 'attribute float aPart; varying float vRaw;', move: 'vRaw = aPart;' }
+export const PART_IN = 'varying float vRaw;\n#define vPart floor(vRaw + 0.5)\n'
+// Three tones without edges, for what is looked at from close by.
+export const SOFT = 'vec3 soft3(vec3 t[3], float l) { return mix(mix(t[0] * 0.55, t[1], smoothstep(0.08, 0.55, l)), t[2], smoothstep(0.5, 1.0, l)); }'
+// Old white stone, veined and overgrown. damp: 1 where moss likes to begin, in joints and corners. Its w is 1 inside a crack, where tiny
+// things live. Wants SOFT before it.
+export const MARBLE = /* glsl */ `
+  vec4 marble(vec3 pale[3], vec3 dark[3], vec3 moss[3], vec3 N, float light, float damp) {
+    float fine = noise(vWorld * 5.0), broad = noise(vWorld * 1.1);
+    light += (noise(vWorld * vec3(2.0, 5.0, 2.0)) - 0.5) * 0.14;
+    // Veins run one way through the whole quarry, bent here and there, and fade in and out.
+    vec3 q = vec3(dot(vWorld, vec3(0.72, 0.52, 0.46)), dot(vWorld, vec3(-0.6, 0.8, 0.04)) * 0.24, dot(vWorld, vec3(-0.35, -0.3, 0.89)) * 0.24) * 1.3;
+    float vein = abs(noise(q + vec3(broad * 1.5, 0.0, 9.0)) - 0.5) + fine * 0.025 + 0.09 * smoothstep(0.45, 0.62, broad);
+    vec3 c = mix(soft3(dark, light + 0.14), soft3(pale, light + 0.04), 0.7) * (0.9 + 0.1 * smoothstep(0.02, 0.2, vein));
+    c = mix(c * 0.6, c, edge(0.026, vein));
+    // Moss on what looks up: first a green breath, then cushions.
+    float green = N.y * 0.5 + broad * 0.34 + fine * 0.2 + damp * 0.12;
+    c = mix(c, c * vec3(0.62, 0.86, 0.6), smoothstep(0.62, 0.8, green) * 0.7);
+    c = mix(c, soft3(moss, light * 0.75 + (green - 0.8) * 1.6 + (fine - 0.5) * 0.3), edge(0.81, green + (noise(vWorld * 17.0) - 0.5) * 0.09));
+    return vec4(c, 1.0 - edge(0.016, vein));
+  }
+`
+// Gold leaf over red clay: bright water above, dark below, bent by every curve. relief lifts or sinks a spot, worn shows the clay.
+export const GILT = /* glsl */ `
+  vec3 gilt(vec3 gold[3], vec3 N, vec3 eye, float light, float deep, float relief, float worn) {
+    float mirror = (smoothstep(-0.6, 0.95, reflect(-eye, N).y) * 0.55 + 0.4 * light + (noise(vObj * vec3(17.0, 9.0, 17.0)) - 0.5) * 0.12) * deep + relief, gleam = max(0.0, dot(N, normalize(uSun + eye)));
+    vec3 c = mix(mix(gold[0], gold[1], smoothstep(0.1, 0.4, mirror)), gold[2], smoothstep(0.42, 0.85, mirror));
+    c = mix(c, vec3(0.30, 0.07, 0.045) * (0.5 + 0.7 * light), worn);
+    return c + vec3(1.0, 0.92, 0.72) * (pow(gleam, 20.0) * 0.3 + pow(gleam, 80.0) * 0.6) * deep * (1.0 - worn) * (0.35 + 0.65 * uSunny);
+  }
+`
+export const SIGHT = /* glsl */ `
+    // Whatever stands between the lens and the fish dissolves.
+    vec3 sight = uFish - cameraPosition;
+    float along = clamp(dot(vWorld - cameraPosition, sight) / dot(sight, sight), 0.0, 1.0);
+    float clear = distance(vWorld, cameraPosition + sight * along) + (noise(vWorld * 4.0) - 0.5) * 0.7;
+    if (along < 0.86 && clear < 1.5) discard;
+`
+
 // 0 from dawn to dusk, 1 at night. The shaders have the same formula.
 export const night = () => MathUtils.smoothstep(shared.uGlow.value, 0.7, 1)
 
 // What never changes is written into the shader, so it is not sent again with every draw.
 const vec3 = (v) => `vec3(${(v.isColor ? [v.r, v.g, v.b] : [v.x, v.y, v.z]).map((n) => n.toFixed(5)).join()})`
 const constant = (name, v) => (Array.isArray(v) ? `const vec3 ${name}[${v.length}] = vec3[${v.length}](${v.map(vec3).join()});` : `const vec3 ${name} = ${vec3(v)};`)
+
+export const HASH = /* glsl */ `
+  float hash(vec3 p) {
+    p = fract(p * 0.3183099 + 0.1);
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+`
 
 export const common = /* glsl */ `
   #define SURFACE ${SURFACE.toFixed(1)}
@@ -131,20 +184,17 @@ export const common = /* glsl */ `
   ${constant('uPlankton', shared.uPlankton.value)}
   ${constant('uMouth', cave.mouth)}
   ${constant('uEnd', cave.end)}
-  ${constant('uLamp', [inShip(-2.2, 4.6, -5), inShip(2.2, 4.6, 3), inShip(0, 6.4, 10.6)])}
+  ${constant('uLamp', [inShip(-2.2, 4.6, -5), inShip(2.2, 4.6, 3), inShip(0, 6.4, 10.6), new Vector3(...LANTERN).applyMatrix4(ship.bow)])}
 
-  float hash(vec3 p) {
-    p = fract(p * 0.3183099 + 0.1);
-    p *= 17.0;
-    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-  }
+  ${HASH}
   // Looked up instead of computed: it runs a dozen times per pixel.
   float noise(vec3 x) {
     vec3 i = floor(x), f = fract(x);
     return texture(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0).r;
   }
-  // Paper tooth: fixed to the screen, like paint on one sheet.
+  // Paper tooth: fixed to the screen, like paint on one sheet. With the bloom it goes on at the end, once per pixel.
   float paper() {
+    if (uMask > 0.5) return 0.0;
     vec2 p = gl_FragCoord.xy;
     return (noise(vec3(p * 0.45, 1.0)) + noise(vec3(p * 0.16, 7.0)) - 1.0) * 0.05;
   }
@@ -205,9 +255,18 @@ export const common = /* glsl */ `
       * (0.75 + 0.25 * sin(uTime * 2.4 + late * 50.0)) * mix(0.5, 1.0, uGlow);
   }
   #define NIGHT smoothstep(0.7, 1.0, uGlow)
-  // Light that living things give off at night. It swells and fades in slow waves over the reef.
+  // The blue of tiny things that shine when the water is stirred.
+  #define SEA_FIRE vec3(0.08, 0.62, 0.72)
+  // How much the fish has just stirred the water here: 1 right behind it, gone after a second.
+  float stirred(vec3 world) {
+    float s = 0.0;
+    for (int i = 0; i < ${WAKES}; i++) s = max(s, uWake[i].w * smoothstep(2.8, 0.4, distance(world, uWake[i].xyz)));
+    return min(s, 1.0);
+  }
+  // Light that living things give off at night. It swells and fades in slow waves over the reef, and flares where the fish goes by.
   vec3 alive(vec3 c, vec3 world) {
-    return c * NIGHT * (1.0 - 0.7 * uMurk) * (0.72 + 0.28 * sin(uTime * 0.7 + world.x * 0.31 + world.z * 0.23));
+    if (uGlow < 0.7) return vec3(0.0);
+    return c * NIGHT * (1.0 - 0.7 * uMurk) * (0.72 + 0.28 * sin(uTime * 0.7 + world.x * 0.31 + world.z * 0.23) + 0.8 * stirred(world));
   }
   // Glowing colonies on bare rock.
   vec3 colonies(vec3 world) {
@@ -242,8 +301,8 @@ export const common = /* glsl */ `
     dim *= mix(vec3(1.0), vec3(0.58, 0.63, 0.80), shaded(world) * (0.3 + 0.7 * uSunny) * mix(1.0, 0.6, smoothstep(-8.0, -30.0, world.y)));
     dim = mix(dim, dim * vec3(0.30, 0.46, 0.62), smoothstep(-9.0, -32.0, world.y));
     dim = mix(dim, uWater[0] * 0.35 + c * vec3(0.03, 0.05, 0.08), dark);
-    // Warm lanterns inside the ship.
-    float near = min(distance(world, uLamp[0]), min(distance(world, uLamp[1]), distance(world, uLamp[2])));
+    // Warm lanterns inside the ship, and at night the one on the bow.
+    float near = min(min(distance(world, uLamp[0]), distance(world, uLamp[1])), min(distance(world, uLamp[2]), distance(world, uLamp[3]) + 9.9 * (1.0 - NIGHT)));
     // Each light is only worked out where it can reach.
     if (near < 9.9) dim = mix(dim, c * vec3(1.0, 0.84, 0.62), (1.0 - smoothstep(1.5, 9.0, near + (noise(world * 1.2) - 0.5) * 1.6)) * 0.9);
     // Jellyfish light the way in the deep and at night.
@@ -259,11 +318,22 @@ export const common = /* glsl */ `
     float lamp = 1.0 - smoothstep(1.5, 8.5, reach + (noise(world * 1.5) - 0.5) * 1.2);
     return mix(dim, c * vec3(0.86, 0.97, 0.93), lamp * mix(0.8 * uGlow * (1.0 - 0.6 * uSunny), 0.75, dark));
   }
+  // What the water between here and the lens lets through. Red goes first, and the deep is thicker than the shallows.
+  vec3 clearness(vec3 world) {
+    float d = distance(world, cameraPosition) * mix(0.0172, 0.0208, smoothstep(-8.0, -32.0, 0.5 * (world.y + cameraPosition.y)));
+    return exp(-d * sqrt(d) * vec3(1.32, 1.0, 0.88));
+  }
   vec3 fogged(vec3 c, vec3 world) {
     vec3 ray = world - cameraPosition;
     float d = length(ray);
     vec3 far = mix(waterColor(ray / d), uWater[0] * 0.3, caveDark(world) * max(caveDark(cameraPosition), 1.0 - smoothstep(15.0, 45.0, d)));
-    return mix(far, c + halo(ray / d, d), exp(-pow(d * 0.019, 1.5)));
+    return mix(far, c + halo(ray / d, d), clearness(world));
+  }
+  // What the passes at the end ask about this spot, in the only channel left: above one half how much it glows, below it how far
+  // it is. Reading the real depth of a smoothed picture costs more than all the light in the water.
+  float signal(float glow, vec3 world) {
+    if (uMask < 0.5) return 1.0;
+    return glow > 0.01 ? 0.5 + 0.5 * min(glow, 1.0) : 0.25 + 0.25 * sqrt(min(distance(world, cameraPosition) / 64.0, 1.0));
   }
   vec3 threeTones(vec3 t[3], float light) {
     return mix(mix(t[0], t[1], edge(0.42, light)), t[2], edge(0.80, light));
@@ -308,6 +378,22 @@ const vertexShader = (head, move) => /* glsl */ `
         p.x += sign(p.x) * flap * 0.13;
         p.z += flap * 0.09;
       }
+      if (aInfo.x > 3.5) {
+        // Gills and legs of the axolotl: spread when slow, laid along the body when fast. y: -1 to 1, the turn of each leg.
+        float fold = 1.0 - uPaddle, root = aInfo.z, side = sign(p.x);
+        if (aInfo.x > 4.5) {
+          float stride = uTime * 3.2 + aInfo.y * 1.571;
+          p.x -= side * root * 0.2 * fold;
+          p.y += root * (0.12 * fold + 0.05 * cos(stride) * uPaddle);
+          p.z += root * (0.13 * sin(stride) * uPaddle - 0.36 * fold);
+        } else {
+          // They shiver, and now and then all of them flick forward, as when it breathes.
+          float flick = pow(max(0.0, sin(uTime * 0.8)), 30.0), wave = sin(uTime * 2.3 + p.y * 4.0 - root * 2.4) * root * root;
+          p.x -= side * root * (0.42 * fold - 0.03 * wave);
+          p.y += 0.035 * wave - root * 0.08 * fold;
+          p.z += 0.03 * wave + root * (0.16 * flick - 0.5 * fold);
+        }
+      }
       // Bend the whole body along a travelling wave that grows toward the tail.
       float s = max(0.0, 0.75 - p.z);
       float k = 2.6;
@@ -324,6 +410,9 @@ const vertexShader = (head, move) => /* glsl */ `
     mat4 place = modelMatrix;
     #ifdef USE_INSTANCING
       place = modelMatrix * instanceMatrix;
+    #endif
+    #ifdef SOWN
+      place = sown();
     #endif
     vSeed = fract(place[3].x * 0.731 + place[3].z * 0.417);
     vec4 w = place * vec4(p, 1.0);
@@ -351,21 +440,33 @@ const vertexShader = (head, move) => /* glsl */ `
     #endif
     vWorld = w.xyz;
     gl_Position = projectionMatrix * viewMatrix * w;
+    #ifdef DODGES
+      // Dissolves before it can cover the lens, by falling behind the near plane. A discard in the paint looks the same,
+      // but then the card has to paint whatever is hidden too, and that was a quarter of the whole picture.
+      float room = distance(w.xyz, cameraPosition) - 2.5 - 1.1 * sin(dot(w.xyz, vec3(5.0, 7.0, 6.0)));
+      if (room < 0.0) gl_Position.z = room * 6.0 - gl_Position.w;
+    #endif
   }
 `
 
 // paint: GLSL that receives N and light, must set vec3 col, and may set vec3 glow.
 // fixed: colours that never change and are not shared with another material, by name.
+// defines: CARVED leaves out the stroke along the contours, SEEN clears the water.
 // move: GLSL that may change the local position p and normal n; vertexHead declares what it needs.
-export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head = '', vertexHead = '', move = '', flex = 0 }) =>
+// side: closed shapes take FrontSide, so the card drops the half of them that looks away before it costs anything.
+export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head = '', vertexHead = '', move = '', flex = 0, side = DoubleSide }) =>
   new ShaderMaterial({
-    side: DoubleSide,
+    side,
     defines,
     ...wired,
     uniforms: { ...wired.uniforms, uFlex: { value: flex }, ...uniforms },
     vertexShader: vertexShader(vertexHead, move),
     fragmentShader: /* glsl */ `
       ${common}
+      // Where the haze takes a point to be. A material that defines it nearer is seen through clearer water.
+      #ifndef SEEN
+        #define SEEN vWorld
+      #endif
       varying vec3 vObj;
       varying vec3 vWorld;
       varying vec3 vNormalW;
@@ -388,13 +489,14 @@ export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head =
           // The visitor must always read, however dark the water.
           col = mix(shade(col, vWorld), col, 0.7) * mix(murk(vWorld), vec3(1.0), 0.3);
         #else
-          // A stroke of light along the upper contours, where the water behind shines through.
-          float contour = 1.0 - abs(dot(N, normalize(cameraPosition - vWorld)));
-          col = mix(col, col * 1.12 + uWater[2] * 0.16, edge(0.62, contour * (0.62 + 0.38 * N.y)) * 0.75 * (0.3 + 0.7 * uSunny));
+          #ifndef CARVED
+            // A stroke of light along the upper contours, where the water behind shines through.
+            float contour = 1.0 - abs(dot(N, normalize(cameraPosition - vWorld)));
+            col = mix(col, col * 1.12 + uWater[2] * 0.16, edge(0.62, contour * (0.62 + 0.38 * N.y)) * 0.75 * (0.3 + 0.7 * uSunny));
+          #endif
           col = shade(col, vWorld) * murk(vWorld);
         #endif
-        gl_FragColor = vec4(fogged(col + glow, vWorld) * (1.0 + paper()), 1.0);
-        if (uMask > 0.5) gl_FragColor.a = min(1.0, max(glow.r, max(glow.g, glow.b)) * 1.5) * exp(-pow(distance(vWorld, cameraPosition) * 0.019, 1.5));
+        gl_FragColor = vec4(fogged(col + glow, SEEN) * (1.0 + paper()), signal(max(glow.r, max(glow.g, glow.b)) * 1.5 * clearness(vWorld).g, vWorld));
         #include <colorspace_fragment>
       }
     `,

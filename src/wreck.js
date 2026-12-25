@@ -1,14 +1,15 @@
-// What people made and lost down here: the ship, the name, the chests, the bottles, the keys and the relic in the cave.
-import {
-  BoxGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, Matrix4, Mesh, Euler, MathUtils,
-  Quaternion, Shape, ShapePath, SphereGeometry, TorusGeometry, Vector3,
-} from 'three'
+// What people made and lost down here: the ship, the bottles, the keys and the relic in the cave. The name and the chests have files of their own.
+import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, FrontSide, Group, Mesh, MathUtils, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { gouache, shared, tones } from './gouache.js'
+import { prow, RAM } from './anatomy.js'
+import { createCarvings } from './carvings.js'
+import { createCompressor } from './compressor.js'
+import { chest } from './chest.js'
+import { GILT, gouache, PART, PART_IN, shared, SIGHT, tones } from './gouache.js'
 import { t as say } from './lang.js'
-import { build, lathe, sweep, withGrow } from './shapes.js'
+import { createName } from './name.js'
+import { build, lathe, piece as part, sweep } from './shapes.js'
 import { arches, cave, caveRing, colliders, DEN, floor, inShip, NAME_Z, pathX, random, SHIP, ship, WIDE } from './world.js'
-import letters from './letters.json' with { type: 'json' }
 
 const { lerp, smoothstep } = MathUtils
 const rand = random(43)
@@ -17,22 +18,12 @@ const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
 const V = (x, y, z) => new Vector3(x, y, z)
 const onFloor = (x, z, up = 0) => V(x, floor(x, z) + up, z)
 
-function part(id, g) {
-  const flat = g.index ? g.toNonIndexed() : g
-  // Only cloth moves with the water.
-  if (id !== 5 || !flat.attributes.aGrow) withGrow(flat, () => 0)
-  flat.deleteAttribute('uv')
-  flat.setAttribute('aPart', new Float32BufferAttribute(new Float32Array(flat.attributes.position.count).fill(id), 1))
-  return flat
-}
 const box = (w, h, d, x = 0, y = 0, z = 0) => new BoxGeometry(w, h, d).translate(x, y, z)
 const beam = (points, r, sides = 7) => sweep(points, typeof r === 'function' ? r : () => r, sides)
 const both = (make) => [make(1), make(-1)]
-const PART = { vertexHead: 'attribute float aPart; varying float vRaw;', move: 'vRaw = aPart;' }
-const PART_IN = 'varying float vRaw;\n#define vPart floor(vRaw + 0.5)\n'
-
 // Small objects: parts 0 to 3 take a palette tone each, part 9 is light.
 const toy = (names, lit = 0.12) => gouache({
+  side: FrontSide,
   ...PART,
   uniforms: { uTone: { value: [0, 1, 2, 3].flatMap((i) => tones(names[i] ?? names[0]).value) } },
   head: `${PART_IN} uniform vec3 uTone[12];`,
@@ -49,20 +40,12 @@ const toy = (names, lit = 0.12) => gouache({
 })
 const thing = (parts, material) => new Mesh(mergeGeometries(parts), material)
 
-const SIGHT = /* glsl */ `
-    // Whatever stands between the lens and the fish dissolves.
-    vec3 sight = uFish - cameraPosition;
-    float along = clamp(dot(vWorld - cameraPosition, sight) / dot(sight, sight), 0.0, 1.0);
-    float clear = distance(vWorld, cameraPosition + sight * along) + (noise(vWorld * 4.0) - 0.5) * 0.7;
-    if (along < 0.86 && clear < 1.5) discard;
-`
-
 // Planked wood. uBreak: where the hull snapped (z) and on which side the splinters are.
 const wood = (at, sign) => gouache({
   ...PART,
   flex: 0.8,
-  uniforms: { uWood: tones('wood'), uCloth: tones('foam'), uMoss: tones('moss'), uIron: tones('whale'), uBrass: tones('shell'), uPaint: tones('lagoon'), uTrim: tones('coral'), uBreak: { value: [at, sign] } },
-  head: `${PART_IN} uniform vec3 uWood[3], uCloth[3], uMoss[3], uIron[3], uBrass[3], uPaint[3], uTrim[3]; uniform float uBreak[2];`,
+  uniforms: { uWood: tones('wood'), uCloth: tones('foam'), uMoss: tones('moss'), uIron: tones('whale'), uBrass: tones('bronze'), uPaint: tones('lagoon'), uTrim: tones('coral'), uBreak: { value: [at, sign] } },
+  head: `${PART_IN} uniform vec3 uWood[3], uCloth[3], uMoss[3], uIron[3], uBrass[3], uPaint[3], uTrim[3]; uniform float uBreak[2]; ${GILT}`,
   paint: /* glsl */ `
     ${SIGHT}
     if (vPart == 5.0) {
@@ -70,17 +53,20 @@ const wood = (at, sign) => gouache({
       if (rag > 0.86) discard;
       col = threeTones(uCloth, light - 0.12 + (noise(vObj * vec3(6.0, 1.0, 6.0)) - 0.5) * 0.3);
     } else if (vPart == 4.0) {
-      vec2 lead = abs(fract(vObj.xy * 1.6) - 0.5);
-      float line = edge(0.43, max(lead.x, lead.y));
-      col = mix(vec3(1.0, 0.76, 0.42), uWood[0], line);
-      glow = col * 0.55 * (1.0 - line);
+      // Lozenges of old glass in lead, no two alike. Somebody still lights the lamps behind them when night falls.
+      vec2 q = abs(vObj.z - 15.1) < 0.5 ? vObj.xy : vObj.zy, g = vec2(q.x + q.y, q.x - q.y) * 2.4, lead = abs(fract(g) - 0.5);
+      float line = edge(0.43, max(lead.x, lead.y)), own = hash(vec3(floor(g), 3.0));
+      float flame = 0.86 + 0.14 * noise(vec3(uTime * 2.6, floor(q * 0.8)));
+      col = mix(mix(vec3(0.16, 0.36, 0.36), vec3(0.62, 0.50, 0.26), 0.35 + 0.65 * own) * (0.5 + 0.5 * light), vec3(1.0, 0.72, 0.36), 0.75 * NIGHT);
+      col = mix(col, uWood[0] * 0.5, line);
+      glow = vec3(1.0, 0.66, 0.30) * (1.0 - line) * (0.6 + 0.4 * own) * flame * mix(0.14, 0.8, NIGHT);
     } else if (vPart == 7.0 || vPart == 8.0) {
-      light += (noise(vObj * 5.0) - 0.5) * 0.2 + 0.1;
-      col = vPart == 7.0 ? threeTones(uIron, light) : threeTones(uBrass, light + 0.12);
+      if (vPart == 7.0) col = threeTones(uIron, light + (noise(vObj * 5.0) - 0.5) * 0.2 + 0.1);
+      else col = gilt(uBrass, N, normalize(cameraPosition - vWorld), light, 0.95, 0.0, edge(0.75, noise(vObj * 3.0) * 0.45 + noise(vObj * 11.0) * 0.55) * 0.9);
       col = mix(col, threeTones(uMoss, light), edge(0.7, noise(vWorld * 1.3) * 0.8 + N.y * 0.15));
     } else if (vPart == 6.0) {
       col = vec3(1.0, 0.86, 0.58);
-      glow = col * (0.5 + 0.08 * sin(uTime * 5.0 + vObj.z));
+      glow = col * (mix(0.4, 0.7, NIGHT) + 0.08 * sin(uTime * 5.0 + vObj.z));
     } else {
       // x: across the planks, y: along them.
       vec2 q = vPart == 0.0 ? vec2(vObj.y, vObj.z) : vPart == 1.0 ? vec2(vObj.x, vObj.z) : vPart == 2.0 ? vec2(vObj.x, vObj.y) : vec2(0.35, vObj.y * 0.2 + 40.0);
@@ -91,6 +77,8 @@ const wood = (at, sign) => gouache({
       if (vPart < 2.0) {
         if ((vObj.z - uBreak[0]) * uBreak[1] < own * 2.6 + noise(vObj * 5.0) * 0.4 - 1.3) discard;
         if (own > 0.955 && vObj.y > 2.2) discard;
+        // The round port of the cannon in the bow.
+        if (uBreak[0] == 0.0 && vObj.z > 6.0 && length(vObj.xy - vec2(0.0, 4.15)) < 0.95) discard;
       }
       float grain = noise(vec3(q.x * 9.0, q.y * 0.9, own * 20.0));
       light += (own - 0.5) * 0.3 + (grain - 0.5) * 0.22;
@@ -144,6 +132,15 @@ function bulkhead(z, y0, [a, b, r]) {
   return new ExtrudeGeometry(outline, { depth: 0.24, bevelEnabled: false, curveSegments: 28 }).translate(0, 0, z - 0.12)
 }
 
+// A small window with a round top, its sill and its frame. It stands on y = 0 and looks toward +z.
+function pane(w, h) {
+  const arch = Array.from({ length: 11 }, (_, i) => { const a = Math.PI * (1 - i / 10); return [(Math.cos(a) * w) / 2, h - w / 2 + (Math.sin(a) * w) / 2] }), line = [[-w / 2, 0], ...arch, [w / 2, 0]]
+  return [
+    part(4, new ShapeGeometry(new Shape(line.map(([x, y]) => new Vector2(x, y)))).translate(0, 0, 0.03)), part(8, beam(line.map(([x, y]) => V(x, y, 0.05)), 0.055, 6)),
+    part(8, box(w + 0.24, 0.1, 0.2, 0, -0.04, 0.08)), part(8, new SphereGeometry(0.075, 8, 6).translate(0, h + 0.05, 0.07)),
+  ]
+}
+
 function createShip() {
   const { mouth, stern, half, height } = ship
   const parts = []
@@ -161,7 +158,7 @@ function createShip() {
       const top = z < mouth + 1 ? range(2.5, 6.8) : height(z) + 0.9
       parts.push(part(3, beam(Array.from({ length: 9 }, (_, i) => {
         const y = lerp(-1.2, top, i / 8)
-        return V(s * (half(y, z) - 0.14), y, z)
+        return V(s * (half(y, z) - 0.24), y, z)
       }), (t) => 0.2 - 0.06 * t, 6)))
     }
     parts.push(part(3, beam([V(s * half(7.3, mouth), 7.35, mouth), V(s * half(7.3, 0), 7.35, 0), V(s * half(7.3, 7), 7.35, 7)], 0.17)))
@@ -193,10 +190,10 @@ function createShip() {
   })
   parts.push(part(2, bulkhead(stern, -1, ship.window)))
   const [wx, wy, wr] = ship.window
-  parts.push(part(3, new TorusGeometry(wr, 0.24, 8, 36).translate(wx, wy, stern)))
+  parts.push(part(8, new TorusGeometry(wr, 0.24, 10, 48).translate(wx, wy, stern)))
   for (const s of [-1, 1]) {
     parts.push(part(4, new CylinderGeometry(0.85, 0.85, 0.4, 20).rotateX(Math.PI / 2).translate(s * 3.3, 6, stern)))
-    parts.push(part(3, new TorusGeometry(0.88, 0.14, 8, 24).translate(s * 3.3, 6, stern + 0.12)))
+    parts.push(part(8, new TorusGeometry(0.88, 0.14, 8, 30).translate(s * 3.3, 6, stern + 0.12)))
   }
   // Main mast through the first wall, with its yard, torn sail and crow's nest; a stump behind it.
   const mast = (t) => V(lerp(-3.4, -5.6, t), lerp(-0.5, 18, t), lerp(-1, 1, t))
@@ -245,12 +242,24 @@ function createShip() {
     parts.push(part(8, new TorusGeometry(0.52, 0.09, 4, 4, Math.PI * 2).rotateZ(Math.PI / 4).rotateY(Math.PI / 2).translate(s * (x + 0.06), 3.4, z)))
     parts.push(part(3, box(0.1, 0.8, 0.85).rotateZ(s * 0.9).translate(s * (x + 0.38), 4.2, z)))
   }
-  // Stern: mouldings, scrolls, a pair of great lanterns and what the rudder still holds.
+  // Windows in a row under the stern rail with small turned columns between them, and three on each side of the castle.
+  const at = (g, x, y, z, turn = 0) => parts.push(g.rotateY(turn).translate(x, y, z))
+  for (let i = -3; i <= 3; i++) for (const g of pane(0.66, 0.92)) at(g, i * 1.16, 8.36, stern + 0.12)
+  for (let i = -4; i < 4; i++) at(part(8, lathe([[0.12, 0], [0.12, 0.08], [0.05, 0.14], [0.1, 0.36], [0.05, 0.6], [0.05, 0.86], [0.12, 0.94], [0.12, 1.02]], 9)), (i + 0.5) * 1.16, 8.3, stern + 0.2)
+  for (const s of [-1, 1]) for (const z of [8.9, 10.9, 12.9]) for (const g of pane(0.95, 1.15)) at(g, s * (half(8.4, z) + 0.03), 7.85, z, s * (Math.PI / 2 - Math.atan(half(8.4, z - 0.5) - half(8.4, z + 0.5))))
+  // Columns twisted like rope hold up the corners.
+  for (const s of [-1, 1]) {
+    const x = (y) => s * (half(y, stern) - 0.12)
+    parts.push(part(8, sheet(16, 70, (u, v) => {
+      const a = u * Math.PI * 2, y = lerp(2.78, 7.92, v), r = 0.17 + 0.05 * Math.sin(2 * a + s * y * 7)
+      return [x(y) + Math.sin(a) * r, y, stern + 0.26 + Math.cos(a) * r]
+    })))
+    for (const y of [2.72, 7.98]) for (const k of [0, 1]) parts.push(part(8, box(0.5 + k * 0.1, 0.12, 0.5 + k * 0.1, x(y), y + (y < 5 ? -k : k) * 0.1, stern + 0.24)))
+  }
+  // Stern: mouldings, a pair of great lanterns and what the rudder still holds. The rest is carved, see carvings.js.
   for (const y of [2.5, 8.1, 9.5]) parts.push(part(8, beam([V(-half(y, stern) - 0.1, y, stern + 0.18), V(0, y + 0.18, stern + 0.25), V(half(y, stern) + 0.1, y, stern + 0.18)], 0.14)))
   parts.push(part(8, beam([V(-half(10.2, stern), 10.3, stern + 0.1), V(-2.4, 11.1, stern + 0.1), V(0, 11.6, stern + 0.1), V(2.4, 11.1, stern + 0.1), V(half(10.2, stern), 10.3, stern + 0.1)], 0.17)))
   for (const s of [-1, 1]) {
-    const curl = Array.from({ length: 14 }, (_, i) => V(s * (1.1 + Math.cos(i * 0.55) * (0.75 - i * 0.05)), 10.2 + Math.sin(i * 0.55) * (0.6 - i * 0.04), stern + 0.22))
-    parts.push(part(8, beam(curl, (t) => 0.1 - 0.06 * t, 5)))
     const x = s * (half(10.2, stern) - 0.2)
     parts.push(part(3, beam([V(x, 10.2, stern), V(x, 11.2, stern + 0.35)], 0.07, 5)), part(6, new CylinderGeometry(0.34, 0.22, 0.62, 8).translate(x, 11.6, stern + 0.35)))
     parts.push(part(8, new CylinderGeometry(0.05, 0.44, 0.32, 8).translate(x, 12.05, stern + 0.35)), part(8, new CylinderGeometry(0.26, 0.16, 0.14, 8).translate(x, 11.24, stern + 0.35)))
@@ -296,30 +305,39 @@ function createShip() {
   }
   const mesh = new Mesh(mergeGeometries(parts), wood(mouth, 1))
   mesh.applyMatrix4(ship.frame)
+  mesh.userData.swap = 45
 
-  // The bow broke off and lies on its side.
-  const HALF = (y, z) => 4.4 * (1 - (z / 8) ** 2) ** 0.7 * (0.55 + 0.45 * Math.sin(MathUtils.clamp((y + 1) / 6, 0, 1) * 1.6))
   const bowParts = []
   for (const s of [-1, 1]) {
     bowParts.push(part(0, sheet(26, 12, (u, v) => {
       const z = lerp(0, 8, u), y = lerp(-1 + (z / 8) ** 3 * 2, 6, v)
-      return [s * HALF(y, z), y, z + (v * z) / 16]
+      return [s * prow(y, z), y, z + (v * z) / 16]
     })))
     for (let z = 0.4; z < 7.4; z += 1.7) {
       bowParts.push(part(3, beam(Array.from({ length: 7 }, (_, i) => {
         const y = lerp(-0.8, 6.2, i / 6)
-        return V(s * (HALF(y, z) - 0.12), y, z + ((i / 6) * z) / 16)
+        return V(s * (prow(y, z) - 0.12), y, z + ((i / 6) * z) / 16)
       }), 0.16, 6)))
     }
   }
-  bowParts.push(part(3, beam([V(0, -1, 6.6), V(0, 1.5, 7.9), V(0, 6.3, 8.6)], 0.26)), part(3, beam([V(0, 5.8, 7), V(0, 7.4, 11), V(0, 8.6, 14)], (t) => 0.26 - 0.16 * t)))
+  // Its deck, the beam of the stem under the port and the cannon that looks out of it.
+  bowParts.push(
+    part(1, sheet(4, 16, (u, v) => { const z = v * 7.9, w = prow(5.3, z); return [lerp(-w, w, u), 5.3, z * 1.056] })), part(3, beam([V(0, -1, 6.5), V(0, 1.5, 7.8), V(0, 2.9, 8.15)], 0.24)),
+    part(8, lathe([[0, -1], [0.42, -1], [0.5, -0.88], [0.5, -0.2], [0.57, -0.16], [0.57, 0], [0.49, 0.05], [0.44, 1.1], [0.51, 1.14], [0.51, 1.28], [0.43, 1.33], [0.39, 2.15], [0.44, 2.22], [0.52, 2.36], [0.52, 2.54], [0.44, 2.62], [0.3, 2.6], [0.28, 2.5]], 26).rotateX(Math.PI / 2).scale(0.86, 0.86, 1).translate(0, 4.15, 7.5)),
+  )
   const bow = new Mesh(mergeGeometries(bowParts), wood(0, 1))
-  bow.position.copy(onFloor(SHIP.x + 15, SHIP.z - 6, 1.8))
-  bow.rotation.set(-0.12, 0.7, 0.95, 'YXZ')
+  bow.applyMatrix4(ship.bow)
   bow.updateMatrixWorld()
+  const { ram, stern: gilded } = createCarvings()
+  bow.add(ram)
+  mesh.add(...gilded)
+  const solid = (x, y, z, r) => colliders.push({ c: bow.localToWorld(V(x, y, z)), r, small: true })
+  for (const [z, r] of [[-0.4, 1.1], [0.45, 1]]) solid(0, RAM.at[1], RAM.at[2] + z, r)
+  for (const [y, z, r] of [[6.5, 8.1, 0.65], [7.6, 8.7, 0.6], [4.15, 8.8, 0.55], [4.15, 9.6, 0.55]]) solid(0, y, z, r)
+  for (let z = 1.6; z < 7.4; z += 1.05) for (let w = prow(5.3, z), x = -w; x <= w; x += 1.05) solid(x, 5.3, z, 0.6)
   for (const s of [-1, 1]) {
     for (let z = 1.4; z < 8; z += 1.05) {
-      for (let y = -0.4; y < 6; y += 1.05) colliders.push({ c: bow.localToWorld(V(s * HALF(y, z), y, z + ((y + 1) / 7) * z / 16)), r: 0.75, small: true })
+      for (let y = -0.4; y < 6; y += 1.05) solid(s * prow(y, z), y, z + ((y + 1) / 7) * z / 16, 0.75)
     }
   }
   return { meshes: [mesh, bow], bowKey: bow.localToWorld(V(0, 3, 3.6)), nest: inShip(nest.x, nest.y + 1.9, nest.z) }
@@ -351,44 +369,6 @@ const home = () => {
   ], toy(['foam', 'coral', 'wood'], 0.2))
 }
 
-// Air compressor of a metro train, the subject of the thesis, still ticking at the end of the cave.
-function relic() {
-  const tank = lathe([[0, -1.7], [0.6, -1.6], [0.88, -1.25], [0.9, 1.25], [0.6, 1.6], [0, 1.7]], 26).rotateZ(Math.PI / 2)
-  const g = thing([
-    part(0, tank),
-    ...both((s) => part(1, new TorusGeometry(0.92, 0.07, 8, 30).rotateY(Math.PI / 2).translate(s * 0.95, 0, 0))),
-    ...both((s) => part(1, box(0.28, 0.9, 1.2, s * 0.95, -0.95, 0))),
-    part(1, box(1.3, 0.7, 0.9, -0.2, 1.15, 0)), part(2, new CylinderGeometry(0.36, 0.36, 0.8, 18).translate(0.75, 1.2, 0)),
-    part(2, beam([V(-0.85, 1.2, 0), V(-1.5, 1.25, 0), V(-1.95, 0.8, 0), V(-1.75, 0, 0)], 0.1)),
-    part(3, new CylinderGeometry(0.62, 0.62, 0.16, 28).rotateX(Math.PI / 2).translate(0, 0.25, 0.98)),
-    part(1, new TorusGeometry(0.62, 0.08, 8, 30).translate(0, 0.25, 1.04)),
-    ...[-0.6, -0.2, 0.2].map((x) => part(9, new SphereGeometry(0.1, 12, 8).translate(x, 1.2, 0.48))),
-  ], toy(['lagoon', 'whale', 'shell', 'foam'], 0.16))
-  const needle = thing([part(0, box(0.07, 0.5, 0.04, 0, 0.2, 0))], toy(['coral'], 0.4))
-  needle.position.set(0, 0.25, 1.1)
-  g.add(needle)
-  return { mesh: g, needle }
-}
-
-function chest(size) {
-  const W = 1.7, D = 1.1, HB = 0.75
-  const base = thing([
-    part(0, box(W, 0.1, D, 0, 0.05, 0)),
-    ...both((s) => part(0, box(0.1, HB, D, s * (W / 2 - 0.05), HB / 2, 0))), ...both((s) => part(0, box(W, HB, 0.1, 0, HB / 2, s * (D / 2 - 0.05)))),
-    ...[-0.6, 0.6].flatMap((x) => both((s) => part(1, box(0.16, HB + 0.04, 0.04, x, HB / 2, s * (D / 2 + 0.01))))),
-    part(1, box(W + 0.04, 0.1, D + 0.04, 0, 0.06, 0)),
-    part(9, new SphereGeometry(0.33, 18, 12).scale(1.5, 0.75, 1).translate(0, 0.45, 0)),
-  ], toy(['wood', 'shell'], 0.14))
-  const arch = (r, w, x) => new CylinderGeometry(r, r, w, 18, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(x, 0, -D / 2)
-  const lid = thing([
-    part(0, arch(D / 2, W, 0)), ...[-0.6, 0.6].map((x) => part(1, arch(D / 2 + 0.03, 0.16, x))),
-    part(1, box(0.3, 0.34, 0.08, 0, -0.06, -D - 0.03)),
-  ], toy(['wood', 'shell'], 0.14))
-  lid.position.set(0, HB, D / 2)
-  base.add(lid)
-  base.scale.setScalar(size)
-  return { mesh: base, lid, open: 0 }
-}
 const bottle = () => thing([
   part(0, lathe([[0, -0.75], [0.36, -0.74], [0.42, -0.62], [0.42, 0.18], [0.16, 0.52], [0.15, 0.86], [0.2, 0.88], [0.2, 0.96], [0, 0.96]], 22)),
   part(1, new CylinderGeometry(0.11, 0.11, 0.62, 12).translate(0, 1.15, 0)), part(2, new TorusGeometry(0.115, 0.045, 6, 14).rotateX(Math.PI / 2).translate(0, 1.18, 0)),
@@ -398,80 +378,6 @@ const key = () => thing([
   part(0, new TorusGeometry(0.3, 0.085, 8, 24).translate(0, 0.55, 0)), part(0, new CylinderGeometry(0.07, 0.07, 0.95, 10).translate(0, -0.2, 0)),
   part(0, box(0.3, 0.12, 0.09, 0.17, -0.58, 0)), part(0, box(0.22, 0.12, 0.09, 0.13, -0.36, 0)), part(9, new SphereGeometry(0.13, 12, 8).translate(0, 0.55, 0)),
 ], toy(['shell'], 0.45))
-
-// Outline of one glyph, from the font of the titles.
-function glyph(d) {
-  const path = new ShapePath()
-  let x = 0, y = 0
-  for (const [, op, args] of d.matchAll(/([MLHVQCZ])([^MLHVQCZ]*)/g)) {
-    const n = (args.match(/-?\d+/g) ?? []).map(Number)
-    const size = { M: 2, L: 2, H: 1, V: 1, Q: 4, C: 6 }[op]
-    for (let i = 0; i < n.length; i += size) {
-      const a = n.slice(i, i + size)
-      if (op === 'H') [x] = a
-      else if (op === 'V') [y] = a
-      else [x, y] = a.slice(-2)
-      if (op === 'M' && !i) path.moveTo(x, y)
-      else if (op === 'Q') path.quadraticCurveTo(...a)
-      else if (op === 'C') path.bezierCurveTo(...a)
-      else path.lineTo(x, y)
-    }
-  }
-  return path.toShapes()
-}
-const inside = (p, ring) => ring.reduce((odd, a, i) => {
-  const b = ring[(i + 1) % ring.length]
-  return (a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x ? !odd : odd
-}, false)
-
-function createName() {
-  const NAME = 'OKUYAMA', GAP = 0.75, K = (40 - GAP * 6) / [...NAME].reduce((sum, c) => sum + letters[c].w, 0)
-  const parts = []
-  let pen = -20
-  for (const c of NAME) {
-    const w = letters[c].w * K, middle = pen + w / 2
-    pen += w + GAP
-    const shapes = glyph(letters[c].d)
-    const g = new ExtrudeGeometry(shapes, { depth: 1.5 / K, bevelSize: 0.22 / K, bevelThickness: 0.3 / K, bevelSegments: 4, curveSegments: 7 })
-    // Seen by someone swimming toward +z, the word runs toward -x.
-    const x = -middle, z = NAME_Z - (x / 20) ** 2 * 3.5
-    // Rests on the highest sand under the letter, so no slope swallows it.
-    const top = Math.max(...[-0.45, 0, 0.45].map((k) => floor(x + k * w, z)))
-    const place = new Matrix4().compose(
-      V(x, top - range(0.1, 0.3), z),
-      new Quaternion().setFromEuler(new Euler(range(-0.1, -0.02), Math.PI + x * 0.008, range(-0.045, 0.045), 'YXZ')),
-      V(K, K, K),
-    ).multiply(new Matrix4().makeTranslation(-letters[c].w / 2, 0, 0))
-    parts.push(withGrow(g, (_, y) => y * K).applyMatrix4(place))
-    for (const s of shapes) {
-      const { shape, holes } = s.extractPoints(6)
-      for (let gx = 0.4; gx < w; gx += 1.1) {
-        for (let gy = 0.4; gy < 9; gy += 1.1) {
-          const p = { x: gx / K, y: gy / K }
-          if (inside(p, shape) && !holes.some((h) => inside(p, h))) colliders.push({ c: V(p.x, p.y, 0.75 / K).applyMatrix4(place), r: 1, small: true })
-        }
-      }
-    }
-  }
-  const mesh = new Mesh(mergeGeometries(parts), gouache({
-    uniforms: { uTone: tones('foam'), uMoss: tones('moss'), uSand: tones('sand') },
-    head: 'uniform vec3 uTone[3], uMoss[3], uSand[3];',
-    paint: /* glsl */ `
-      ${SIGHT}
-      light += (noise(vWorld * vec3(1.4, 3.0, 1.4)) - 0.5) * 0.16;
-      col = threeTones(uTone, light + 0.16);
-      float grown = vGrow + (noise(vWorld * 0.8) - 0.5) * 3.2;
-      vec3 moss = threeTones(uMoss, light);
-      // Clean letters above, moss creeping up from the sand. The face stays pale so the word reads.
-      float face = step(N.z, -0.6);
-      col = mix(moss, col, edge(mix(2.4, 0.5, face), grown));
-      col = mix(threeTones(uSand, light), col, edge(-0.7, grown));
-      glow = col * mix(0.05, 0.34, face) * smoothstep(-12.0, -28.0, vWorld.y);
-    `,
-  }))
-  mesh.name = 'name'
-  return mesh
-}
 
 // Things lost in the ruins, one for each project.
 const FINDS = {
@@ -521,11 +427,12 @@ export function createWreck() {
   const spots = { cadeado: inShip(...ship.finds[0]), bussola: inShip(...ship.finds[1]), engrenagem: lost(-12, -2.5), vitral: lost(12, 0), pergaminho: onFloor(SHIP.x + 21, SHIP.z, 1.3) }
   for (const [id, pos] of Object.entries(spots)) show(FINDS[id](), pos, id, say('Ver tesouro', 'See the treasure'), 'find', 2.8, false)
 
-  const machine = relic()
-  caveRing(21, 2.6, 0, machine.mesh.position).y = cave.mouth.y - 0.55
+  const machine = createCompressor()
+  caveRing(21, 2.6, 0, machine.mesh.position).y = cave.mouth.y - 0.6
   machine.mesh.rotation.y = Math.atan2(-cave.dx, -cave.dz) + 0.35
   group.add(machine.mesh)
-  colliders.push({ c: machine.mesh.position.clone(), r: 1.4, small: true })
+  machine.mesh.updateMatrixWorld()
+  for (const x of [-1, 0, 1]) colliders.push({ c: machine.mesh.localToWorld(V(x, -0.1, 0)), r: 1.15, small: true })
   add('predictiq', 'project', machine.mesh.position, 5.5, say('Abrir PredictIQ', 'Open PredictIQ'))
 
   const notes = [['agora', pathX(15 * WIDE) - 3.6, 15 * WIDE], ['antes', pathX(41 * WIDE) + 3.6, 41 * WIDE], ['fora', pathX(76 * WIDE) + 4, 76 * WIDE], ['busca', -7 * WIDE, 136 * WIDE], ['habilidades', -39 * WIDE, 60 * WIDE]]
@@ -583,6 +490,7 @@ export function createWreck() {
         const wanted = c.mesh.position.distanceTo(swim.pos) < 7.5 && !(c.id === 'secret' && locked) ? 1 : 0
         c.open += (wanted - c.open) * ease(3, dt)
         c.lid.rotation.x = c.open * 1.75
+        c.inside.visible = c.open > 0.01
       }
       for (const k of keys) {
         if (k.found || k.pos.distanceTo(swim.pos) > 1.9) continue

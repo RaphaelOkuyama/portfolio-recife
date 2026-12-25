@@ -12,15 +12,26 @@ if (import.meta.env.PROD) {
   document.head.append(Object.assign(document.createElement('script'), { defer: true, src: '/_vercel/insights/script.js' }))
   // Panels count themselves, so the script must not count the change of address again.
   document.head.lastChild.dataset.disableAutoTrack = '1'
-  visit('/')
 }
 
-// Without WebGL the portfolio is still a readable page.
-progress(0.1)
-import('./main.js').then(() => {
-  // Pictures of the cards come once the reef is up, so each card opens complete.
-  for (const p of projects) new Image().src = p.image[0]
-}).catch((error) => {
-  console.error(error)
+if (document.body.classList.contains('flat')) {
+  // The page with every project already has its words; this gives life to the buttons.
   openFlat()
-}).finally(ready).then(openLinked)
+  openLinked()
+} else {
+  // iPhones also have a zoom gesture of their own, besides the one that touch-action holds in style.css. Trackpads keep theirs.
+  document.addEventListener('gesturestart', (e) => { if (navigator.maxTouchPoints && !document.body.classList.contains('flat')) e.preventDefault() })
+  visit('/')
+  progress(0.1)
+  // Whoever comes for one project reads its card while the reef is still being built.
+  openLinked()
+  import('./main.js').then(() => {
+    // Pictures of the cards come once the reef is up, so each card opens complete.
+    for (const p of projects) new Image().src = p.image[0]
+  }).catch((error) => {
+    // Without WebGL the portfolio is still a readable page.
+    console.error(error)
+    openFlat()
+    openLinked()
+  }).finally(ready)
+}

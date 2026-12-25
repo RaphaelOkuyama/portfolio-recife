@@ -6,6 +6,7 @@ const W = Math.ceil(EDGE.rx * 2 + 8), H = Math.ceil(EDGE.rz * 2 + 8), FAR = EDGE
 // The way ahead points up, and up means the fish's left is the map's left.
 const at = (x, z, k) => [(W / 2 - x) * k, (FAR - z) * k]
 const DEPTHS = [[-8.5, 158, 216, 196], [-12, 96, 188, 176], [-17, 47, 146, 152], [-24, 26, 104, 128], [-99, 17, 72, 102]]
+const DEEP = `rgb(${DEPTHS[4].slice(1)})`
 const HUES = { project: '#D9503A', about: '#136478', skills: '#136478', contact: '#7A4A30' }
 
 function paint() {
@@ -21,9 +22,9 @@ function paint() {
   c.imageSmoothingQuality = 'high'
   c.drawImage(flat, 0, 0, sheet.width, sheet.height)
   const blob = (x, z, r, color) => { c.fillStyle = color; c.beginPath(); c.ellipse(...at(x, z, K), r * K, r * K * 0.86, 0.3, 0, 7); c.fill() }
-  // The rocky rim that closes the bay.
+  // The rocky rim that closes the bay, and the deep behind it.
   const [mx, mz] = at(0, EDGE.z, K)
-  for (const [grow, color] of [[0.95, '#3F8F62'], [1, '#1F5648']]) {
+  for (const [grow, color] of [[0.95, '#3F8F62'], [1, DEEP]]) {
     c.fillStyle = color
     c.beginPath()
     c.rect(0, 0, sheet.width, sheet.height)
@@ -102,7 +103,7 @@ export function createMap(canvas, all) {
     if (!size) return
     if (canvas.width !== size) canvas.width = canvas.height = size
     const k = size / (VIEW * 2), [x, y] = at(swim.pos.x, swim.pos.z, k), half = size / 2
-    c.fillStyle = `rgb(${DEPTHS[4].slice(1)})`
+    c.fillStyle = DEEP
     c.fillRect(0, 0, size, size)
     c.drawImage(sheet, half - x, half - y, W * k, H * k)
     const r = size * 0.043
@@ -126,8 +127,10 @@ export function createMap(canvas, all) {
       if (push > 0) { p[0] -= dx * push; p[1] -= dy * push; q[0] += dx * push; q[1] += dy * push }
     }))
     dots.forEach(([x, y], i) => disc(b, x, y, r, hue(places[i], seen), String(i + 1)))
-    arrow(b, ...at(swim.pos.x, swim.pos.z, k), 8 * k, swim.yaw)
-    return { big, list: places.map((p, i) => ({ id: p.id, n: i + 1, color: hue(p, seen), seen: seen.has(p.id) })) }
+    // Whoever is out over the deep stays on the edge of the sheet.
+    const [x, y] = at(swim.pos.x, swim.pos.z, k), rim = 8 * k
+    arrow(b, Math.min(Math.max(x, rim), big.width - rim), Math.min(Math.max(y, rim), big.height - rim), rim, swim.yaw)
+    return { big, list: places.map((p, i) => ({ id: p.id, n: i + 1, at: dots[i], color: hue(p, seen), seen: seen.has(p.id) })) }
   }
   return small
 }

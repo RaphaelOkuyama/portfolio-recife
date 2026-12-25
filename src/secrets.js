@@ -1,7 +1,7 @@
 // Three things nobody is told about: a pearl, a statue and two characters written in coral. No counter, no prize.
-import { Color, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Object3D, Quaternion } from 'three'
+import { Color, FrontSide, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Object3D, Quaternion } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { gouache, shared, tones } from './gouache.js'
+import { gouache, MARBLE, shared, SOFT, tones } from './gouache.js'
 import { thin } from './reef.js'
 import { ball, build, part, sweep, V, withGrow } from './shapes.js'
 import { colliders, floor, random, SECRETS } from './world.js'
@@ -76,32 +76,31 @@ function createOyster() {
   }
 }
 
-// Old white stone, cracked and overgrown. The temple of the deep is cut from the same.
+// The temple of the deep is cut from the same stone.
 // carved: the geometry knows how dark its folds are.
-export const marble = (carved = false) => gouache({
+const marble = (carved = false) => gouache({
+  side: FrontSide,
   vertexHead: carved ? 'attribute float aShade; varying float vShade;' : '',
   move: carved ? 'vShade = aShade;' : '',
   uniforms: { uTone: tones('foam'), uMoss: tones('moss'), uShade2: tones('stone') },
-  head: `uniform vec3 uTone[3], uMoss[3], uShade2[3]; ${carved ? 'varying float vShade;' : ''}`,
+  head: `uniform vec3 uTone[3], uMoss[3], uShade2[3]; ${carved ? 'varying float vShade;' : ''} ${SOFT} ${MARBLE}`,
   paint: /* glsl */ `
     ${carved ? 'light = light * mix(0.35, 1.0, vShade) - 0.05;' : ''}
-    light += (noise(vWorld * vec3(2.0, 5.0, 2.0)) - 0.5) * 0.16 + web * 0.25;
-    col = mix(threeTones(uShade2, light + 0.1), threeTones(uTone, light), 0.62);
-    // Moss on what looks up, cracks everywhere else.
-    col = mix(col, threeTones(uMoss, light - 0.05), edge(0.8, N.y * 0.62 + noise(vWorld * 1.1) * 0.55));
-    float crack = abs(noise(vWorld * 1.3 + 9.0) - 0.5) + noise(vWorld * 5.0) * 0.03;
-    col = mix(col * 0.55, col, edge(0.022, crack));
-    glow = alive(uPlankton * 0.4, vWorld) * (1.0 - edge(0.012, crack));
+    vec4 rock = marble(uTone, uShade2, uMoss, N, light + web * 0.25, ${carved ? '1.0 - vShade' : '0.0'});
+    col = rock.rgb;
+    glow = alive(uPlankton * 0.4, vWorld) * rock.w;
   `,
 })
 // A statue of him from long ago, sunk in the sand, with a hand that still reaches up.
 // Its face comes later than the rest, see arm in createSecrets.
 function createStatue() {
-  const finger = (x, long, lean, z = 0) => sweep([V(x, 0.75, z), V(x * 1.25, 0.75 + long * 0.5, z + 0.1), V(x * 1.3 + lean, 0.75 + long * 0.8, z + 0.3), V(x * 1.3 + lean, 0.75 + long, z + 0.62), V(x * 1.3 + lean, 0.78 + long, z + 0.68)], (t) => 0.18 * (t > 0.9 ? 0.55 : 1 - 0.22 * t), 10)
+  // The last ring closes to a point, or one could look into the finger.
+  const slim = (r) => (t) => r * (t === 1 ? 0 : t > 0.7 ? 0.55 : 1 - 0.22 * t)
+  const finger = (x, long, lean, z = 0) => sweep([V(x, 0.75, z), V(x * 1.25, 0.75 + long * 0.5, z + 0.1), V(x * 1.3 + lean, 0.75 + long * 0.8, z + 0.3), V(x * 1.3 + lean, 0.75 + long, z + 0.62), V(x * 1.3 + lean, 0.78 + long, z + 0.68), V(x * 1.3 + lean, 0.79 + long, z + 0.72)], slim(0.18), 10)
   const hand = mergeGeometries([
     ball(0.62, 0, 0.35, 0, 1, 1.05, 0.42), sweep([V(0, 0.2, 0), V(0, -0.7, -0.1), V(0, -2.4, -0.3)], (t) => 0.42 + 0.08 * t, 14),
     finger(-0.44, 0.95, -0.03), finger(-0.15, 1.2, 0), finger(0.14, 1.12, 0), finger(0.42, 0.85, 0.05),
-    sweep([V(-0.45, 0.1, 0.1), V(-0.85, 0.45, 0.3), V(-0.95, 0.8, 0.45), V(-0.95, 0.9, 0.48)], (t) => 0.2 * (t > 0.9 ? 0.55 : 1 - 0.2 * t), 10),
+    sweep([V(-0.45, 0.1, 0.1), V(-0.85, 0.45, 0.3), V(-0.95, 0.8, 0.45), V(-0.95, 0.9, 0.48), V(-0.95, 0.94, 0.49)], slim(0.2), 10),
   ].map((k) => part(0, k)))
   const group = new Group(), material = marble(), face = new Object3D(), reach = new Mesh(hand, material)
   // Looks back at whoever starts to swim, sunk to the lips and leaning.
@@ -135,7 +134,7 @@ export const writing = () => STROKES.flatMap((strokes, i) => strokes.flatMap((li
 })))
 function createWriting() {
   const knobs = mergeGeometries([[0, 0, 0.3], [0.24, 0.1, 0.2], [-0.2, 0.17, 0.22], [0.02, -0.25, 0.21]].map(([x, z, r]) =>
-    withGrow(ball(r, x, r * 0.6, z, 1, 1.25, 1, 9), (_, y) => clamp(y / (r * 1.8), 0, 1))))
+    withGrow(ball(r, x, r * 0.6, z, 1, 1.25, 1, 7), (_, y) => clamp(y / (r * 1.8), 0, 1))))
   const at = writing()
   const mesh = new InstancedMesh(knobs, gouache({
     uniforms: { uBody: tones('coral'), uTip: tones('peach'), uLit: { value: new Color('#5FF0D0') } },

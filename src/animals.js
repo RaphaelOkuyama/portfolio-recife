@@ -1,15 +1,16 @@
 import {
-  CatmullRomCurve3,
+  BufferGeometry, CatmullRomCurve3, FrontSide,
   Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, SphereGeometry, Vector3, Euler,
   Float32BufferAttribute,
 } from 'three'
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { FISHY, gouache, night, shared, tones } from './gouache.js'
-import { ball, both, build, lathe, part, sweep, V, withGrow } from './shapes.js'
+import { ball, both, build, lathe, leaf, part, sweep, V, withGrow } from './shapes.js'
+import { EYES, LIFT, OUTLINE, PEARL, RAM, SCUTES } from './anatomy.js'
 import { t } from './lang.js'
 import { thin } from './reef.js'
 import { angleDiff } from './swim.js'
-import { cave, DEN, floor, mounds, outer, pathX, random, SHIP, SURFACE, tour, WIDE } from './world.js'
+import { cave, DEN, floor, mounds, outer, pathX, random, ship, SHIP, SURFACE, tour, WIDE } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
 const rand = random(71)
@@ -21,12 +22,30 @@ const bent = (points, n) => new CatmullRomCurve3(points).getPoints(n)
 const PARTS = 'attribute float aPart; varying float vRaw;'
 // Interpolation leaves the value slightly off, so round it before comparing.
 const PART = 'varying float vRaw;\n#define vPart floor(vRaw + 0.5)\n'
-const EYE = /* glsl */ `
-  vec3 eyeball(vec3 white, float r, vec2 e) {
-    vec3 c = mix(vec3(0.012, 0.006, 0.035), white, edge(0.62, r));
-    return mix(vec3(1.0), c, edge(0.2, length(e - vec2(0.22, 0.3))));
-  }
-`
+// A sculpture of tools/animals.js. The shader is compiled with the rest of the reef and the shape comes later, see arm().
+// vShade: how open to the water a point is, vMore: how open to the light from above.
+const carved = (name, { vertexHead = '', move = '', head = '', ...rest }) => Object.assign(new Mesh(new BufferGeometry(), gouache({
+  side: FrontSide,
+  vertexHead: `attribute float aPart, aShade, aMore; varying float vRaw, vShade, vMore; varying vec3 vGaze; ${vertexHead}`,
+  // Part 4 is always the eyes, and they follow the visitor.
+  move: `vRaw = aPart; vShade = aShade; vMore = aMore; vGaze = aPart == 4.0 ? (inverse(modelMatrix) * vec4(uFish, 1.0)).xyz : vec3(0.0); ${move}`,
+  head: /* glsl */ `varying float vRaw, vShade, vMore; varying vec3 vGaze;
+    #define vPart floor(vRaw + 0.5)
+    // This point of an eyeball seen from where the eye looks: across, and up. at: its centre, rest: where it looks when left alone.
+    vec2 gaze(vec3 at, vec3 rest) {
+      vec3 d = normalize(vObj - at), to = normalize(vGaze - at);
+      rest = normalize(rest);
+      vec3 look = normalize(rest + to * 0.8 * smoothstep(-0.3, 0.4, dot(rest, to))), across = normalize(cross(vec3(0.0, 1.0, 0.0), look));
+      return vec2(dot(d, across), dot(d, cross(look, across))) + 9.0 * step(dot(d, look), 0.0);
+    }
+    // 1 where the lid covers the eye. up: how much this point of it looks up.
+    float blink(float up) { return edge(1.05 - 2.4 * smoothstep(0.992, 1.0, sin(uTime * 1.1)), up); }
+    ${head}`,
+  ...rest,
+  // See lighten in reef.js.
+})), { name, userData: { swap: name === 'whale' ? 60 : 36 } })
+const vec3 = (v) => `vec3(${v.map((n) => n.toFixed(4))})`
+const pairs = (name, list) => `const vec2 ${name}[${list.length}] = vec2[${list.length}](${list.map((v) => `vec2(${v.map((n) => n.toFixed(4))})`)});`
 
 // What the turtle tells once its tour is over, whenever they meet again.
 const TALES = [
@@ -38,87 +57,137 @@ const TALES = [
   t('A leste do navio mora uma ostra maior do que eu.', 'East of the ship lives an oyster bigger than me.'),
 ]
 
-// A high dome with a keel and a flared rim over a rounder, shallower belly.
-function carapace() {
-  const g = ball(1, 0, 0, 0, 1.22, 1, 1.6, 44)
-  g.deleteAttribute('normal')
-  const shell = mergeVertices(g), p = shell.attributes.position
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), flare = 1 + 0.09 * Math.exp(-((y / 0.16) ** 2))
-    p.setXYZ(i, x * flare, y > 0 ? y ** 1.12 * 1.08 + 0.07 * y * Math.exp(-((x / 0.2) ** 2)) : y * 0.5, z * flare)
-  }
-  shell.computeVertexNormals()
-  return shell
-}
 // Turtle: swims ahead along the route, waits for the visitor and says a line at each stop. Then it travels on its own.
 function createTurtle(say) {
-  const geometry = mergeGeometries([
-    part(0, carapace()),
-    // Shoulders, hips and neck, so the limbs come out of a body.
-    part(1, ball(0.5, 0, -0.12, 1.02, 1.75, 0.72, 1, 20)), part(1, ball(0.42, 0, -0.14, -1.1, 1.6, 0.7, 1, 18)),
-    part(1, sweep([V(0, -0.06, 1.1), V(0, 0.06, 1.65), V(0, 0.16, 2.05)], (t) => lerp(0.44, 0.27, t), 16)),
-    part(1, ball(0.37, 0, 0.17, 2.18, 0.86, 0.84, 1.3)),
-    part(1, sweep([V(0, -0.05, -1.4), V(0, -0.08, -1.75), V(0, -0.1, -2)], (t) => lerp(0.16, 0.01, t), 8)),
-    ...both((s) => part(2, sweep(bent([V(0.75, 0, 0.9), V(1.4, 0, 1.1), V(2, 0, 0.75), V(2.4, 0, 0.1), V(2.6, 0, -0.45)].map((p) => p.setX(p.x * s)), 14),
-      (t) => 0.5 * Math.sin(Math.PI * (0.22 + t * 0.74)), 16).scale(1, 0.5, 1))),
-    ...both((s) => part(3, sweep(bent([V(0.6, 0, -1.05), V(1.05, 0, -1.55), V(1.3, 0, -2.1)].map((p) => p.setX(p.x * s)), 10),
-      (t) => 0.32 * Math.sin(Math.PI * (0.25 + t * 0.7)), 14).scale(1, 0.5, 1))),
-    ...both((s) => part(4, ball(0.085, s * 0.285, 0.26, 2.36, 0.6, 1, 1, 12))),
-  ])
   const uBeat = { value: 0 }
-  const mesh = new Mesh(geometry, gouache({
-    uniforms: { uBeat, uShell: tones('shell'), uSkin: tones('skin') },
-    vertexHead: `${PARTS} uniform float uBeat;`,
+  const mesh = carved('turtle', {
+    uniforms: { uBeat },
+    fixed: { uShell: tones('shell'), uSkin: tones('skin'), uBone: tones('sand'), uMoss: tones('moss') },
+    vertexHead: 'uniform float uBeat;',
     move: /* glsl */ `
-      vRaw = aPart;
-      if (aPart == 2.0) {
-        float reach = max(0.0, abs(p.x) - 0.85);
-        p.y += reach * sin(uBeat - reach * 0.7) * 0.55;
-        p.z += reach * cos(uBeat) * 0.28;
+      if (aPart == 6.0) p += aGrow * vec3(sin(uTime * 1.7 + p.x * 9.0) * 0.07, 0.0, sin(uTime * 1.3 + p.x * 5.0) * 0.05);
+      else if (aGrow > 0.0) {
+        if (p.z > -0.85) {
+          float reach = aGrow * 1.85;
+          p.y += reach * sin(uBeat - reach * 0.7) * 0.55;
+          p.z += reach * cos(uBeat) * 0.28;
+        } else p.y += aGrow * 0.75 * sin(uBeat + 1.2) * 0.3;
       }
-      if (aPart == 3.0) p.y += (abs(p.x) - 0.5) * sin(uBeat + 1.2) * 0.22;
     `,
-    head: `${PART} uniform vec3 uShell[3], uSkin[3]; ${EYE}
-      float stroke(vec2 p, vec2 a, vec2 b) { vec2 d = b - a; return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)); }`,
+    head: /* glsl */ `
+      ${pairs('OUTLINE', OUTLINE)} ${pairs('SCUTES', SCUTES)}
+      float rimAt(float a) {
+        for (int i = 0; i < 8; i++) if (a <= OUTLINE[i + 1].x) {
+          float t = (a - OUTLINE[i].x) / (OUTLINE[i + 1].x - OUTLINE[i].x);
+          return mix(OUTLINE[i].y, OUTLINE[i + 1].y, mix(t * t * (3.0 - 2.0 * t), t, 0.6));
+        }
+        return 1.8;
+      }
+      float stroke(vec2 p, vec2 a, vec2 b) { vec2 d = b - a; return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)); }
+      // Uneven plates: how far from the seam between them (x) and a number of its own for each (y).
+      vec2 plates(vec3 q) {
+        vec3 base = floor(q - 0.5);
+        float first = 9.0, second = 9.0, id = 0.0;
+        for (int i = 0; i < 8; i++) {
+          vec3 cell = base + vec3(i & 1, (i >> 1) & 1, i >> 2);
+          float h = hash(cell);
+          vec3 d = cell + 0.5 + (vec3(h, fract(h * 17.0), fract(h * 43.0)) - 0.5) * 0.7 - q;
+          float far = dot(d, d);
+          if (far < first) { second = first; first = far; id = h; } else second = min(second, far);
+        }
+        return vec2(sqrt(second) - sqrt(first), id);
+      }`,
     paint: /* glsl */ `
-      light += (noise(vObj * vec3(3.0, 9.0, 3.0)) - 0.5) * 0.14 + web * 0.18;
-      vec3 skin = threeTones(uSkin, light);
-      if (vPart == 0.0) {
-        // Scutes: hexagons over the dome, a plain rim, a pale belly.
-        vec2 q = vObj.xz * 1.32, s = vec2(1.0, 1.732);
-        vec2 a = mod(q, s) - s * 0.5, b = mod(q - s * 0.5, s) - s * 0.5;
-        vec2 h = abs(dot(a, a) < dot(b, b) ? a : b);
-        float hex = max(dot(h, vec2(0.5, 0.866)), h.x);
-        col = threeTones(uShell, light - 0.12 * edge(0.25, hex) + 0.08);
-        // Each scute has its own tone and rays that run out from its middle.
-        vec2 own = dot(a, a) < dot(b, b) ? a : b, id = q - own;
-        float fan = noise(vec3(atan(own.x, own.y) * 2.6 + id.x * 9.0, id.y * 7.0, 2.0));
-        col *= 0.94 + 0.16 * hash(vec3(floor(id * 4.0 + 0.5), 1.0));
-        col = mix(col, uShell[2], edge(0.6, fan) * smoothstep(0.46, 0.16, hex) * 0.55);
-        col = mix(col, uShell[0] * 0.6, edge(0.452, hex));
-        glow = alive(uPlankton * 0.55, vWorld) * edge(0.452, hex);
+      vec3 eye = normalize(cameraPosition - vWorld);
+      float near = smoothstep(26.0, 10.0, distance(cameraPosition, vWorld)), sunk = 1.0 - vShade;
+      light += (noise(vObj * vec3(3.0, 9.0, 3.0)) - 0.5) * 0.10 + web * 0.18 - sunk * 0.35;
+      if (vPart == 0.0 && vObj.y > -0.05) {
+        vec2 q = vObj.xz, m = vec2(abs(q.x), q.y);
+        // The scute this point belongs to, and how far away the groove around it is.
+        int own = 0;
+        float least = 99.0, groove = 9.0;
+        for (int i = 0; i < 9; i++) { vec2 d = m - SCUTES[i]; float far = dot(d, d); if (far < least) { least = far; own = i; } }
+        vec2 slope = vec2(0.0);
+        for (int i = 0; i < 9; i++) if (i != own) {
+          vec2 d = SCUTES[i] - SCUTES[own], to = m - SCUTES[i];
+          float far = (dot(to, to) - least) / (2.0 * length(d));
+          if (far < groove) { groove = far; slope = d / length(d); }
+        }
+        float r = length(q), turn = atan(m.x, m.y), rim = r / rimAt(turn), side = (rim - 0.85) * 1.4;
+        vec2 out2 = q / r;
+        if (q.x < 0.0) slope.x = -slope.x;
+        float ring = step(0.0, side);
+        vec2 mid = vec2(SCUTES[own].x * (q.x < 0.0 ? -1.0 : 1.0), SCUTES[own].y);
+        float id = float(own) + (q.x < 0.0 ? 9.0 : 0.0);
+        // The scutes along the rim are a ring of their own.
+        float beat = turn * 3.82, cut = min(fract(beat), 1.0 - fract(beat)) / 3.82 * r;
+        if (ring > 0.5) { id = floor(beat) + (q.x < 0.0 ? 40.0 : 20.0); groove = min(side, cut); slope = -out2; mid = out2 * r * 0.4; }
+        else if (-side < groove) { groove = -side; slope = out2; }
+        // Its raised edge catches the light on the side of the sun.
+        float bevel = 1.0 - smoothstep(0.0, 0.11, groove);
+        light = light * 0.9 - 0.10 + bevel * dot(slope, uSun.xz) * 0.9;
+        // Rays of amber and of dark horn that run out from its oldest corner, and growth rings.
+        vec2 from = q - mid - vec2(0.0, ring > 0.5 ? 0.0 : -0.12);
+        float wild = noise(vec3(q * 5.0, id)), ray = noise(vec3(atan(from.x, from.y) * 3.8 + id * 7.0 + wild * 1.6, id * 3.0, length(from) * 2.4));
+        col = threeTones(uShell, light) * (0.86 + 0.24 * hash(vec3(id, 3.0, 1.0)));
+        col = mix(col, vec3(0.98, 0.62, 0.24) * (0.35 + 0.75 * light), edge(0.60, ray) * 0.75);
+        col = mix(col, uShell[0] * 0.62, edge(0.62, 1.0 - ray) * 0.62);
+        col *= 1.0 - near * 0.16 * (1.0 - edge(0.14, abs(fract(groove * 11.0 + wild * 0.35) - 0.5))) * smoothstep(0.03, 0.08, groove);
+        float seam = 1.0 - edge(0.017, groove);
+        col = mix(col, uShell[0] * 0.42, seam);
+        glow = alive(uPlankton * 0.55, vWorld) * seam;
         // Marks of its journeys.
-        float mark = min(min(stroke(vObj.xz, vec2(0.25, 0.55), vec2(0.72, 0.15)), stroke(vObj.xz, vec2(0.4, 0.7), vec2(0.85, 0.32))),
-          min(stroke(vObj.xz, vec2(-0.5, -0.5), vec2(-0.2, -0.85)), abs(length(vObj.xz - vec2(-0.45, 0.45)) - 0.15)));
-        col = mix(uSkin[2], col, edge(0.026, mark + (noise(vObj * 14.0) - 0.5) * 0.03));
-        float rim = length(vObj.xz / vec2(1.25, 1.6));
-        col = mix(col, threeTones(uShell, light - 0.15), edge(0.93, rim));
-        col = mix(skin, col, edge(-0.12, vObj.y));
+        float mark = min(min(stroke(q, vec2(0.25, 0.55), vec2(0.72, 0.15)), stroke(q, vec2(0.4, 0.7), vec2(0.85, 0.32))),
+          min(stroke(q, vec2(-0.5, -0.5), vec2(-0.2, -0.85)), abs(length(q - vec2(-0.45, 0.45)) - 0.15)));
+        mark += (noise(vObj * 14.0) - 0.5) * 0.03;
+        col = mix(uSkin[2], col, edge(0.022, mark));
+        // Algae settle on the high middle and toward the back.
+        float moss = edge(0.66, noise(vObj * 3.1 + 4.0) * 0.62 + noise(vObj * 11.0) * 0.26 + smoothstep(0.2, -1.6, q.y) * 0.2);
+        col = mix(col, threeTones(uMoss, light), moss * 0.85);
+      } else if (vPart == 0.0) {
+        // Pale plates two by two.
+        vec2 q = vObj.xz;
+        float line = min(abs(q.x), abs(fract(q.y * 1.9 + 0.3) - 0.5) / 1.9);
+        col = threeTones(uBone, light * 0.9 + 0.12);
+        col = mix(uBone[0] * 0.8, col, edge(0.012, line));
+      } else if (vPart == 3.0) {
+        col = threeTones(uBone, light + 0.05) * vec3(0.93, 0.88, 0.76);
+        col *= 1.0 - 0.25 * edge(0.55, noise(vObj * vec3(26.0, 6.0, 26.0)));
       } else if (vPart == 4.0) {
-        vec2 e = (vObj.zy - vec2(2.36, 0.26)) / 0.085;
-        col = eyeball(vec3(0.9, 0.95, 0.85), length(e), e);
-      } else {
-        // Freckled skin.
-        vec3 g = vObj * 5.5;
-        float spot = length(fract(g.xz + 0.37 * floor(g.zx)) - 0.5) - 0.3 * hash(floor(vec3(g.x, 1.0, g.z)));
-        col = mix(uSkin[0], skin, edge(0.0, spot));
-        // Dark plates along the front of the flippers, a pale underside.
-        col = mix(threeTones(uSkin, light * 1.5 + 0.12) * vec3(1.0, 0.98, 0.93), col, edge(-0.05, N.y + 0.25));
+        float side = sign(vObj.x);
+        vec2 e = gaze(${vec3(EYES.turtle)} * vec3(side, 1.0, 1.0), vec3(side, 0.02, 0.34));
+        float r = length(e);
+        vec3 iris = mix(vec3(0.62, 0.40, 0.12), vec3(0.16, 0.08, 0.05), edge(0.45, noise(vec3(e * 16.0, 1.0)) * 0.6 + r * 0.45));
+        col = mix(vec3(0.012, 0.008, 0.02), iris, edge(0.42, r));
+        col = mix(col, vec3(0.05, 0.03, 0.04), edge(0.74, r));
+        col *= 0.55 + 0.45 * vShade;
+        vec3 h = normalize(uSun + eye);
+        col = mix(col, vec3(1.0), edge(0.93, dot(N, h)));
+        col += uWater[2] * 0.25 * pow(1.0 - abs(dot(N, eye)), 3.0);
+        col = mix(col, uSkin[1] * (0.4 + 0.6 * light), blink(N.y));
+      } else if (vPart == 5.0) {
+        col = threeTones(uBone, light + 0.12);
+        // A dark mouth.
+        col = mix(col, uBone[0] * 0.3, edge(0.72, vMore));
+      } else if (vPart == 6.0) col = threeTones(uMoss, 0.45 + 0.5 * vGrow);
+      else {
+        // Dark plates with pale seams: large on the head and along the front of the flippers, small on the neck and behind.
+        float wild = noise(vObj * 7.0) - 0.5, lead = vObj.z > -0.85 ? step(0.16 + wild * 0.5, vGrow) * step(mix(1.05, -0.3, smoothstep(0.35, 1.0, vGrow)) + wild * 0.3, vObj.z) : 0.0;
+        float big = max(step(1.92 + wild * 0.2, vObj.z), lead);
+        vec2 cell = big > 0.5 ? plates(vObj * vec3(5.6, 5.6, 5.0)) : plates(vObj * 10.0 + 3.0);
+        float under = edge(0.12, -N.y + 0.15 + (noise(vObj * 6.0) - 0.5) * 0.25);
+        vec3 plate = threeTones(uSkin, light * 0.76 - 0.03) * (0.78 + 0.3 * cell.y), seam = mix(uSkin[2], uBone[2], 0.55) * (0.5 + 0.55 * light);
+        float gap = edge(big > 0.5 ? 0.10 : 0.12, cell.x);
+        col = mix(seam, plate, gap * (1.0 - under * 0.9));
+        // Each plate has a lit upper edge.
+        col *= 1.0 + near * 0.16 * (1.0 - smoothstep(0.1, 0.3, cell.x)) * gap;
+        glow = alive(uPlankton * 0.22, vWorld) * (1.0 - gap) * (1.0 - under);
       }
+      // Folds keep a cold shadow, and the light from above fades below.
+      if (vPart != 4.0) col *= mix(vec3(0.42, 0.46, 0.66), vec3(1.0), smoothstep(0.0, 0.75, vShade)) * mix(0.86, 1.0, vMore);
     `,
-  }))
+  })
   mesh.rotation.order = 'YXZ'
-  mesh.name = 'turtle'
   let along = 8, speed = 0, yaw = 0, pitch = 0, next = 0, way = -1, tale = 0, quiet = 12
   const ahead = V(), to = V()
   tour.curve.getPointAt(along / tour.length, mesh.position)
@@ -162,8 +231,8 @@ const smallFish = (plain = false) => {
   const pts = (plain ? [0.5, 0.36, 0.1, -0.2, -0.42] : [0.5, 0.46, 0.38, 0.26, 0.12, -0.03, -0.18, -0.31, -0.42]).map((z) => V(0, 0, z))
   return mergeGeometries([
     sweep(pts, (t) => 0.02 + 0.165 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.06)) ** 0.8, plain ? 8 : 12, 0, 0.3).scale(0.42, 1, 1),
-    build([0, 0.03, -0.38, 0, 0.24, -0.72, 0, 0, -0.56, 0, -0.24, -0.72, 0, -0.03, -0.38], [0.8, 1, 1, 1, 0.8], [0, 1, 2, 0, 2, 4, 2, 3, 4]),
-    build([0, 0.17, 0.2, 0, 0.32, -0.08, 0, 0.13, -0.24], [0.8, 1, 1], [0, 1, 2]),
+    leaf([0, 0.03, -0.38, 0, 0.24, -0.72, 0, 0, -0.56, 0, -0.24, -0.72, 0, -0.03, -0.38], [0.8, 1, 1, 1, 0.8], [0, 1, 2, 0, 2, 4, 2, 3, 4]),
+    leaf([0, 0.17, 0.2, 0, 0.32, -0.08, 0, 0.13, -0.24], [0.8, 1, 1], [0, 1, 2]),
   ])
 }
 
@@ -475,92 +544,107 @@ function createSchool({ count, body, tip, route, spread, size, side }) {
   }
 }
 
-// Octopus: hides in moss tones, then changes colour and lifts a pearl when the visitor comes close.
+// Octopus: hides in moss tones with its skin raised in lumps, then smooths, changes colour and lifts a pearl when the visitor comes close.
 function createOctopus() {
   const face = Math.atan2(pathX(DEN.z) - DEN.x, 0.001)
-  const R = V(Math.cos(face), 0, -Math.sin(face)), F = V(Math.sin(face), 0, Math.cos(face))
-  // Local (right, up, forward) to den space, following the rock underneath.
-  const at = (x, y, z) => V(R.x * x + F.x * z, y, R.z * x + F.z * z)
-  const ground = (p) => floor(DEN.x + p.x, DEN.z + p.z) - DEN.y
-  const N = 18
-  const arms = Array.from({ length: 8 }, (_, i) => {
-    const a = ((i + 0.5) / 8) * Math.PI * 2, side = Math.sin(a) > 0 ? 1 : -1
-    const long = range(2.3, 3), curl = range(0.7, 1.3) * side
-    const radius = (t) => 0.23 * (1 - t) ** 0.85 + 0.018
-    const rest = [], raised = []
-    for (let k = 0; k <= N; k++) {
-      const t = k / N
-      const b = a + curl * t * t * 1.5
-      const d = 0.3 + long * t * (1 - 0.3 * t)
-      const p = at(Math.sin(b) * d, 0, Math.cos(b) * d)
-      p.y = lerp(0.5, ground(p) + radius(t) + 0.1 + Math.max(0, Math.sin(t * 7 + i)) * 0.12, smoothstep(t, 0, 0.3))
-      rest.push(p)
-      raised.push(i === 0 ? at(0.3 + t * 1.15 + Math.sin(t * Math.PI) * 0.35, 0.45 + t * 0.95 - Math.sin(t * Math.PI) * 0.2, 0.3 + t * 0.95) : p)
-    }
-    const g = sweep(rest, radius, 9)
-    const lifted = sweep(raised, radius, 9).attributes.position.array
-    g.setAttribute('aLift', new Float32BufferAttribute(lifted.map((v, k) => v - g.attributes.position.array[k]), 3))
-    return part(10 + i, g)
-  })
-  const still = (g) => g.setAttribute('aLift', new Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3))
-  const eyeAt = (s) => at(s * 0.44, 1.12, 0.4)
-  const placed = (g, p) => g.rotateY(face).translate(p.x, p.y, p.z)
-  const geometry = mergeGeometries([
-    still(part(0, placed(ball(0.85, 0, 0, 0, 0.9, 1.05, 1.15, 30).rotateX(-0.55), at(0, 1.55, -0.5)))),
-    still(part(1, placed(ball(0.6, 0, 0, 0, 1, 0.95, 1), at(0, 0.72, 0.1)))),
-    ...both((s) => still(part(1, placed(ball(0.25, 0, 0, 0), eyeAt(s))))),
-    ...both((s) => still(part(2, placed(ball(0.19, 0, 0, 0), eyeAt(s).add(at(s * 0.09, 0.03, 0.1)))))),
-    ...arms,
-  ])
+  // How high the rock is here, in the space of the octopus.
+  const ground = (x, z) => floor(DEN.x + Math.cos(face) * x + Math.sin(face) * z, DEN.z - Math.sin(face) * x + Math.cos(face) * z) - DEN.y
   const COATS = ['coral', 'lagoon', 'wine', 'peach', 'anemone'].map((n) => tones(n).value)
   const HIDE = tones('moss').value
-  const u = { uFrom: { value: HIDE }, uTo: { value: HIDE }, uWave: { value: 2 }, uLift: { value: 0 }, uFace: { value: F } }
-  const mesh = new Mesh(geometry, gouache({
+  const u = { uFrom: { value: HIDE }, uTo: { value: HIDE }, uWave: { value: 2 }, uLift: { value: 0 }, uRough: { value: 1 } }
+  const mesh = carved('octopus', {
     uniforms: u,
-    vertexHead: `${PARTS} attribute vec3 aLift; uniform float uLift;`,
+    fixed: { uRock: tones('rock'), uPale: tones('peach') },
+    vertexHead: 'uniform float uLift, uRough;',
     move: /* glsl */ `
-      vRaw = aPart;
-      if (aPart == 0.0) p += n * 0.05 * sin(uTime * 1.6);
-      if (aPart > 9.0) {
-        p += aLift * uLift;
-        float w = aGrow * aGrow;
-        p.x += sin(uTime * 1.1 + aPart * 2.0 + aGrow * 5.0) * w * 0.16;
-        p.y += max(0.0, sin(uTime * 0.8 + aPart * 1.3 + aGrow * 6.0)) * w * 0.22;
-        p.z += cos(uTime * 0.9 + aPart * 3.0 + aGrow * 4.0) * w * 0.16;
+      bool lifted = aPart == 2.0 || aPart == 5.0;
+      if (aPart == 0.0 || aPart == 2.0) {
+        // Raised skin, and the slow breath of the sack.
+        vec3 q = p * 9.0;
+        p += n * (uRough * 0.075 * smoothstep(0.05, 0.6, abs(sin(q.x + sin(q.z)) * sin(q.y * 1.1 + 1.0) * sin(q.z + 2.0))) * (1.0 - 0.7 * aGrow)
+          + (lifted ? 0.0 : 0.045 * sin(uTime * 1.6) * smoothstep(1.0, 1.6, p.y)));
       }
+      if (lifted) p.y -= (1.0 - uLift) * ${LIFT.toFixed(2)} * smoothstep(0.05, 0.6, aGrow);
+      float loose = aGrow * aGrow * (lifted ? 1.0 - uLift * 0.8 : 1.0);
+      p.x += sin(uTime * 1.1 + position.z * 1.9 + aGrow * 5.0) * loose * 0.12;
+      p.y += max(0.0, sin(uTime * 0.8 + position.x * 1.3 + aGrow * 6.0)) * loose * 0.18;
+      p.z += cos(uTime * 0.9 + position.x * 1.7 + aGrow * 4.0) * loose * 0.12;
     `,
-    head: PART + 'uniform vec3 uFrom[3], uTo[3], uFace; uniform float uWave;',
+    head: 'uniform vec3 uFrom[3], uTo[3]; uniform float uWave, uRough;',
     paint: /* glsl */ `
-      light += (noise(vObj * 4.0) - 0.5) * 0.18 + 0.05 + web * 0.12;
-      if (vPart == 2.0) {
-        // Sleepy eye with a bar for a pupil.
-        float bar = length(vec2(N.y * 2.6 - 0.1, dot(N, normalize(cross(vec3(0.0, 1.0, 0.0), uFace)))));
-        float front = dot(N, uFace);
-        col = mix(vec3(0.012, 0.006, 0.035), vec3(1.0, 0.86, 0.62), max(edge(0.62, bar), 1.0 - step(0.0, front)));
-        col = mix(col, vec3(1.0), edge(0.93, dot(N, normalize(uFace + vec3(0.0, 0.75, 0.0)))));
+      float near = smoothstep(24.0, 9.0, distance(cameraPosition, vWorld)), grain = noise(vObj * 10.0) - 0.5, side = sign(vObj.x);
+      light += (noise(vObj * 4.0) - 0.5) * 0.24 - 0.06 + web * 0.16 - (1.0 - vShade) * 0.3 + uRough * grain * 0.45;
+      // Colour cells open one by one as the wave travels out from the head.
+      vec3 g = vObj * 5.0;
+      float cell = length(fract(g) - 0.5), reach = uWave * 4.2 - distance(vObj, vec3(0.0, 1.2, 0.0));
+      float on = edge(cell, reach * 1.1 + (hash(floor(g)) - 0.5) * 0.5);
+      if (vPart == 4.0) {
+        // Gold, with a bar for a pupil.
+        vec2 e = gaze(${vec3(EYES.octopus)} * vec3(side, 1.0, 1.0), vec3(side * 0.75, 0.1, 1.0));
+        float bar = length(max(abs(e) - vec2(0.42, 0.03), 0.0)), r = length(e);
+        col = mix(vec3(1.0, 0.80, 0.36), vec3(0.78, 0.40, 0.14), edge(0.5, r * 0.75 + noise(vec3(e * 11.0, 2.0)) * 0.4)) * (0.55 + 0.45 * vShade);
+        col = mix(vec3(0.012, 0.006, 0.035), col, edge(0.12, bar));
+        col = mix(col, vec3(0.05, 0.02, 0.05), edge(0.86, r));
+        col = mix(col, vec3(1.0), edge(0.93, dot(N, normalize(uSun + normalize(cameraPosition - vWorld)))));
+        col = mix(col, mix(uFrom[1], uTo[1], on) * (0.45 + 0.55 * light), blink(N.y));
       } else {
-        // Colour cells open one by one as the wave travels out from the head.
-        vec3 g = vObj * 5.0;
-        float cell = length(fract(g) - 0.5);
-        float reach = uWave * 4.2 - distance(vObj, vec3(0.0, 1.2, 0.0));
-        float on = edge(cell, reach * 1.1 + (hash(floor(g)) - 0.5) * 0.5);
-        col = mix(threeTones(uFrom, light), threeTones(uTo, light), on);
-        float freckle = edge(0.62, noise(vObj * 7.0));
-        col = mix(col, mix(uFrom[2], uTo[2], on), freckle * 0.55);
-        glow = alive(vec3(0.2, 0.65, 1.0), vWorld) * freckle * 0.6;
+        vec3 hidden = mix(threeTones(uFrom, light), threeTones(uRock, light), edge(0.55, noise(vObj * 2.3 + 3.0)) * uRough);
+        col = mix(hidden, threeTones(uTo, light), on);
+        vec3 pale = mix(mix(uFrom[2], uTo[2], on), uPale[2], 0.45) * (0.45 + 0.6 * light);
+        if (vPart == 3.0 || vPart == 5.0) col = mix(pale, mix(uFrom[0], uTo[0], on) * 0.9, edge(0.72, vMore));
+        else {
+          // Freckles that swell and shrink, dark ones where the skin is lit, pale ones in the shade.
+          float freckle = edge(0.60 + 0.04 * sin(uTime * 1.3 + vObj.y * 4.0), noise(vObj * 7.0));
+          col = mix(col, light > 0.7 ? mix(uFrom[1], uTo[1], on) : mix(uFrom[2], uTo[2], on) * 0.9, freckle * 0.75);
+          vec3 c = vObj * 17.0;
+          float speck = 1.0 - edge(0.12 + 0.2 * hash(floor(c)), length(fract(c) - 0.5));
+          col = mix(col, mix(uFrom[0], uTo[0], on), speck * near * 0.4);
+          // Pale skin under the arms, wrinkles while it hides, and a dark line from each eye.
+          col = mix(col, pale, smoothstep(-0.25, -0.8, N.y) * 0.7);
+          col *= 1.0 - near * 0.34 * uRough * (1.0 - edge(0.04, abs(noise(vObj * vec3(6.0, 13.0, 6.0)) - 0.5)));
+          vec3 at = vec3(abs(vObj.x), vObj.yz) - ${vec3(EYES.octopus)};
+          col *= 1.0 - 0.45 * (1.0 - edge(0.02, abs(at.y - at.z * 0.5) - 0.025)) * step(0.2, length(at)) * step(length(at), 0.62) * step(at.z, 0.05);
+          glow = alive(vec3(0.2, 0.65, 1.0), vWorld) * freckle * 0.6;
+        }
+        // The front of the wave shines for a moment.
+        float front = (1.0 - smoothstep(0.0, 0.4, abs(reach))) * step(uWave, 1.2);
+        col += uTo[2] * front * 0.3;
+        glow += uTo[1] * front * 0.35;
       }
+      col *= mix(vec3(0.46, 0.44, 0.62), vec3(1.0), smoothstep(0.0, 0.7, vShade));
+    `,
+  })
+  mesh.position.copy(DEN)
+  mesh.rotation.y = face
+  const pearl = new Mesh(ball(0.27, 0, 0, 0), gouache({
+    side: FrontSide, fixed: { uTone: tones('foam') },
+    paint: /* glsl */ `
+      // Mother of pearl: a sheen that runs through the rainbow as it turns away.
+      vec3 eye = normalize(cameraPosition - vWorld);
+      float turned = 1.0 - abs(dot(N, eye));
+      col = threeTones(uTone, light * 0.82 + 0.05) * (0.86 + 0.14 * cos(vec3(0.3, 2.2, 4.0) + turned * 4.5 + light * 2.0));
+      col = mix(col, vec3(1.0), edge(0.93, dot(N, normalize(uSun + eye))));
+      glow = uPlankton * (0.10 + 0.10 * sin(uTime * 2.0)) * (0.3 + turned);
     `,
   }))
-  mesh.position.copy(DEN)
-  mesh.name = 'octopus'
-  const pearl = new Mesh(ball(0.27, 0, 0, 0), gouache({
-    uniforms: { uTone: tones('foam') }, head: 'uniform vec3 uTone[3];',
-    paint: 'col = threeTones(uTone, light); glow = uPlankton * (0.12 + 0.12 * sin(uTime * 2.0));',
-  }))
-  pearl.position.copy(at(1.47, 1.62, 1.27)).add(DEN)
+  pearl.position.set(...PEARL).setY(PEARL[1] + ground(PEARL[0], PEARL[2])).applyAxisAngle(new Vector3(0, 1, 0), face).add(DEN)
   let coat = -1, clock = 0, awake = false
   return {
     mesh, pearl,
+    // It was sculpted on a flat floor, and here it settles over the rock.
+    arm(g) {
+      const { position: p, normal: n, aPart: part } = g.attributes, m = V(), e = 0.05
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i), id = part.getX(i), low = id === 2 || id === 5 ? 1 : 1 - smoothstep(y, 0.5, 1.2)
+        if (!low) continue
+        m.fromBufferAttribute(n, i)
+        m.x -= (low * m.y * (ground(x + e, z) - ground(x - e, z))) / (2 * e)
+        m.z -= (low * m.y * (ground(x, z + e) - ground(x, z - e))) / (2 * e)
+        n.setXYZ(i, ...m.normalize())
+        p.setY(i, y + low * ground(x, z))
+      }
+      mesh.geometry = g
+    },
     update(dt, swim) {
       const d = swim.pos.distanceTo(DEN)
       clock += dt
@@ -574,6 +658,7 @@ function createOctopus() {
         u.uWave.value = 0
       }
       u.uLift.value += (awake - u.uLift.value) * ease(2.2, dt)
+      u.uRough.value += (!awake - u.uRough.value) * ease(1.4, dt)
       pearl.scale.setScalar(Math.max(0.001, smoothstep(u.uLift.value, 0.55, 0.98)))
     },
   }
@@ -627,12 +712,13 @@ function createJellies(count) {
   }), count)
   mesh.frustumCulled = false
   mesh.name = 'jellies'
-  const list = []
+  // Nor in front of the ship or of the ram on its bow.
+  const list = [], ram = V(...RAM.at).applyMatrix4(ship.bow), hides = (x, y, z) => Math.hypot(x - SHIP.x, z - SHIP.z) < 21 || ram.distanceTo(V(x, y, z)) < 15
   for (let tries = 0; list.length < count - 7 && tries < 3000; tries++) {
     const z = range(46, 142) * WIDE, x = pathX(z) + range(-26, 24) * WIDE
     const home = V(x, floor(x, z) + range(5.5, 13), z)
     // Never over the turtle's route, so nobody is pushed while following it.
-    if (Math.hypot(x - SHIP.x, z - SHIP.z) < 21 || home.y > 6 || tour.nearest(home).off < 5.5 || list.some((j) => j.home.distanceTo(home) < 6)) continue
+    if (hides(x, home.y, z) || home.y > 6 || tour.nearest(home).off < 5.5 || list.some((j) => j.home.distanceTo(home) < 6)) continue
     list.push({ home, pos: home.clone(), size: range(0.8, 1.7), drift: rand() * 6.28, shove: V(), hit: 0 })
   }
   // A few more stand on both sides of the way down, like lamps.
@@ -641,7 +727,7 @@ function createJellies(count) {
     if (p.z < 78 * WIDE) continue
     const out = V(b.z - p.z, 0, p.x - b.x).setLength(6.5 * side).add(p)
     out.y = Math.max(p.y + 2.5, floor(out.x, out.z) + 4.5)
-    if (Math.hypot(out.x - SHIP.x, out.z - SHIP.z) < 21 || out.distanceTo(cave.mouth) < 9 || tour.nearest(out).off < 5 || list.some((j) => j.home.distanceTo(out) < 5)) continue
+    if (hides(out.x, out.y, out.z) || out.distanceTo(cave.mouth) < 9 || tour.nearest(out).off < 5 || list.some((j) => j.home.distanceTo(out) < 5)) continue
     list.push({ home: out, pos: out.clone(), size: range(0.8, 1.2), drift: rand() * 6.28, shove: V(), hit: 0 })
     side = -side
   }
@@ -783,48 +869,64 @@ function createRay() {
   }
 }
 
-// Whale: a rare shape crossing far away in the haze.
+// Whale: a humpback that crosses ahead of the visitor once in a while.
 function createWhale() {
-  const spine = Array.from({ length: 27 }, (_, i) => V(0, 0, 12 - i))
-  const girth = (t) => 2.9 * Math.sin(Math.PI * clamp(t * 0.86 + 0.07, 0, 1)) ** 0.75 * (1 - 0.72 * smoothstep(t, 0.45, 1)) * smoothstep(t, -0.04, 0.12)
-  const flat = (g, k) => g.scale(1, k, 1)
-  const geometry = mergeGeometries([
-    part(0, sweep(spine, girth, 22).scale(0.94, 1, 1)),
-    ...both((s) => part(1, flat(sweep([V(s * 0.1, 0, -12.8), V(s * 1.6, 0, -13.6), V(s * 3.2, 0, -15), V(s * 4, 0, -16)], (t) => lerp(1.15, 0.08, t), 10), 0.16))),
-    ...both((s) => part(2, flat(sweep([V(s * 2, 0, 5), V(s * 4, 0, 3.6), V(s * 5.8, 0, 1.2), V(s * 6.6, 0, -0.8)], (t) => 0.95 * Math.sin(Math.PI * (0.2 + t * 0.76)), 10), 0.2).translate(0, -1.3, 0))),
-    part(0, sweep([V(0, 2, -3.2), V(0, 2.9, -4.3), V(0, 3.1, -5)], (t) => lerp(0.7, 0.05, t), 8).scale(0.4, 1, 1)),
-    ...both((s) => part(3, ball(0.17, s * 1.93, -0.35, 7.6))),
-  ])
   const uBeat = { value: 0 }
-  const mesh = new Mesh(geometry, gouache({
-    uniforms: { uBeat, uTop: tones('whale'), uBelly: tones('foam') },
-    vertexHead: `${PARTS} uniform float uBeat;`,
+  const mesh = carved('whale', {
+    uniforms: { uBeat },
+    fixed: { uTop: tones('whale'), uBelly: tones('foam'), uBone: tones('sand') },
+    vertexHead: 'uniform float uBeat;',
     move: /* glsl */ `
-      vRaw = aPart;
       float s = max(0.0, 5.0 - p.z);
-      p.y += sin(uBeat - s * 0.13) * s * s * 0.0068;
-      if (aPart == 2.0) p.y += (abs(p.x) - 2.0) * (sin(uBeat * 0.5) * 0.2 - 0.25);
+      p.y += sin(uBeat - s * 0.13) * s * s * 0.0068 + aGrow * aGrow * sin(uBeat * 0.5) * 1.5;
+      p.z += aGrow * aGrow * cos(uBeat * 0.5) * 0.7;
     `,
-    head: PART + 'uniform vec3 uTop[3], uBelly[3];',
     paint: /* glsl */ `
-      light += (noise(vObj * vec3(0.7, 1.4, 0.5)) - 0.5) * 0.16 + web * 0.1;
-      col = threeTones(uTop, light);
+      vec3 eye = normalize(cameraPosition - vWorld);
+      float near = smoothstep(44.0, 14.0, distance(cameraPosition, vWorld)), side = sign(vObj.x), wild = noise(vObj * 0.9) - 0.5, fine = noise(vObj * 3.1) - 0.5;
+      light += (noise(vObj * vec3(0.7, 1.4, 0.5)) - 0.5) * 0.16 + web * 0.14 - (1.0 - vShade) * 0.3;
+      vec3 dark = threeTones(uTop, light * 0.94), pale = threeTones(uBelly, light * 0.8 + 0.2) * vec3(0.94, 0.98, 1.0);
+      // How white the skin is here: the throat, the underside of the fins, and splashes where both meet.
+      float white = 0.0;
+      if (vPart == 1.0) white = 1.0 - edge(-1.15, vObj.y + wild * 1.5 + fine * 0.35);
+      else if (vPart == 2.0) white = (1.0 - step(0.0, N.y)) * edge(0.05, 0.42 + wild * 0.9 + fine * 0.4 - smoothstep(-15.2, -16.4, vObj.z) * 0.5);
+      else if (vPart == 3.0) white = edge(0.0, wild * 1.4 + fine * 0.6 - N.y * 0.55 + smoothstep(0.3, 1.0, vGrow) * 0.1);
+      else if (vPart == 0.0) white = 1.0 - edge(-1.7, vObj.y + wild * 1.6 + fine * 0.4 + max(0.0, -vObj.z - 1.0) * 0.12);
+      col = mix(dark, pale, white);
+      if (vPart == 1.0) {
+        // Pleats: rosy skin down in the folds.
+        float fold = 1.0 - edge(0.42, vMore + fine * 0.2);
+        col = mix(col, mix(uTop[0] * 0.55, vec3(0.44, 0.25, 0.32) * (0.5 + 0.6 * light), white), fold * 0.9);
+        glow = alive(uPlankton * 0.3, vWorld) * fold * white;
+      }
+      if (vPart < 4.0) {
+        // Old scratches along the body and rings left by barnacles.
+        float line = abs(noise(vec3(vObj.y * 1.7 + vObj.x, vObj.z * 0.22, 4.0)) - 0.5);
+        col = mix(col, mix(uTop[2], uBelly[1], 0.5) * (0.4 + 0.6 * light), (1.0 - edge(0.007, line)) * step(0.55, noise(vObj * 0.5 + 9.0)) * 0.55 * near);
+        vec3 g = vObj * 1.15, id = floor(g);
+        float ring = abs(length(fract(g) - 0.5) - 0.12 - 0.12 * hash(id + 4.0));
+        col = mix(col, mix(uTop[2], uBelly[0], 0.5) * (0.45 + 0.6 * light), (1.0 - edge(0.035, ring)) * step(0.80, hash(id)) * 0.6 * near);
+        // Two dark slits to breathe through.
+        vec2 hole = vec2(abs(vObj.x) - 0.13 - (5.7 - vObj.z) * 0.12, vObj.z - 5.55);
+        col = mix(uTop[0] * 0.25, col, max(edge(1.0, length(hole / vec2(0.05, 0.3))), step(vObj.y, 1.0)));
+      }
       if (vPart == 0.0) {
-        float line = -0.75 - 0.10 * max(0.0, 4.0 - vObj.z) + (noise(vObj * 0.9) - 0.5) * 0.7;
-        float groove = abs(fract(atan(vObj.x, -vObj.y) * 5.0) - 0.5);
-        vec3 belly = threeTones(uBelly, light + 0.12);
-        belly = mix(uTop[1], belly, max(edge(0.1, groove), step(vObj.z, -1.0)));
-        col = mix(belly, col, edge(line, vObj.y));
-        float mouth = abs(vObj.y + 0.55 - (vObj.z - 7.0) * 0.1) - 0.05;
-        col = mix(uTop[0] * 0.5, col, max(edge(0.0, mouth), step(vObj.z, 7.2)));
         // A sky of its own on the back.
         vec3 g = vObj * 1.6;
-        glow = alive(uPlankton, vWorld) * (1.0 - edge(0.17, length(fract(g) - 0.5))) * step(0.62, hash(floor(g))) * edge(line + 0.4, vObj.y) * 0.8;
-      } else if (vPart == 3.0) col = vec3(0.012, 0.006, 0.035);
+        glow = alive(uPlankton, vWorld) * (1.0 - edge(0.17, length(fract(g) - 0.5))) * step(0.62, hash(floor(g))) * edge(-0.35, vObj.y) * 0.8;
+      } else if (vPart == 4.0) {
+        vec2 e = gaze(${vec3(EYES.whale)} * vec3(side, 1.0, 1.0), vec3(side, -0.05, 0.3));
+        float r = length(e);
+        col = mix(vec3(0.012, 0.008, 0.02), mix(vec3(0.46, 0.27, 0.12), vec3(0.14, 0.07, 0.05), edge(0.5, r + (noise(vObj * 40.0) - 0.5) * 0.3)), edge(0.34, r));
+        col = mix(col, vec3(0.05, 0.05, 0.08), edge(0.68, r)) * (0.6 + 0.4 * vShade);
+        col = mix(col, vec3(1.0), edge(0.92, dot(N, normalize(uSun + eye))));
+        col = mix(col, uTop[1] * (0.4 + 0.5 * light), blink(N.y));
+      } else if (vPart == 5.0) col = mix(threeTones(uBone, light + 0.1), uBone[0] * 0.3, edge(0.72, vMore));
+      else if (vPart == 6.0) col = mix(dark * 1.12, uTop[2] * (0.5 + 0.5 * light), edge(0.75, N.y + fine * 0.5));
+      col *= mix(vec3(0.44, 0.5, 0.68), vec3(1.0), smoothstep(0.0, 0.7, vShade));
     `,
-  }))
+  })
   mesh.frustumCulled = false
-  mesh.name = 'whale'
   mesh.visible = false
   const from = V(), dir = V()
   let wait = 50 + Math.random() * 40, travelled = 0
@@ -834,10 +936,10 @@ function createWhale() {
     update(dt, swim) {
       if (!mesh.visible) {
         if ((wait -= dt) > 0) return
-        // Cross in front of where the visitor is heading, at the edge of sight.
+        // Cross in front of where the visitor is heading, far enough to be seen whole.
         const a = swim.yaw + (Math.random() - 0.5) * 0.5, s = Math.random() < 0.5 ? 1 : -1
         dir.set(Math.cos(a) * s, 0, -Math.sin(a) * s)
-        from.set(swim.pos.x + Math.sin(a) * 50, clamp(swim.pos.y + 9, 1, SURFACE - 6), swim.pos.z + Math.cos(a) * 50).addScaledVector(dir, -75)
+        from.set(swim.pos.x + Math.sin(a) * 36, clamp(swim.pos.y + 9, 1, SURFACE - 6), swim.pos.z + Math.cos(a) * 36).addScaledVector(dir, -75)
         mesh.rotation.y = Math.atan2(dir.x, dir.z)
         mesh.visible = true
         travelled = 0
@@ -868,6 +970,12 @@ export function createAnimals(say, touched) {
   group.add(turtle.mesh, octopus.mesh, octopus.pearl, jelly.mesh, ray.mesh, whale.mesh, createResidents(385), crabs(), shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
   return {
     group, schools, ray, whale, shoal, curious: curious.list, turtle: turtle.mesh, tourDone: turtle.done, jellies: jelly.list,
+    // The sculptures weigh more than the rest and arrive after it, see src/sculpt.js.
+    arm(sculpt) {
+      turtle.mesh.geometry = sculpt.turtle
+      whale.mesh.geometry = sculpt.whale
+      octopus.arm(sculpt.octopus)
+    },
     crowd(share) {
       for (const s of schools) s.mesh.count = Math.round(s.fish.length * share)
       shoal.mesh.count = Math.round(shoal.count * share)

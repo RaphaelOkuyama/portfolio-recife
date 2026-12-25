@@ -1,8 +1,9 @@
-// Poseidon and the giant anglerfish, sculpted by tools/sculpt.js and kept in sculpt.bin.
+// The animals people meet from close by, in animals.bin, what is carved in wood and stone, in carvings.bin, and Poseidon with the giant
+// anglerfish, in sculpt.bin. All sculpted by tools/sculpt.js.
 import { BufferAttribute, BufferGeometry } from 'three'
 
-export const STREAMS = ['index', 'pos', 'normal', 'shade', 'grow', 'kind']
-export const SIZE = { index: Int32Array, pos: Uint16Array, normal: Int8Array, shade: Uint8Array, grow: Uint8Array, kind: Uint8Array }
+export const STREAMS = ['index', 'pos', 'normal', 'shade', 'grow', 'more', 'kind']
+export const SIZE = { index: Int32Array, pos: Uint16Array, normal: Int8Array, shade: Uint8Array, grow: Uint8Array, more: Uint8Array, kind: Uint8Array }
 
 // The file holds, piece by piece, one stream per attribute; the bytes of each number are kept apart because that packs smaller.
 export function* pieces(bytes) {
@@ -16,29 +17,33 @@ export function* pieces(bytes) {
       read[key] = new SIZE[key](out.buffer)
     }
     const pos = new Float32Array(count * 3), normal = new Int8Array(count * 3)
-    for (let k = 0; k < 3; k++) for (let i = 0, v = 0; i < count; i++) {
+    // Both are differences between neighbours; the array of normals wraps around by itself.
+    for (let k = 0; k < 3; k++) for (let i = 0, v = 0, n = 0; i < count; i++) {
       v = (v + read.pos[k * count + i]) & 65535
       pos[i * 3 + k] = lo[k] + (v / 65535) * span
-      normal[i * 3 + k] = read.normal[k * count + i]
+      normal[i * 3 + k] = n += read.normal[k * count + i]
     }
+    // How far each corner is behind the newest point; 0 is one more point.
     const order = new Uint32Array(index)
-    for (let i = 0, v = 0; i < index; i++) order[i] = v += read.index[i]
+    for (let i = 0, next = 0; i < index; i++) { order[i] = next - read.index[i]; if (!read.index[i]) next++ }
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(pos, 3))
     g.setAttribute('normal', new BufferAttribute(normal, 3, true))
     g.setAttribute('aShade', new BufferAttribute(read.shade, 1, true))
     g.setAttribute('aGrow', new BufferAttribute(read.grow, 1, true))
+    g.setAttribute('aMore', new BufferAttribute(read.more, 1, true))
     g.setAttribute('aPart', new BufferAttribute(read.kind, 1))
     g.setIndex(new BufferAttribute(order, 1))
     yield [name, g]
   }
 }
 
-export async function loadSculpt() {
-  const file = await fetch(new URL('./sculpt.bin', import.meta.url), { priority: 'low' })
+const FILES = { animals: new URL('./animals.bin', import.meta.url), carvings: new URL('./carvings.bin', import.meta.url), sculpt: new URL('./sculpt.bin', import.meta.url) }
+export async function loadSculpt(name) {
+  const file = await fetch(FILES[name], { priority: 'low' })
   const bytes = new Uint8Array(await new Response(file.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), sculpt = {}
-  for (const [name, geometry] of pieces(bytes)) {
-    sculpt[name] = geometry
+  for (const [piece, geometry] of pieces(bytes)) {
+    sculpt[piece] = geometry
     // The visitor is already looking: one piece per frame.
     await new Promise((next) => setTimeout(next, 30))
   }

@@ -2,7 +2,7 @@
 
 ## Conceito
 Prancha de naturalista viva: guache que se move, luz em 3 tons, grão de papel, silhuetas grandes.
-O visitante é sempre um grama-brasileiro. Não há escolha de cor.
+O visitante começa como grama-brasileiro e pode trocar de personagem. O nome é sempre Aka, e todos nadam igual.
 
 ## Paleta
 | Uso | Sombra | Cor | Luz |
@@ -19,9 +19,12 @@ O visitante é sempre um grama-brasileiro. Não há escolha de cor.
 | Rocha | `#1F3F5C` | `#3E6E7C` | `#7FB5A0` |
 | Alface-do-mar | `#4C8A3C` | `#97CC5E` | `#DDF3A2` |
 | Alga vermelha | `#6E1733` | `#C8324A` | `#F77E6E` |
+| Púrpura: manto do Poseidon, coral-cogumelo | `#1E0B33` | `#6A2470` | `#C98AC4` |
+| Malva: véu do axolote, coral-tocha | `#4B2B66` | `#A56CB4` | `#EBC4E4` |
+| Menta: pontas do coral-tocha | `#2FA57C` | `#7DF0BF` | `#EFFFF6` |
 
 Água: rasa `#3FB8A6`, média `#12707A`, funda `#0B2A45`. Plâncton, trilha e rastro: `#B9F5D0`.
-O amarelo vivo e o roxo são reservados ao peixe.
+O roxo do peixe é reservado ao personagem do visitante. O amarelo vivo também aparece no coral-sol e no coral-cálice, que são dessa cor na natureza. Todas as cores ficam em `PALETTE` (`src/gouache.js`).
 
 Tipografia: Bagel Fat One (títulos e nome), Atkinson Hyperlegible (textos).
 
@@ -65,25 +68,32 @@ Todo o texto fica em `src/content.js`; as imagens, em `public/work/`, vieram dos
 | 4 garrafas | Sobre mim |
 | 3 baús na frente do nome | E-mail, GitHub, LinkedIn |
 | 5 tesouros: convés (2), areia em volta do navio (2), proa quebrada | Uma curiosidade técnica de cada projeto |
-| Baú secreto, atrás do nome | Significado de Okuyama, começo como padeiro, controle da hora do mar |
+| Baú secreto | Descrito em `SEGREDOS.md` |
 
-Chaves: sob o arco a oeste, dentro da proa quebrada, no alto do mastro.
+`SEGREDOS.md` diz onde estão as chaves, o baú e o resto que o visitante deve achar sozinho. O arquivo fica só na máquina do autor (`.gitignore`), porque este repositório é público.
 
 ## Qualidade automática
 Celulares e máquinas fracas começam no nível 1. Se os quadros ficam lentos, o site desce um nível; quando voltam a
-ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o halo (só nos níveis 0 e 1). As cores e o traço não mudam.
+ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, grama e peixes. O halo, a luz volumétrica e o relevo fino do chão
+existem só nos níveis 0 e 1. As cores e o traço não mudam.
 
 ## Técnicas gráficas
 | Técnica | Situação |
 |---|---|
-| Displacement | Já havia: o relevo da areia e das rochas é geometria deslocada |
+| Displacement mapping | Já havia no relevo grande. Adicionada: perto da câmera uma textura de relevo ergue o chão ponto a ponto, e as ondas largas da superfície sobem de verdade |
+| Texture splatting | Adicionada: areia, pedrinhas, grama e rocha se misturam pela altura de cada uma |
+| Procedural foliage | Já havia no plantio dos corais. Adicionada: grama semeada pela própria placa de vídeo |
+| Geometry instancing | Já havia: cada espécie de coral e cada cardume é um desenho só. A grama também |
 | Alpha masking | Já havia: corais em leque |
 | Texturas procedurais | Já havia: todos os materiais |
-| Sistema de partículas | Já havia: plâncton, bolhas, rastro |
-| Luz volumétrica | Já havia, em versão leve: feixes de sol pintados |
+| Sistema de partículas | Já havia: plâncton, bolhas, rastro. Adicionado: o plâncton desvia do Aka |
+| Luz volumétrica | Adicionada nos níveis 0 e 1: feixes calculados dentro da água, que o recife corta. Nos níveis 2 e 3 ficam os feixes pintados |
+| Cáusticas | Já havia: teia de luz animada. Agora cai também sobre a grama e o relevo fino |
+| Depth fog | Já havia névoa por distância. Adicionada: a água tira primeiro o vermelho, e é mais turva no fundo |
 | Sombras suaves | Adicionada: sombra do recife, do navio e do nome, calculada uma vez ao abrir |
 | Oclusão de ambiente | Adicionada: escurecimento no pé dos objetos, calculado uma vez ao abrir |
 | Emissive + bloom | Adicionada: halo em lanternas, plâncton, gruta, nome e chaves |
+| Bioluminescência | Já havia brilho à noite. Adicionada: o que o Aka mexe acende, no plâncton, na areia e nas ondas |
 | Reflexo planar | Fora: desenharia a cena duas vezes, e de baixo d'água a superfície quase não é vista |
 | Flow map | Fora: a correnteza já é desenhada por pinceladas que seguem a curva |
 
@@ -94,7 +104,7 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Prévia do link em `public/previa.jpg` e `public/preview.jpg`, feitas com a própria cena.
 - Currículos em `public/curriculo.pdf` e `public/resume.pdf`. Para trocar, basta substituir os arquivos.
 - Visitas contadas pelo Vercel Web Analytics, sem cookies. Cada painel conta como uma página, por exemplo `/projeto/dungeon`.
-- O endereço do site está escrito em `index.html`, `en/index.html` e `README.md`. Se mudar, troque nos três.
+- O endereço do site está escrito em `index.html`, `en/index.html`, `projetos/index.html`, `en/projects/index.html`, `public/robots.txt`, `public/sitemap.xml`, `src/photo.js` e `README.md`. Se mudar, troque nos oito.
 
 ## Mar e paisagem, segunda demão
 
@@ -131,7 +141,7 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Modo foto (`src/photo.js`, botão "Foto" ou tecla F): mar parado, câmera livre em volta do Aka, imagem salva com nome e endereço. O endereço também está escrito ali: se mudar, troque.
 - Som: um filtro corta os agudos conforme a profundidade (`muffle` em `src/sound.js`).
 - Noite: corais, algas, rochas, areia e bichos brilham; peixes de recife se recolhem perto dos corais e se mexem menos. Para ver, `?hora=22`.
-- Segredos (`src/secrets.js`): ostra com pérola a leste do navio, estátua meio enterrada a oeste da entrada, 奥山 em corais a oeste do nome. Sem contador nem prêmio.
+- Segredos em `src/secrets.js`, sem contador nem prêmio. Quais são e onde estão: `SEGREDOS.md`.
 - Estação de limpeza (`src/fauna.js`): camarões e bodiões limpam uma garoupa, que fecha a boca se o Aka chega perto demais.
 - Custo medido em 1280×760, na melhor qualidade: cerca de 4% a mais por quadro (de 1,56 para 1,63 ms no recife).
 
@@ -147,14 +157,13 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Vazios: 13 montes novos perto da borda e da entrada (`outer` em `src/world.js`) e plantio que procura o ponto mais vazio (`rim` e `deep` em `src/reef.js`). Sem nada por perto, antes e depois: fundo 86% e 16%, entrada 27% e 0%, recife 20% e 4%.
 - Fundo (`src/deep.js`): templo com tridente de pedra, chaminés quentes com vermes-tubo, ossada de baleia, corais-lanterna e esponjas de vidro que brilham também de dia. O nome, os baús e 奥山 ficam livres.
 - Saída (`src/escape.js`): não há mais parede. A água escurece perto da borda. Nas laterais e na entrada, um peixe gigante engole o Aka e o cospe de volta; atrás do nome, Poseidon bate o tridente e um redemoinho o leva para casa. Da segunda vez é mais curto. Com movimento reduzido, a tela só escurece e clareia.
-- História sem texto: Poseidon tem o rosto da estátua da entrada, o templo é do mesmo mármore e o tridente do altar é o dele. Não explicar isso no site.
 - Custo por quadro em 1280×760, melhor qualidade, antes e depois: recife 1,34 e 1,41 ms; aberto 1,16 e 1,28; navio 1,04 e 1,23; nome 0,57 e 0,79.
 
 ## Poseidon e o peixe gigante, esculpidos de novo
 
 - Base: fotos do Netuno de Florença, do bronze de Artemísio e de garoupas (mero e garoupa-de-nassau) no Wikimedia Commons. Só para olhar; nenhum arquivo foi baixado ou usado.
 - Formas: `tools/sculpt.js` funde sólidos macios numa superfície só e grava `src/sculpt.bin` (1,4 MB) com a sombra das dobras em cada ponto. Para mudar uma forma, editar e rodar `npm run sculpt`. Ele chega depois que o recife abre; até lá, ou se não carregar, falta o rosto da estátua e a saída é só o escurecer.
-- Poseidon: corpo largo e cheio, sem costelas à mostra; ombreiras em concha, braçadeiras e cinto de bronze, corrente de pérolas, manto azul e tridente. A estátua da entrada usa a mesma cabeça.
+- Poseidon: descrito em "Poseidon mais bonito", mais abaixo. A estátua da entrada usa a mesma cabeça.
 - Peixe: um tamboril abissal gigante (trocou o mero), com dentes de agulha, olhos leitosos, chifres, nadadeiras rasgadas, uma fileira de luzes no flanco e a isca na ponta da vara.
 - Cena da isca, 10 s na primeira vez e 6 na segunda: o mar escurece (`uMurk`), uma luz pisca longe (menos de uma vez por segundo, por segurança), o Aka se aproxima, a luz mostra os dentes, apaga, e vem o bote. Depois ele é cuspido no recife. A luz (`uLure`) ilumina de verdade tudo o que está perto. Com movimento reduzido, só o escurecer.
 - Corpo sólido: `src/passage.js` faz um mapa de altura de tudo que é sólido e procura um caminho só por água livre. O corpo do peixe curva por esse caminho. Poseidon sobe de um abismo atrás da borda do fundo. Um teste confere, em 49 saídas ao redor da baía, que nenhum dos dois entra no chão ou em algo sólido. O visitante também não atravessa o peixe. Algas moles e outros animais não contam.
@@ -174,8 +183,92 @@ ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, peixes e o
 - Endereço por projeto: `/#imacardios`, `/#dungeon`, `/#predictiq`, `/#aether`, `/#apartamento` (também em `/en/`). Abre o cartão direto. Todo painel é um passo no histórico, então o botão voltar fecha (`remember` em `src/panels.js`). Sem WebGL, o link rola até o projeto.
 - Visitas: o script da Vercel não conta mais sozinho (`disableAutoTrack`), para a troca de endereço não contar em dobro. Quem conta é `visit`.
 - Mouse: só é preso quando o mergulho termina (`arrive` em `src/main.js`). Na abertura fica sempre à vista.
-- Celular em pé: "Ver tudo" e "Mais"; som, foto e idioma ficam dentro de "Mais". Na abertura tudo continua à vista.
+- Celular em pé: "Ver tudo" e "Mais"; som, foto, personagem e idioma ficam dentro de "Mais". Na abertura tudo continua à vista.
 - Tartaruga: casco alto com quilha e aba, ombros e quadris, nadadeiras com o dobro da espessura, placas com tons próprios.
 - Peixes: corpo liso, nadadeiras curvas, escamas, guelra, raios, dorso escuro e brilho frio (`FISHY` em `src/gouache.js`), só de perto.
 - Corais e rochas: galhos curvos com ponta redonda, folhas onduladas, pólipos de perto, pé frio e ponta quente, cor que muda conforme o canto da baía, pinceladas nas rochas (`DABS`).
 - Placa em 2560×1520, melhor qualidade, antes e depois: recife 2,31 e 2,51 ms; aberto 2,53 e 2,43; navio 2,56 e 2,74; nome 1,64 e 1,68.
+
+## Dez efeitos, saída mais longe e celular deitado
+
+- Chão (`src/bed.js`): uma imagem da baía inteira, com um ponto por unidade, diz à placa de vídeo a altura, a rocha, a grama e a sombra no pé das coisas. Um ladrilho de 512 pontos, pintado uma vez ao abrir, guarda o relevo das ondas de areia, das rochas e das pedrinhas. Relevo, mistura e grama leem essas duas imagens, então o processador quase não trabalha por quadro.
+- Relevo: em volta da câmera, uma malha quatro vezes mais fina (20 × 20 unidades) é erguida ponto a ponto, e a malha larga se abaixa sob ela.
+- Mistura: onde dois tipos de chão se encontram, aparece o mais alto. Por isso a areia entra nas frestas e as pedrinhas se juntam no pé das rochas.
+- Grama: 2.600 tufos numa caixa de 34 unidades que dá a volta em torno da câmera, sempre nos mesmos lugares, num desenho só.
+- Luz volumétrica (`shafts` em `src/light.js`): 14 passos por ponto, num quarto do tamanho da tela. Ela lê o ruído das ondas e a foto das sombras, que já existiam, e por isso o recife corta os feixes.
+- O canal alfa da imagem leva a distância e o brilho de cada ponto (`signal` em `src/gouache.js`), porque ler a profundidade de uma imagem suavizada custava mais que toda a luz na água. O que brilha não cabe nos dois, então a distância dele é a do ponto vizinho. Um shader escrito fora de `gouache` precisa gravar o alfa com `signal`.
+- Noite: o que o Aka mexe acende em azul (`stirred` e `SEA_FIRE` em `src/gouache.js`), e o que é vivo pulsa devagar (`alive`).
+- Superfície: anéis em volta da câmera, mais juntos perto dela, sobem e descem com a onda larga. Vista de baixo, ela termina a 140 unidades, onde a névoa já esconde tudo.
+- Saída: a cena dos dois gigantes começava a 95% do raio da baía, antes da borda. Agora começa a 125% (`LIMIT` em `src/world.js`): 25 unidades a mais pelas laterais e 46 pelo fundo, ou de 4 a 7 segundos de nado. Atrás da borda o chão despenca 118 unidades, e quem mergulha ali também chama a cena, ao passar de `ABYSS`. O paredão segura o Aka em vez de erguê-lo (`collide` em `src/swim.js`), e a câmera desliza para cima dele quando a parede fica no meio (`hidden` em `src/main.js`).
+- Celular deitado: no carregamento, a água subia 6 rem além do topo e a borda de baixo aparecia, com um quarto da tela em branco, e o Aka passava por trás do texto. Conferido em 15 tamanhos de tela. Se o 3D nunca chega, depois de 30 s aparecem o nome e o link dos projetos; antes a tela ficava vazia.
+- Página de projetos: `/projetos/` e `/en/projects/` saem do build com o texto pronto (`tools/page.js`, chamado por `vite.config.js`). Abrem sem 3D e sem JavaScript, e os buscadores conseguem ler. `public/robots.txt` e `public/sitemap.xml` apontam para elas.
+- Espera: a tela de carregamento já traz "Ver projetos", e `/#projeto` abre o card enquanto o recife é montado.
+- Mapa e teclado: tocar num número do mapa abre o lugar, e as setas giram a câmera. Lugares vistos, chaves e o personagem escolhido ficam guardados só no aparelho do visitante (`localStorage`, nome `recife`).
+- Placa de vídeo: se o navegador derruba o 3D, um cartão avisa e oferece os projetos. Se a placa volta, a cena é refeita, com as sombras.
+- Abertura: o primeiro quadro desenha só o mar, porque de cima ele esconde o recife. A placa segue montando shaders por um ou dois segundos depois de dizer que terminou, e tudo que é desenhado nesse tempo espera por ela. As peças entram depois, uma por quadro, ou quando a câmera chega à água (`unseen` em `src/main.js`). Do endereço à tela pronta, servidor local: de 2,97 para 1,18 s.
+- Cabeçalhos: `vercel.json` manda uma `Content-Security-Policy` com `default-src 'self'`. Um script, uma fonte ou uma imagem de outro endereço só carrega se for liberado ali. Os PDFs ficam de fora, para não atrapalhar o leitor do navegador.
+- Testes: `.github/workflows/testes.yml` roda `npm test` e `npm run build` a cada envio e a cada pull request.
+- O que pagou a conta: as plantas perto da lente somem antes da pintura. Antes sumiam durante, e a placa pintava também o que elas escondiam, um quarto do quadro.
+- Custo por quadro em ms, placa integrada Vega 8, 1280×720, melhor qualidade:
+
+| Lugar | Dia, antes | Dia, depois | Noite, antes | Noite, depois |
+|---|---|---|---|---|
+| Recife | 15,5 | 10,8 | 15,3 | 11,2 |
+| Chão | 12,9 | 10,4 | 12,9 | 10,5 |
+| Aberto | 14,0 | 11,0 | 14,2 | 11,3 |
+| Navio | 12,9 | 10,6 | 12,6 | 10,9 |
+| Nome | 6,5 | 6,6 | 6,6 | 6,9 |
+| Superfície | 9,3 | 8,1 | 9,2 | 8,5 |
+
+Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
+
+## Zoom no celular e troca de personagem
+
+- Zoom: com dois dedos na tela, um deles num botão ou num cartão, a página ampliava. Embaixo d'água o mar usa todos os toques, então não havia como voltar. Agora os dedos rolam, mas não ampliam (`touch-action` no começo de `src/style.css` e, para o iPhone, `gesturestart` em `src/entry.js`). `/projetos/`, `/en/projects/` e a versão sem 3D continuam com zoom, para quem precisa de letra maior.
+- Troca: botão "Personagem" ou tecla P. São sete: o axolote rosa, descrito mais abaixo, e seis peixes: grama-brasileiro, cirurgião-patela, ídolo-mouro, peixe-anjo-chama, *Acanthurus lineatus* e carpa koi. A koi é toda branca, com um círculo vermelho no alto da cabeça, como a bandeira do Japão. A nuca dela é mais achatada, para a câmera, que vem atrás, ver o círculo.
+- Peixe novo: um item em `KINDS` (`src/fish.js`), com as medidas do corpo, das nadadeiras e do olho e as cores, e um ramo para o desenho da pele na pintura, onde `uKind` é a posição do item na lista. Um teste confere se os olhos aparecem e se a barriga não raspa na areia.
+- Todos os personagens usam o mesmo shader, então trocar não monta nenhum. A primeira vez leva até 26 ms, e as seguintes, 4. Os retratos da tela de escolha são pintados na hora por ele mesmo: a tela abre em 33 ms na primeira vez e em 7 nas seguintes.
+- Botões: com um a mais, a barra quebra a linha antes de encostar no mapa. Em tela baixa, "Mais" abre para o lado, para não cobrir a alavanca.
+- Abertura: o peixe é a primeira peça a entrar depois do mergulho (o último da lista `unseen` em `src/main.js`).
+- Referências: fotos no Wikimedia Commons. Só para olhar; nenhum arquivo foi usado.
+- Placa Vega 8 em 1600×900, com o peixe enchendo a tela, por quadro, antes e depois: 14,7 e 13,8 ms.
+
+## Poseidon mais bonito
+
+- Cada material é uma superfície própria (`tools/sculpt.js`), então a borda entre pele, ouro e pano é nítida de perto.
+- Cabelo, barba, bigode e sobrancelhas são mechas feitas uma a uma, que ondulam na água. A coroa tem tridentes pequenos, pérolas e uma pedra azul. Ombreiras em concha, três placas embaixo de cada uma, braçadeiras com a onda grega gravada, colar de pérolas, cinto largo e manto púrpura com borda de ouro, preso por dois broches.
+- Ele respira, o manto sobe e desce com a onda, e a mão aberta manda voltar.
+- A sombra das dobras e a luz que vem do ombro já estão calculadas no arquivo. A pintura (`src/escape.js`) só soma o reflexo da água no ouro, nas pérolas e nas pedras.
+- Custo da cena dele: de 7,2 a 7,4 ms por quadro. O recife custa 10,6 na mesma medida.
+- Desenhar só a frente das faces dele pouparia mais 0,5 ms, mas pediria um arquivo maior. Ficou de fora.
+
+## Doze corais novos
+
+- Coral-sol, coral-tocha, coral-cérebro-aberto, coral-bolha, coral-cravo, coral-cogumelo-de-placa, coral-martelo, Scolymia, coral-cálice arco-íris, Zoanthus, coral-cravo-fogo-de-artifício e gorgônia-leque. Cada um tem forma, desenho e cores próprios em `src/corals.js`, e todos usam o mesmo shader.
+- São 346 colônias, em canteiros de seis espécies (`BEDS` em `src/reef.js`) ao longo do caminho da entrada até o navio e ao lado das rochas. Há um de cada no convés. As plantas antigas abrem espaço para eles.
+- De noite cada um brilha na sua cor. De longe usam uma forma mais leve, e a rede da gorgônia é um desenho sobre uma folha lisa.
+- Coral novo: uma função que faz a forma, um item em `CORALS`, um ramo para o desenho na pintura, onde `uWho` é a posição na lista, e um lugar em `BEDS`. Em desenhos que usam `round`, o número de lados precisa ser par.
+
+## Axolote rosa
+
+- É o sétimo personagem (`axolote` em `KINDS`, `salamander` em `src/fish.js`): cabeça larga e sorridente, sardas, seis brânquias de pluma, quatro pernas com dedos e um véu em volta da cauda.
+- Devagar, as pernas remam e as brânquias ficam abertas. Rápido, tudo se dobra para trás e só a cauda empurra. Parado, as brânquias tremem de vez em quando. O movimento é feito na placa de vídeo (`src/gouache.js`).
+- O rastro de luz nasce na ponta da cauda de cada personagem (`stern` em `src/fish.js`). Ele fica mais fraco quando a câmera olha ao longo dele, porque de noite virava um farol que tapava o recife.
+- Custa 0,04 ms a mais por quadro que o grama-brasileiro.
+
+## O que pagou os corais e o axolote
+
+- Formas fechadas são desenhadas só pela frente (`side: FrontSide`). Folhas, redes, véus e tubos abertos continuam com os dois lados (`leafy`), e também os bichos e a tampa dos baús: o corpo deles é aberto em alguma ponta, e só pela frente faltava a testa do golfinho e o tampo do baú. Um teste confere se nenhuma peça ficou do avesso, porque ela sumiria.
+- O navio e o templo dividem os cantos das peças: 0,2 ms a menos.
+- O que está a mais de 170 unidades, onde a névoa já esconde tudo, não é desenhado: até 0,4 ms a menos.
+- Montar o recife leva 447 ms em vez de 490, sem mudar nenhuma planta de lugar.
+- Custo por quadro em ms, placa integrada Vega 8, 1280×720, melhor qualidade. "Antes" é o site sem os corais e sem as economias:
+
+| Lugar | Dia, antes | Dia, depois | Noite, antes | Noite, depois |
+|---|---|---|---|---|
+| Entrada | 11,3 | 11,2 | 11,8 | 11,8 |
+| Recife | 10,7 | 10,6 | 11,1 | 11,1 |
+| Chão | 10,0 | 10,1 | 10,6 | 10,6 |
+| Aberto | 11,4 | 10,4 | 11,6 | 11,3 |
+| Navio | 10,8 | 10,2 | 11,1 | 10,5 |
+| Nome | 6,7 | 6,3 | 6,9 | 6,5 |
