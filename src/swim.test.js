@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FrontSide, Matrix4, Vector3 } from 'three'
+import { FrontSide, Matrix4, PerspectiveCamera, Vector3 } from 'three'
 import { createSwim, stepSwim, SPEED } from './swim.js'
 import { createFish, KINDS } from './fish.js'
 import { cave, caveDark, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
 import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
 import { shared } from './gouache.js'
 import { CORALS } from './corals.js'
-import { coarse, createReef, sparse } from './reef.js'
+import { coarse, createReef, cullPlants, sparse } from './reef.js'
 import { cover, FOOT, SAND } from './bed.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createAnimals } from './animals.js'
@@ -245,6 +245,16 @@ test('animals: the turtle leads, the school opens, jellyfish push without trappi
   s.vel.set(-6, 0, 0)
   animals.update(1 / 60, s, lens(s))
   assert.ok(s.vel.x > 0 && s.vel.length() < SPEED.fast)
+  // Only those the lens sees are drawn, and the far ones with their lighter shape.
+  const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 400), drawn = () => { const n = []; animals.group.traverse((o) => { if (o.name === 'jellies') n.push(o.visible ? o.count : 0) }); return n }
+  camera.position.copy(j.pos).add(new Vector3(0, 0, -6))
+  camera.lookAt(j.pos)
+  cullPlants(camera, 1)
+  const [close, far] = drawn()
+  assert.ok(close > 0 && close + far < animals.jellies.length, `${close} close and ${far} far of ${animals.jellies.length}`)
+  camera.lookAt(camera.position.x, 500, camera.position.z + 1)
+  cullPlants(camera, 1)
+  assert.equal(drawn()[1], 0)
 })
 
 test('quality steps down only as far as a slow device needs', () => {

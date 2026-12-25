@@ -420,6 +420,11 @@ const frustum = new Frustum(), sight = new Matrix4(), one = new Matrix4(), ball 
 // Where the lighter shape takes over, sooner for small things, and where the haze hides the sand.
 const FAR = 32, SMALL = 20, HAZE = 170, LOST = 130
 const was = { at: new Vector3(Infinity), turn: new Quaternion(), zoom: 0, detail: 0 }
+// For what moves: where the lens is and whether it sees this ball. Each mover is called again whenever the lens has moved.
+export const view = {
+  at: was.at, movers: [],
+  sees: (x, y, z, r) => frustum.planes.every(({ normal: f, constant }) => f.x * x + f.y * y + f.z * z + constant > -r - 1),
+}
 // landmarks: groups of single things far apart, which drown in the haze as the sand does.
 export function cullPlants(camera, detail, landmarks = []) {
   camera.updateMatrixWorld()
@@ -469,6 +474,7 @@ export function cullPlants(camera, detail, landmarks = []) {
       to.mesh.instanceMatrix.needsUpdate = true
     }
   }
+  for (const look of view.movers) look()
 }
 function plant(mesh, whole, rest) {
   const all = mesh.instanceMatrix.array.slice()
