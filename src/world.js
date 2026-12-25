@@ -215,6 +215,8 @@ export const SECRETS = { pearl: [52, 158], statue: [-26, 18], okuyama: [-27, 189
 const denSide = new Vector3(pathX(DEN.z) - DEN.x, 0, 0).setLength(8)
 const wide = (x, z, text) => [x * WIDE, z * WIDE, text]
 export const arches = [[pathX(26 * WIDE), 26 * WIDE], [pathX(62 * WIDE) - 1, 62 * WIDE], [-24 * WIDE, 44 * WIDE]]
+// Bottles with a message: what each one opens, x and z.
+export const NOTES = [['agora', pathX(15 * WIDE) - 3.6, 15 * WIDE], ['antes', pathX(41 * WIDE) + 3.6, 41 * WIDE], ['fora', pathX(76 * WIDE) + 4, 76 * WIDE], ['busca', -7 * WIDE, 136 * WIDE], ['habilidades', -39 * WIDE, 60 * WIDE]]
 const stops = [
   [3, 9, say('Vem comigo, Aka. Eu mostro o recife.', 'Come with me, Aka. I will show you the reef.')],
   arches[0],

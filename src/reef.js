@@ -8,7 +8,7 @@ import { CORALS } from './corals.js'
 import { build, lathe, sweep, V, withGrow } from './shapes.js'
 import { gouache, SOFT, tones } from './gouache.js'
 import { ledges } from './name.js'
-import { arches, BONES, cave, caveDark, caveRing, chimneys, colliders, current, DEN, edge, EDGE, floor, inShip, mounds, NAME_Z, pathX, random, rockiness, SECRETS, SHIP, ship, STATION, TEMPLE, WIDE } from './world.js'
+import { arches, BONES, cave, caveDark, caveRing, chimneys, colliders, current, DEN, edge, EDGE, floor, inShip, mounds, NAME_Z, NOTES, pathX, random, rockiness, SECRETS, SHIP, ship, STATION, TEMPLE, WIDE } from './world.js'
 
 const { lerp, smoothstep } = MathUtils
 const rand = random(29)
@@ -227,10 +227,13 @@ const worms = () => mergeGeometries(Array.from({ length: 5 }, (_, i) => {
   const g = new LatheGeometry(crown.map(([x, y]) => new Vector2(x, y)), 16)
   return withGrow(g, (x, y) => (y > h + 0.05 ? 1 : 0)).translate(Math.cos(a) * d, 0, Math.sin(a) * d)
 }))
-// Low crust of polyps that spreads over the rock.
+// Low crust of polyps that spreads over the rock: short stalks that open into a disc with a raised brim.
+// aMark: where on its disc a point is, in parts of the radius.
 const crust = () => mergeGeometries(Array.from({ length: 11 }, (_, i) => {
   const a = i * 2.4, d = 0.24 * Math.sqrt(i), r = range(0.14, 0.24)
-  return withGrow(new SphereGeometry(r, 12, 6, 0, 6.2832, 0, 1.75).translate(Math.cos(a) * d, 0.02, Math.sin(a) * d), (x, y) => y / r)
+  const g = lathe([[0.72, -0.5], [0.76, 0.3], [0.97, 0.62], [1.02, 0.76], [0.9, 0.84], [0.5, 0.72], [0, 0.66]].map(([x, y]) => [x * r, y * r]), 14), p = g.attributes.position
+  g.setAttribute('aMark', new Float32BufferAttribute(Array.from({ length: p.count * 2 }, (_, j) => (j % 2 ? p.getZ(j >> 1) : p.getX(j >> 1)) / r), 2))
+  return withGrow(g.rotateZ(-0.35 * Math.cos(a) * d).rotateX(0.35 * Math.sin(a) * d).translate(Math.cos(a) * d, 0.02, Math.sin(a) * d), (x, y) => MathUtils.clamp(y / r, 0, 1))
 }))
 function starfish() {
   const pos = [0, 0.16, 0], grow = [0], index = []
@@ -253,6 +256,13 @@ const urchin = () => mergeGeometries([
 
 // Paint. kin: tones that some colonies of the species wear instead, and how many. thin: how much sun shines through.
 // tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece. deep: glows by day too, down where the sun does not reach.
+// Small cups all over a stony surface, as painted wants them: a raised ring around a pit.
+const CUPS = /* glsl */ `
+  float cups(vec3 at) {
+    vec3 c = floor(at), j = vec3(hash(c), hash(c + 17.0), hash(c + 31.0));
+    float r = length(at - c - 0.35 - 0.3 * j);
+    return mix(smoothstep(0.07, 0.2, r), 0.45, smoothstep(0.26, 0.34, r));
+  }`
 export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'tip', flex = 0, extra = '', tipAt = 0.55, cups = 'noise(vObj * 21.0 + vSeed * 9.0)', vertexHead = '', head = '', move = '', deep = false }) => gouache({
   flex, vertexHead, head, move, defines: { DODGES: '' },
   fixed: { uBody: tones(body), uKin: tones(kin[0]), uTip: tones(tip), uLit: { value: new Color(lit) } },
@@ -262,8 +272,10 @@ export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'ti
     float near = smoothstep(24.0, 9.0, distance(cameraPosition, vWorld));
     // Cups of the polyps, or veins on what is soft.
     if (near > 0.0) {
+      // Past the palest tone more light would only hide them.
+      light = mix(light, min(light, 0.9), near);
       float cup = ${cups};
-      light += near * (0.17 * edge(0.64, cup) - 0.10 * (1.0 - edge(0.26, cup)));
+      light += near * (0.17 * edge(0.64, cup) - 0.16 * (1.0 - edge(0.26, cup)));
     }
     float tip = edge(${tipAt.toFixed(2)}, vGrow + (noise(vWorld * 5.0) - 0.5) * 0.22);
     // Less light reaches down between the branches.
@@ -345,11 +357,15 @@ const glass = () => mergeGeometries(Array.from({ length: 3 }, (_, i) => {
 // leafy: thin sheets and open tubes, seen from both sides. All others are closed.
 // rim: more wherever the bay is emptiest, its outer rocks included. deep: the same past the ship. brink: along the edge of the wall, where the reef ends.
 const KINDS = {
-  staghorn: { far: 0.2, make: staghorn, n: 125, size: [0.9, 1.9], paint: () => painted('coral', 'peach', { lit: '#4FF0C4', kin: ['azure', 0.22], tipAt: 0.86 }), solid: [1.1, 0.75] },
-  brain: { far: 0.3, make: brain, n: 48, size: [0.6, 1.7], solid: [0.1, 0.9], paint: () => painted('moss', 'moss', { lit: '#4DFF9A', where: '1.0 - edge(0.055, maze)',
-    extra: 'float maze = abs(noise(vObj * 6.5 + vSeed * 9.0) - 0.5); light -= 0.34 * (1.0 - edge(0.055, maze));',
+  staghorn: { far: 0.2, make: staghorn, n: 125, size: [0.9, 1.9], paint: () => painted('coral', 'peach', { lit: '#4FF0C4', kin: ['azure', 0.22], tipAt: 0.9, head: CUPS, cups: 'cups(vObj * 16.0)' }), solid: [1.1, 0.75] },
+  brain: { far: 0.3, make: brain, n: 48, size: [0.6, 1.7], solid: [0.1, 0.9], paint: () => painted('moss', 'moss', { lit: '#4DFF9A', kin: ['kelp', 0.35], cups: '0.45', where: '1.0 - edge(0.2, maze)',
+    // Valleys and ridges of one width that wander all over it: a surface that fills space in waves, cut by this one.
+    extra: `vec3 q = vObj * 31.0 + noise(vObj * 2.2 + vSeed * 9.0) * 8.0;
+      float maze = 0.5 + 0.36 * dot(sin(q), cos(q.yzx));
+      light = min(light, 0.95) - 0.38 * (1.0 - edge(0.36, maze));`,
   }) },
-  sponges: { far: 0.24, make: sponges, n: 64, ship: 5, size: [0.7, 1.5], paint: () => painted('peach', 'foam', { lit: '#FF8FB0', kin: ['anemone', 0.4], extra: 'light -= 0.16 * (1.0 - edge(0.1, abs(fract(atan(vNormalW.x, vNormalW.z) * 2.6) - 0.5)));', tipAt: 0.93 }), solid: [1, 0.6] },
+  sponges: { far: 0.24, make: sponges, n: 64, ship: 5, size: [0.7, 1.5], paint: () => painted('peach', 'foam', { lit: '#FF8FB0', kin: ['anemone', 0.4], head: CUPS, cups: 'min(0.45, cups(vObj * vec3(8.0, 5.5, 8.0)))',
+    extra: 'light -= 0.16 * (1.0 - edge(0.1, abs(fract(atan(vNormalW.x, vNormalW.z) * 2.6) - 0.5))); tip = edge(0.955, vGrow);' }), solid: [1, 0.6] },
   table: { far: () => table(false), make: () => table(), n: 44, size: [0.8, 1.7], paint: () => painted('lagoon', 'foam', { lit: '#55B8FF', kin: ['peach', 0.4], where: 'tip * 0.8',
     vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;', extra: /* glsl */ `
     // Branches that leave the middle and fork, rings of growth across them, and a pale edge where it still grows.
@@ -357,7 +373,7 @@ const KINDS = {
     float gap = abs(fract(way * (out1 > 0.72 ? 4.0 : out1 > 0.36 ? 2.0 : 1.0)) - 0.5), ring = abs(fract(out1 * 4.2 + rough * 0.3) - 0.5);
     light += 0.36 * edge(0.19, gap) - 0.58 - 0.2 * (1.0 - edge(0.1, ring)) + 0.3 * smoothstep(0.86, 0.95, vGrow);
     tip = max(edge(0.945, out1 + rough * 0.05), edge(0.97, vGrow));` }) },
-  anemone: { far: 0.2, make: anemone, n: 70, ship: 5, size: [0.8, 1.6], paint: () => painted('anemone', 'foam', { lit: '#6BFFD0', kin: ['lagoon', 0.35], tipAt: 0.92, flex: 0.45 }) },
+  anemone: { far: 0.2, make: anemone, n: 70, ship: 5, size: [0.8, 1.6], paint: () => painted('anemone', 'foam', { lit: '#6BFFD0', kin: ['lagoon', 0.35], tipAt: 0.96, flex: 0.45, cups: '0.45 - 0.45 * step(0.62, fract(vGrow * 9.0)) * step(0.05, vGrow) * step(vGrow, 0.85)' }) },
   fan: { leafy: true, make: fan, n: 74, ship: 6, size: [0.8, 1.7], paint: () => painted('wine', 'coral', { lit: '#FF6F86', kin: ['ruby', 0.45], thin: 0.4, where: 'max(tip, (1.0 - edge(0.07, veins)) * 0.5)', tipAt: 0.95, flex: 0.3, extra: /* glsl */ `
     vec2 q = vObj.xy;
     float r = length(q * vec2(1.0, 0.95)), a = atan(q.x, q.y + 0.12);
@@ -401,15 +417,19 @@ const KINDS = {
     move: 'p.y -= aGrow * 0.42 * (1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish))); p.xz = mix(p.xz, p.xz * 0.75, 1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish)));',
     extra: 'tip *= step(0.5, fract(vObj.y * 9.0)) * step(0.5, vGrow);',
   }) },
-  crust: { far: 0.14, make: crust, n: 260, patch: [6, 2], ship: 14, light: true, size: [0.8, 2.1], paint: () => painted('anemone', 'foam', { lit: '#FF86B4', where: 'edge(0.86, vGrow)',
-    // Each patch keeps one of three colours.
-    extra: 'float hue = fract(vSeed * 7.0); light += 0.06; tip = hue < 0.33 ? 1.0 : edge(0.93, vGrow);',
+  crust: { far: 0.14, make: crust, n: 260, patch: [6, 2], ship: 14, light: true, size: [0.8, 2.1], paint: () => painted('anemone', 'foam', { lit: '#FF86B4', kin: ['lime', 0.3], cups: '0.45', where: 'fringe',
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;',
+    // Folds that run to the mouth in the middle, and a pale fringe of short arms around the disc.
+    extra: `float out1 = length(vMark), way = atan(vMark.y, vMark.x) * 0.159155, disc = step(0.6, vGrow);
+      float fringe = disc * edge(0.7, out1) * (1.0 - 0.8 * edge(0.32, abs(fract(way * 14.0) - 0.5)));
+      light += 0.06 - disc * (0.2 * edge(0.3, abs(fract(way * 9.0) - 0.5)) * (1.0 - edge(0.7, out1)) + 0.5 * (1.0 - edge(0.14, out1)));
+      tip = fringe;`,
   }) },
   starfish: { make: starfish, n: 46, patch: [2, 4], ship: 4, size: [0.8, 1.5], paint: () => painted('coral', 'peach', { lit: '#5FB4FF', extra: 'tip = 1.0 - edge(0.07, abs(length(fract(vObj.xz * 5.0) - 0.5) - 0.02) * 0.6 + vGrow * 0.05);' }) },
   urchin: { far: 0.16, make: urchin, n: 60, patch: [3, 1.6], ship: 4, size: [0.7, 1.4], paint: () => painted('wine', 'coral', { lit: '#4F8BFF', tipAt: 0.97 }) },
   // New species go last: the ones above keep their places.
   cloud: { far: 0.22, make: cloud, n: 110, patch: [3, 2.2], ship: 8, size: [0.7, 1.35], paint: () => painted('anemone', 'ruby', { lit: '#FF7FC0', flex: 0.35, tipAt: 2, extra: 'light += (noise(vObj * 16.0) - 0.62) * 0.75 * step(0.7, vGrow);', kin: ['peach', 0.45] }) },
-  pillars: { far: 0.24, make: pillars, n: 60, patch: [2, 3], size: [0.8, 1.7], solid: [0.8, 0.6], paint: () => painted('lagoon', 'foam', { lit: '#5FE0FF', kin: ['lime', 0.45], tipAt: 0.93, extra: 'light += 0.2 * edge(0.6, noise(vObj * 12.0)) - 0.06;' }) },
+  pillars: { far: 0.24, make: pillars, n: 60, patch: [2, 3], size: [0.8, 1.7], solid: [0.8, 0.6], paint: () => painted('lagoon', 'foam', { lit: '#5FE0FF', kin: ['lime', 0.45], tipAt: 0.97, head: CUPS, cups: 'cups(vObj * 10.0)' }) },
   rubble: { far: 0.09, make: rubble, n: 420, patch: [5, 4.5], sandy: true, light: true, size: [0.7, 1.7], paint: () => painted('sand', 'foam', { lit: '#3C6F8C', kin: ['anemone', 0.3], tipAt: 2 }) },
   lantern: { far: 0.17, make: lantern, n: 0, deep: 120, patch: [4, 2.4], size: [0.8, 1.6], paint: () => painted('whale', 'jelly', { lit: '#58E6FF', kin: ['wine', 0.3], deep: true, flex: 0.3, tipAt: 0.8 }) },
   tubes: { leafy: true, far: 0.16, make: tubes, n: 0, deep: 64, patch: [5, 2.6], warm: true, size: [0.7, 1.35], paint: () => painted('foam', 'ruby', { lit: '#FF3B52', deep: true, flex: 0.12, tipAt: 0.7, where: 'tip * (0.15 + 2.2 * max(0.0, vGrow - 0.8))',
@@ -756,6 +776,8 @@ function scatter(group) {
   for (let z = 0; z < 8.5; z += 1.2) { at.set(0, 1, z).applyMatrix4(ship.bow); take([at.x, at.z, 4.6 * Math.sqrt(1 - (z / 9.5) ** 2)]) }
   // So do the bones of the whale.
   for (let x = -10; x < 13; x += 2) take([BONES[0] + x, BONES[1], 4])
+  // Nothing hides a bottle with a message.
+  for (const [, x, z] of NOTES) take([x, z, 1.3])
   garden = []
   const size = ({ name, s, first }) => (first ? 1000 : name === 'grass' ? -1000 : 0) + prints[name][0][3] * s
   // Seen from above once it leans with the ground: its middle moves, and its height shows a little.
