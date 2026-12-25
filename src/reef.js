@@ -1,6 +1,6 @@
 import {
   Box3, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, FrontSide, Frustum, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, LatheGeometry,
-  MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, Sphere, SphereGeometry, TorusGeometry, Vector2, Vector3,
+  MathUtils, Matrix4, Mesh, PlaneGeometry, QuadraticBezierCurve3, Quaternion, Sphere, SphereGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BED, bed, cover, FOOT, publish, SAND, stamp, survey, TURF } from './bed.js'
@@ -131,13 +131,13 @@ function ribbon(height, width, segments, wave) {
   return build(pos, grow, index)
 }
 // Giant kelp: stems that climb to the light, and along them leaves with a ruffled edge, each held up by a float full of gas.
-// Every leaf and every third of a stem has five rings, so flat can thin them out. aMark: how far along its leaf a point is and how far
+// Every leaf and every third of a stem has nine rings, so flat can thin them out. aMark: how far along its leaf a point is and how far
 // across, from -1 to 1; 2 is a float.
 function kelp() {
   const pos = [], grow = [], mark = [], index = [], floats = []
   const strip = (ring) => {
-    for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) {
-      const at = pos.length / 3, { p, t, along } = ring(i / 4, j - 1)
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 3; j++) {
+      const at = pos.length / 3, { p, t, along } = ring(i / 8, j - 1)
       pos.push(p.x, p.y, p.z); grow.push(t); mark.push(along, j - 1)
       if (i && j) index.push(at - 4, at - 3, at - 1, at - 3, at, at - 1)
     }
@@ -154,12 +154,11 @@ function kelp() {
       // Small ones low down, where they would only be in the way of others.
       const long = (0.7 + 0.95 * smoothstep(foot.y, 2, 4.2)) * (1 - 0.3 * smoothstep(t, 0.85, 1))
       strip((q, side) => {
-        const wide = long * 0.18 * Math.sin(Math.PI * (0.1 + q * 0.88)), ruffle = side ? Math.sin(q * 9 + side * 1.3 + k) * 0.3 : -0.4
+        const wide = long * 0.18 * Math.sin(Math.PI * (0.1 + q * 0.88)), ruffle = side ? Math.sin(q * 11 + side * 1.3 + k) * 0.32 : -0.3
         return { p: foot.clone().addScaledVector(way, 0.13 + long * q * 0.85).addScaledVector(across, side * wide).add(V(0, long * (1.05 * q - 0.85 * q * q) + ruffle * wide, 0)), t, along: q }
       })
-      const float = mergeVertices(new IcosahedronGeometry(0.075, 0).deleteAttribute('normal').deleteAttribute('uv')).scale(1.5, 1, 1).rotateY(-a).translate(foot.x + way.x * 0.1, foot.y, foot.z + way.z * 0.1)
-      float.computeVertexNormals()
-      floats.push(withGrow(float, () => t))
+      // A pear that ends in the leaf it carries.
+      floats.push(sweep([0, 0.07, 0.14, 0.23].map((d) => foot.clone().addScaledVector(way, d).add(V(0, d * d, 0))), (q) => [0.016, 0.062, 0.056, 0.012][Math.round(q * 3)], 6, t, t))
     }
   }
   const g = mergeGeometries([build(pos, grow, index), ...floats])
@@ -176,25 +175,25 @@ const fan = () => {
   return withGrow(g, (x, y) => MathUtils.clamp(y / 2.3, 0, 1))
 }
 
-// Red algae: flat fronds that keep forking.
+// Red algae: flat fronds that keep forking, each blade leaving the way the one before it was going. Five rings to a blade, so flat can
+// thin them out. aMark: how far along its blade a point is and how far across.
 function bush() {
-  const pos = [], grow = [], index = []
-  const blade = (x, y, z, a, turn, size, level) => {
-    const tx = x + Math.sin(a) * Math.cos(turn) * size, ty = y + Math.cos(a) * size, tz = z + Math.sin(a) * Math.sin(turn) * size
-    const w = 0.1 - level * 0.014, i = pos.length / 3, sx = Math.cos(turn) * w, sz = Math.sin(turn) * w
-    pos.push(x - sx, y, z - sz, x + sx, y, z + sz, tx - sx, ty, tz - sz, tx + sx, ty, tz + sz)
-    grow.push(level / 4, level / 4, (level + 1) / 4, (level + 1) / 4)
-    index.push(i, i + 1, i + 2, i + 1, i + 3, i + 2)
-    if (level === 3) {
-      // The last ones end round.
-      const long = w * 1.5, ux = Math.sin(a) * Math.cos(turn) * long, uy = Math.cos(a) * long, uz = Math.sin(a) * Math.sin(turn) * long
-      pos.push(tx - sx * 0.7 + ux * 0.6, ty + uy * 0.6, tz - sz * 0.7 + uz * 0.6, tx + sx * 0.7 + ux * 0.6, ty + uy * 0.6, tz + sz * 0.7 + uz * 0.6, tx + ux, ty + uy, tz + uz)
-      grow.push(1, 1, 1)
-      index.push(i + 2, i + 3, i + 4, i + 3, i + 5, i + 4, i + 4, i + 5, i + 6)
-    } else for (const s of [-1, 1]) blade(tx, ty, tz, a * 0.7 + s * range(0.3, 0.55), turn + range(-0.3, 0.3), size * range(0.7, 0.9), level + 1)
+  const pos = [], grow = [], mark = [], index = []
+  const blade = (foot, from, a, turn, size, level) => {
+    const last = level === 3, w = 0.1 - level * 0.014, out = V(-Math.sin(turn), 0, Math.cos(turn)), long = size + (last ? w * 1.5 : 0)
+    const way = V(Math.sin(a) * Math.cos(turn), Math.cos(a), Math.sin(a) * Math.sin(turn)), bend = new QuadraticBezierCurve3(foot, foot.clone().addScaledVector(from, size * 0.4), foot.clone().addScaledVector(way, long))
+    ;(last ? [0, 0.4, 0.75, 0.93, 1] : [0, 0.25, 0.5, 0.75, 1]).forEach((q, i) => {
+      const p = bend.getPoint(q), side = bend.getTangent(q).cross(out).multiplyScalar(w * (last ? [1, 0.95, 1, 0.72, 0.2] : [1, 0.82, 0.76, 0.86, 1.12])[i])
+      for (const k of [-1, 0, 1]) {
+        const at = pos.length / 3, { x, y, z } = p.clone().addScaledVector(side, k).addScaledVector(out, k ? 0 : w * 0.3)
+        pos.push(x, y, z); grow.push((level + q) / 4); mark.push(q, k)
+        if (i && k > -1) index.push(at - 4, at - 3, at - 1, at - 3, at, at - 1)
+      }
+    })
+    if (!last) for (const s of [-1, 1]) blade(bend.v2, bend.getTangent(1), a * 0.7 + s * range(0.3, 0.55), turn + range(-0.3, 0.3), size * range(0.7, 0.9), level + 1)
   }
-  for (let i = 0; i < 7; i++) blade(range(-0.2, 0.2), -0.1, range(-0.2, 0.2), range(-0.5, 0.5), rand() * 6.28, range(0.34, 0.5), 0)
-  return build(pos, grow, index)
+  for (let i = 0; i < 7; i++) blade(V(range(-0.2, 0.2), -0.1, range(-0.2, 0.2)), UP, range(-0.5, 0.5), rand() * 6.28, range(0.34, 0.5), 0)
+  return build(pos, grow, index).setAttribute('aMark', new Float32BufferAttribute(mark, 2))
 }
 // Ruffled leaves around a centre, the inner ones rolled like scrolls: sea lettuce when soft, cabbage coral when stiff.
 // aMark: how far across its leaf a point is and how far up, in units of length.
@@ -213,12 +212,23 @@ const ruffle = (n, tall, open, waves) => () => mergeGeometries(Array.from({ leng
   })
   return build(pos, grow, index).setAttribute('aMark', new Float32BufferAttribute(mark, 2))
 }))
+// Sea whips: rods that wind a little on their way up, with open polyps all around them. aMark: where on its polyp a point is.
 function whips() {
-  return mergeGeometries(Array.from({ length: 9 }, (_, i) => {
+  const pos = [], grow = [], index = []
+  const rods = Array.from({ length: 9 }, (_, i) => {
     const a = i * 2.4, h = range(1.6, 3.2), d = range(0.35, 0.9)
-    const path = [0, 0.3, 0.6, 0.85, 1].map((t) => new Vector3(Math.cos(a) * d * t ** 1.6, h * t - 0.15, Math.sin(a) * d * t ** 1.6))
-    return sweep(path, (t) => 0.055 * (1 - 0.35 * t), 5, 0, 1, 3)
-  }))
+    const at = (t) => V(Math.cos(a) * d * t ** 1.6 + Math.sin(t * 6 + i) * 0.07 * t, h * t - 0.15, Math.sin(a) * d * t ** 1.6 + Math.cos(t * 5 + i * 2) * 0.07 * t)
+    for (let k = 0; k < h * 16; k++) {
+      // A cup with three sides, out of which the shader cuts eight arms.
+      const t = 0.1 + (0.9 * k) / (h * 16), out = V(Math.cos(k * 2.4), 0.3, Math.sin(k * 2.4)), side = V(-out.z, 0, out.x), foot = at(t), q = pos.length / 3
+      pos.push(...foot.clone().addScaledVector(out, 0.025).toArray())
+      for (let j = 0; j < 3; j++) pos.push(...foot.clone().addScaledVector(out, 0.1).addScaledVector(side, Math.cos(j * 2.0944) * 0.085).add(V(0, Math.sin(j * 2.0944) * 0.085, 0)).toArray())
+      grow.push(...Array(4).fill(t * 0.9)); index.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 3, q + 1)
+    }
+    return sweep(Array.from({ length: 9 }, (_, k) => at(k / 8)), (t) => 0.05 * (1 - 0.35 * t), 6, 0, 1, 2)
+  })
+  const g = mergeGeometries([...rods, build(pos, grow, index)]), n = g.attributes.position.count, first = n - grow.length
+  return g.setAttribute('aMark', new Float32BufferAttribute(Array.from({ length: n }, (_, i) => { const j = i < first ? 0 : (i - first) % 4; return j ? [Math.cos(j * 2.0944), Math.sin(j * 2.0944)] : [0, 0] }).flat(), 2))
 }
 // Christmas tree worms: out of each tube two little trees of feathers wound in a spiral, which duck when the fish comes near.
 // aMark: how many turns up its tree a point is, and how far out.
@@ -394,8 +404,8 @@ const KINDS = {
     float mesh = abs(fract(r * 6.0 + wobble * 2.0) - 0.5);
     if (r > rim || (veins > 0.17 && mesh > 0.12)) discard;
     tip = edge(rim - 0.14, r);` }) },
-  kelp: { leafy: true, far: (g) => flat(g, 5, [0, 2, 4], g.attributes.aMark.array.indexOf(2) >> 1), make: kelp, n: 108, size: [0.7, 1.3], paint: () => painted('kelp', 'lime', {
-    lit: '#46D890', kin: ['moss', 0.3], thin: 0.45, flex: 1.5, vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', head: 'varying vec2 vMark;',
+  kelp: { leafy: true, far: (g) => flat(g, 9, [0, 4, 8], g.attributes.aMark.array.indexOf(2) >> 1), make: kelp, n: 108, size: [0.7, 1.3], paint: () => painted('kelp', 'lime', {
+    lit: '#46D890', kin: ['moss', 0.3], thin: 0.45, flex: 1.5, cups: '0.45', vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', head: 'varying vec2 vMark;',
     // The leaves flutter, the ends more than the roots.
     move: 'vMark = aMark; p.y += aMark.x * aMark.x * 0.2 * sin(uTime * 1.4 - aMark.x * 2.2 + position.y * 2.3 + instanceMatrix[3].x);',
     // Wrinkles across the leaf, a pale rib along it, and floats the light shines through.
@@ -406,7 +416,10 @@ const KINDS = {
     where: 'max(step(1.5, vMark.y) * 1.3, 0.7 * smoothstep(0.55, 0.95, fract(vGrow * 5.0 - uTime * 0.16 + vSeed)))',
   }) },
   grass: { leafy: true, far: (g) => flat(g, 6, [0, 3, 5]), make: () => clump(9, 0.5, () => ribbon(range(0.6, 1.4), 0.05, 5, 0.08)), n: 1500, light: true, size: [0.8, 1.6], paint: () => painted('moss', 'moss', { lit: '#5FE8A0', kin: ['lime', 0.3], thin: 0.35, where: 'edge(0.8, vGrow) * 0.6', flex: 0.35 }) },
-  bush: { leafy: true, make: bush, n: 230, patch: [7, 2.2], ship: 16, light: true, size: [0.8, 1.7], paint: () => painted('ruby', 'coral', { lit: '#FF6A78', thin: 0.4, where: 'tip * 0.6', flex: 0.5, tipAt: 0.8 }) },
+  bush: { leafy: true, far: (g) => flat(g, 5, [0, 4]), make: bush, n: 230, patch: [7, 2.2], ship: 16, light: true, size: [0.8, 1.7], paint: () => painted('ruby', 'coral', { lit: '#FF6A78', thin: 0.4, where: 'tip * 0.6', flex: 0.5, tipAt: 0.8, cups: '0.45',
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;',
+    // A pale hem around every blade and a dark line along it.
+    extra: 'light -= near * 0.2 * (1.0 - edge(0.12, abs(vMark.y))); tip = max(tip, near * 0.6 * edge(0.74, abs(vMark.y)));' }) },
   lettuce: { leafy: true, far: 0.22, make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'foam', { lit: '#8CFF9A', thin: 0.25, where: 'edge(0.9, vGrow)', flex: 0.3, cups: '0.45',
     vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;',
     // Wrinkles that spread from the foot, and a thin edge full of light.
@@ -423,7 +436,8 @@ const KINDS = {
     extra: `float rough = noise(vObj * 5.0 + vSeed * 9.0) - 0.5, band = abs(fract(vGrow * 4.4 + rough * 0.5) - 0.5);
       light -= 0.16 * (1.0 - edge(0.09, band)) + (gl_FrontFacing ? 0.13 : 0.2);
       tip = edge(0.968, vGrow + rough * 0.03);` }) },
-  whips: { leafy: true, far: 0.2, make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', kin: ['ruby', 0.4], flex: 0.55, tipAt: 0.93 }) },
+  whips: { leafy: true, far: 0.2, make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', kin: ['ruby', 0.4], flex: 0.55, tipAt: 0.93, cups: '0.45',
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;', extra: 'float open = length(vMark); if (open > 0.1 && open > 0.28 + 0.22 * abs(cos(atan(vMark.y, vMark.x) * 4.0))) discard; tip = max(tip, edge(0.12, open));' }) },
   worms: { leafy: true, far: (g) => flat(g, RINGS, [0, 3, 6, 9, 12, 15, 18, 21, 24, 28, 32], RINGS * 30), make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', { lit: '#7FE8FF', kin: ['azure', 0.5], thin: 0.3, cups: '0.45',
     vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', head: 'varying vec2 vMark;',
     move: `vMark = aMark; float shy = 1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish));
@@ -456,7 +470,7 @@ const KINDS = {
   pillars: { far: 0.24, make: pillars, n: 60, patch: [2, 3], size: [0.8, 1.7], solid: [0.8, 0.6], paint: () => painted('lagoon', 'foam', { lit: '#5FE0FF', kin: ['lime', 0.45], tipAt: 0.97, head: CUPS, cups: 'cups(vObj * 10.0)' }) },
   rubble: { far: 0.09, make: rubble, n: 420, patch: [5, 4.5], sandy: true, light: true, size: [0.7, 1.7], paint: () => painted('sand', 'foam', { lit: '#3C6F8C', kin: ['anemone', 0.3], tipAt: 2 }) },
   lantern: { far: 0.17, make: lantern, n: 0, deep: 120, patch: [4, 2.4], size: [0.8, 1.6], paint: () => painted('whale', 'jelly', { lit: '#58E6FF', kin: ['wine', 0.3], deep: true, flex: 0.3, tipAt: 0.8 }) },
-  tubes: { leafy: true, far: 0.16, make: tubes, n: 0, deep: 64, patch: [5, 2.6], warm: true, size: [0.7, 1.35], paint: () => painted('foam', 'ruby', { lit: '#FF3B52', deep: true, flex: 0.12, tipAt: 0.7, where: 'tip * (0.15 + 2.2 * max(0.0, vGrow - 0.8))',
+  tubes: { leafy: true, far: 0.16, make: tubes, n: 0, deep: 64, patch: [5, 2.6], warm: true, size: [0.7, 1.35], paint: () => painted('foam', 'ruby', { lit: '#FF3B52', deep: true, flex: 0.12, tipAt: 0.7, cups: '0.45', where: 'tip * (0.15 + 2.2 * max(0.0, vGrow - 0.8))',
     vertexHead: 'attribute vec2 aMark;',
     move: `float shy = step(0.7, aGrow) * (1.0 - smoothstep(1.7, 3.4, distance(instanceMatrix[3].xyz, uFish)));
       p.xz = mix(p.xz, aMark, shy * 0.75) + (1.0 - shy) * max(0.0, aGrow - 0.8) * 0.3 * vec2(sin(uTime * 1.3 + p.x * 9.0), cos(uTime * 1.1 + p.z * 9.0));
