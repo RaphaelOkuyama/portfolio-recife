@@ -455,6 +455,10 @@ test('secrets: off the route, inside the bay, and the characters lie clear on op
   const shut = settle()
   s.pos.set(SECRETS.pearl[0] - 5, -28, SECRETS.pearl[1])
   assert.ok(settle() < shut - 0.5, 'the oyster stays shut')
+  // The statue goes without what the sand hides, and only without that.
+  const statue = secrets.arm(sculpt), { index } = statue.children[0].geometry, whole = sculpt.head, kept = new Set(index.array), p = new Vector3()
+  assert.ok(index.count < whole.index.count * 0.6)
+  for (const i of new Set(whole.index.array)) assert.ok(kept.has(i) || p.fromBufferAttribute(whole.attributes.position, i).applyMatrix4(statue.matrixWorld).y < floor(p.x, p.z))
 })
 
 test('sound gets duller with depth, never silent', () => {
@@ -584,7 +588,7 @@ test('the twelve corals grow from the start of the path to the ship, clear of wh
 })
 
 test('shapes drawn from the front alone have no piece turned inside out', () => {
-  const closed = createReef().children.filter((o) => o.isInstancedMesh && o.material.side === FrontSide && !o.name.endsWith('far'))
+  const closed = createReef().children.filter((o) => o.isMesh && o.material.side === FrontSide && !o.name.endsWith('far'))
   assert.ok(closed.length > 20)
   for (const { name, geometry: { index: { array: index }, attributes: { position } } } of closed) {
     // Points joined by triangles make a piece. What it wraps, seen from its middle, is below zero when its faces look inward.

@@ -31,6 +31,9 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)')
 await progress(0.3)
 const canvas = document.querySelector('#sea')
 const renderer = new WebGLRenderer({ canvas, antialias: true })
+// What is near is painted first, so what it hides costs nothing. A crowd is as near as its nearest one, see cullPlants.
+const depth = ({ object, z }) => object.userData.near ?? z
+renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || depth(a) - depth(b) || a.id - b.id)
 // Reading a shader's log makes the browser wait for its compiler.
 renderer.debug.checkShaderErrors = import.meta.env.DEV
 const scene = new Scene()
