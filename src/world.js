@@ -1,4 +1,5 @@
 // Shape of the sea floor, what is solid, and where the current runs. No rendering here.
+import { LIST } from './anatomy.js'
 import { t as say } from './lang.js'
 import { CatmullRomCurve3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 
@@ -83,8 +84,8 @@ export function floor(x, z) {
   }
   const out = edge(x, z)
   y += 16 * smoothstep(out, 0.86, 1.15)
-  // Behind the rim of the deep the bottom falls away: that is where Poseidon stands.
-  if (out > 1.07) y -= 104 * smoothstep(out, 1.07, 1.14) * smoothstep(z, 170, 192)
+  // Behind the rim the bottom falls away, in folds: whoever leaves the reef hangs over the deep, and that is where the two giants come from.
+  if (out > 1.05) y -= 118 * smoothstep(out + 0.02 * Math.sin(x * 0.4 + z * 0.55), 1.07, 1.14)
   y = lerp(SHIP.y, y, smoothstep(Math.hypot(x - SHIP.x, z - SHIP.z), 14, 26))
   return lerp(CAVE_FLOOR, y, smoothstep(caveDistance(x, z), 9, 18))
 }
@@ -122,6 +123,8 @@ for (const [r, n] of [[0, 1], [4.2, 7]]) {
 // The ship, in its own frame: +z runs from the broken mouth to the stern, y = 0 is the sand inside.
 export const ship = {
   frame: new Matrix4().compose(SHIP, new Quaternion().setFromEuler(new Euler(0, -0.243, 0.06, 'YXZ')), new Vector3(1, 1, 1)),
+  // The bow broke off and leans on the sand, its ram turned to whoever comes down the path. In its own frame +z runs from the break to the stem.
+  bow: new Matrix4().compose(new Vector3(SHIP.x - 17.5, floor(SHIP.x - 17.5, SHIP.z - 4) + 0.4, SHIP.z - 4), new Quaternion().setFromEuler(new Euler(...LIST, 'YXZ')), new Vector3(1, 1, 1)),
   mouth: -9, stern: 15,
   walls: [-1, 7],
   doors: [[1.2, 2.7, 2.4], [-1.2, 2.7, 2.4]], // x, y, radius
@@ -183,10 +186,11 @@ export function flow(p, out) {
 export function boundary(p, out) {
   const e = edge(p.x, p.z)
   out.set(-p.x / EDGE.rx, 0, -(p.z - EDGE.z) / EDGE.rz).normalize()
-  return Math.max(0, e - 1) * 60
+  return Math.max(0, e - LIMIT - 0.05) * 60
 }
-// Past this someone comes to bring the visitor back, see escape.js. The push above only catches what leaps over it.
-export const LIMIT = 0.95
+// Past this, or below everything there is in the bay, someone comes to bring the visitor back, see escape.js.
+// The push above only catches what leaps over it.
+export const LIMIT = 1.25, ABYSS = -42
 
 // What lies in the deep, past the ship. A temple, chimneys (x, z, height, width) and the bones of a whale.
 export const TEMPLE = [39, 199], BONES = [-14, 170]

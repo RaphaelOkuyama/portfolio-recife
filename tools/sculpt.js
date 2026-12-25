@@ -1,312 +1,367 @@
-// Sculpts Poseidon and the giant anglerfish and writes src/sculpt.bin. Run with `npm run sculpt` after changing a shape.
-// Each body is a list of soft solids that melt into each other; the surface is found on a grid and then pulled onto the exact shape.
+// Sculpts Poseidon, the giant anglerfish, the animals of the reef and the carvings. Run with `npm run sculpt` after changing a shape: it
+// writes src/animals.bin, which arrives first, src/carvings.bin and src/sculpt.bin.
 import { writeFileSync } from 'node:fs'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { gzipSync } from 'node:zlib'
-import { SIZE, STREAMS } from '../src/sculpt.js'
-
-const { min, max, abs, hypot, sin, cos, sqrt, PI, round, floor, atan2 } = Math
-const clamp = (v, a = 0, b = 1) => min(b, max(a, v)), lerp = (a, b, t) => a + (b - a) * t
-const soft = (v, a, b) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t) }
-const melt = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return min(a, b) - h * h * k * 0.25 }
-let seed = 7
-const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
-const range = (a, b) => a + rand() * (b - a)
-
-// kind: which material the skin belongs to. cut: carves instead of adding. grow: -1, or a function of the point.
-const egg = ([x, y, z], [a, b, c], k = 0.15, kind = 0, more = {}) => {
-  const turn = more.turn ?? 0, cs = cos(turn), sn = sin(turn)
-  return { k, kind, at: [x, y, z], reach: max(a, b, c), ...more, d(px, py, pz) {
-    const qx = px - x, qy = py - y, qz = pz - z
-    // turn: around the axis that points at the viewer.
-    const X = qx * cs + qy * sn, Y = qy * cs - qx * sn
-    const m = hypot(X / a, Y / b, qz / c), n = hypot(X / a / a, Y / b / b, qz / c / c)
-    return n < 1e-9 ? -min(a, b, c) : m * (m - 1) / n
-  } }
-}
-// A thick line. Hair has grooves along it: strands of them, twisting a little.
-const rope = (pts, radius, k = 0.15, kind = 0, { strands = 0, deep = 0.12, ...more } = {}) => {
-  const n = pts.length - 1, r = typeof radius === 'number' ? () => radius : radius
-  const mid = [0, 1, 2].map((i) => pts.reduce((s, p) => s + p[i], 0) / (n + 1))
-  const seg = pts.slice(1).map((b, i) => { const a = pts[i], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; return [a, d, d[0] ** 2 + d[1] ** 2 + d[2] ** 2] })
-  const turn = rand() * 6
-  return { k, kind, at: mid, reach: max(...pts.map((p, i) => hypot(p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]) + r(i / n))), ...more, d(px, py, pz) {
-    let best = 1e9, T = 0, S = 0
-    for (let i = 0; i < n; i++) {
-      const [a, d, l] = seg[i], x = px - a[0], y = py - a[1], z = pz - a[2], t = clamp((x * d[0] + y * d[1] + z * d[2]) / l)
-      const v = hypot(x - d[0] * t, y - d[1] * t, z - d[2] * t) - r((i + t) / n)
-      if (v < best) { best = v; T = (i + t) / n; S = i }
-    }
-    if (strands && best < 0.12) {
-      const [a, d, l] = seg[S], L = sqrt(l), x = px - a[0], y = py - a[1], z = pz - a[2]
-      // Two axes across the lock.
-      const u = [d[2] / L, 0, -d[0] / L], m = hypot(u[0], u[2]) || 1; u[0] /= m; u[2] /= m
-      const w = [(d[1] * u[2]) / L, (d[2] * u[0] - d[0] * u[2]) / L, (-d[1] * u[0]) / L]
-      const angle = atan2(x * u[0] + z * u[2], x * w[0] + y * w[1] + z * w[2])
-      best += r(T) * deep * (0.5 + 0.5 * cos(angle * strands + T * 5 + turn)) * soft(T, 0, 0.15)
-    }
-    return best
-  } }
-}
-const pair = (make) => [make(1), make(-1)].flat()
-
-// Drops the bubbles closed inside the flesh, which nobody can see.
-function shell(m) {
-  const up = Int32Array.from({ length: m.shade.length }, (_, i) => i), top = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i }
-  for (let i = 0; i < m.index.length; i += 3) for (const k of [1, 2]) up[top(m.index[i + k])] = top(m.index[i])
-  const seen = new Set(), to = new Int32Array(up.length).fill(-1), out = { pos: [], normal: [], shade: [], grow: [], kind: [], index: [] }
-  m.shade.forEach((v, i) => { if (v > 0.6) seen.add(top(i)) })
-  for (const i of m.index) {
-    if (!seen.has(top(i))) continue
-    if (to[i] < 0) {
-      to[i] = out.shade.length
-      for (const key of ['pos', 'normal']) out[key].push(m[key][i * 3], m[key][i * 3 + 1], m[key][i * 3 + 2])
-      for (const key of ['shade', 'grow', 'kind']) out[key].push(m[key][i])
-    }
-    out.index.push(to[i])
-  }
-  return out
-}
-
-function mesh(solids, step, { sway = () => 0, detail = 1 } = {}) {
-  const lo = [0, 1, 2].map((i) => min(...solids.filter((s) => !s.cut).map((s) => s.at[i] - s.reach)) - step * 3)
-  const hi = [0, 1, 2].map((i) => max(...solids.filter((s) => !s.cut).map((s) => s.at[i] + s.reach)) + step * 3)
-  const B = 8, n = [0, 1, 2].map((i) => Math.ceil((hi[i] - lo[i]) / step / B) * B), [nx, ny, nz] = n.map((v) => v + 1)
-  const field = new Float32Array(nx * ny * nz).fill(9), nears = new Map()
-  const value = (list, x, y, z) => {
-    let d = 9
-    for (const s of list) {
-      // Too far to matter: the melt only reaches k.
-      if (hypot(x - s.at[0], y - s.at[1], z - s.at[2]) - s.reach > (s.cut ? s.k - d : d + s.k)) continue
-      const v = s.d(x, y, z); d = s.cut ? -melt(-d, v, s.k) : melt(d, v, s.k)
-    }
-    return d
-  }
-  const blockOf = (x, y, z) => [x, y, z].map((v, i) => clamp(floor((v - lo[i]) / step / B), 0, n[i] / B - 1)).join()
-  const half = (B * step * sqrt(3)) / 2
-  for (let bx = 0; bx < n[0] / B; bx++) for (let by = 0; by < n[1] / B; by++) for (let bz = 0; bz < n[2] / B; bz++) {
-    const c = [bx, by, bz].map((b, i) => lo[i] + (b + 0.5) * B * step)
-    const list = solids.filter((s) => hypot(c[0] - s.at[0], c[1] - s.at[1], c[2] - s.at[2]) < s.reach + half + s.k + 0.25)
-    if (!list.some((s) => !s.cut)) continue
-    nears.set([bx, by, bz].join(), list)
-    for (let i = 0; i <= B; i++) for (let j = 0; j <= B; j++) for (let k = 0; k <= B; k++) {
-      const X = bx * B + i, Y = by * B + j, Z = bz * B + k
-      field[(X * ny + Y) * nz + Z] = value(list, lo[0] + X * step, lo[1] + Y * step, lo[2] + Z * step)
-    }
-  }
-  const at = (x, y, z) => value(nears.get(blockOf(x, y, z)) ?? [], x, y, z)
-  const slope = (x, y, z, e) => {
-    const g = [at(x + e, y, z) - at(x - e, y, z), at(x, y + e, z) - at(x, y - e, z), at(x, y, z + e) - at(x, y, z - e)], l = hypot(...g) || 1
-    return [g[0] / l, g[1] / l, g[2] / l, l / (2 * e)]
-  }
-  // One point in each cell the surface crosses, then one square per crossed edge.
-  const ids = new Int32Array(field.length).fill(-1), out = { pos: [], normal: [], shade: [], grow: [], kind: [], index: [] }
-  const F = (x, y, z) => field[(x * ny + y) * nz + z]
-  for (let x = 0; x < nx - 1; x++) for (let y = 0; y < ny - 1; y++) for (let z = 0; z < nz - 1; z++) {
-    let sx = 0, sy = 0, sz = 0, c = 0, inside = 0
-    const v = []
-    for (let i = 0; i < 8; i++) { v[i] = F(x + (i & 1), y + ((i >> 1) & 1), z + (i >> 2)); inside += v[i] < 0 }
-    if (!inside || inside === 8) continue
-    for (let i = 0; i < 8; i++) for (const b of [1, 2, 4]) if (!(i & b) && v[i] < 0 !== v[i | b] < 0) {
-      const t = v[i] / (v[i] - v[i | b])
-      sx += (i & 1) + (b === 1 ? t : 0); sy += ((i >> 1) & 1) + (b === 2 ? t : 0); sz += (i >> 2) + (b === 4 ? t : 0); c++
-    }
-    const p = [lo[0] + (x + sx / c) * step, lo[1] + (y + sy / c) * step, lo[2] + (z + sz / c) * step]
-    for (let k = 0; k < 2; k++) {
-      const g = slope(...p, step * 0.3), d = clamp(at(...p) / max(0.4, g[3]), -step * 0.5, step * 0.5)
-      for (let i = 0; i < 3; i++) p[i] -= g[i] * d
-    }
-    const N = slope(...p, step * 0.8 * detail)
-    // Folds are darker: how much of the way out along the normal is taken by other flesh.
-    let shut = 0, full = 0
-    for (const h of [0.08, 0.2, 0.42, 0.8]) { const far = h * (detail === 1 ? 1 : detail), w = 1 / h; shut += w * clamp((far - at(p[0] + N[0] * far, p[1] + N[1] * far, p[2] + N[2] * far)) / far); full += w }
-    const near = nears.get(blockOf(...p))
-    let win = null, best = 1e9
-    for (const s of near) { if (s.cut && !s.paints) continue; const d = abs(s.d(...p)) ; if (d < best) { best = d; win = s } }
-    ids[(x * ny + y) * nz + z] = out.pos.length / 3
-    out.pos.push(...p); out.normal.push(N[0], N[1], N[2]); out.shade.push(1 - shut / full)
-    out.kind.push(win.kind); out.grow.push(clamp(win.grow ? win.grow(...p) : sway(...p)))
-  }
-  const quad = (a, b, c, d, flip) => { if (min(a, b, c, d) >= 0) out.index.push(...(flip ? [a, c, b, a, d, c] : [a, b, c, a, c, d])) }
-  const I = (x, y, z) => ids[(x * ny + y) * nz + z]
-  for (let x = 1; x < nx - 1; x++) for (let y = 1; y < ny - 1; y++) for (let z = 1; z < nz - 1; z++) {
-    const s = F(x, y, z) < 0
-    if (s !== F(x + 1, y, z) < 0) quad(I(x, y - 1, z - 1), I(x, y, z - 1), I(x, y, z), I(x, y - 1, z), !s)
-    if (s !== F(x, y + 1, z) < 0) quad(I(x - 1, y, z - 1), I(x - 1, y, z), I(x, y, z), I(x, y, z - 1), !s)
-    if (s !== F(x, y, z + 1) < 0) quad(I(x - 1, y - 1, z), I(x, y - 1, z), I(x, y, z), I(x - 1, y, z), !s)
-  }
-  return shell(out)
-}
-
-// A ball of its own, so the rim of the lids cuts it cleanly.
-function eyeball(out, [x, y, z], r, N = 18) {
-  const first = out.shade.length
-  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
-    const a = (i / N) * PI, b = (j / N) * 2 * PI, n = [sin(a) * cos(b), cos(a), sin(a) * sin(b)]
-    out.pos.push(x + n[0] * r, y + n[1] * r, z + n[2] * r); out.normal.push(...n); out.shade.push(1); out.grow.push(0); out.kind.push(3)
-    if (i < N && j < N) { const q = first + i * (N + 1) + j; out.index.push(q, q + N + 1, q + 1, q + 1, q + N + 1, q + N + 2) }
-  }
-}
+import * as animals from './animals.js'
+import * as carvings from './carvings.js'
+import { abs, add, bake, bare, bead, blade, clamp, cos, cross, distanceTo, dot, egg, eyeball, floor, fresh, heading, hypot, join, lerp, max, mesh, min, mix, only, pack, pair, PI, pipe, point, rand, range, reseed, rope, round, sin, smooth, soft, sqrt, sub, turned, unit, uphill, weave } from './clay.js'
 
 // ——— Poseidon. One unit is a little less than half a head; the eyes are at y = 0 and he looks toward +z.
-// Kinds: 0 skin, 1 hair, 2 crown, 3 eyes, 5 the arm that carries the trident, 6 its hand, 7 cloth, 8 the bronze on that arm.
-function head() {
-  const eye = (s) => [s * 0.3, 0, 0.63]
-  const skin = [
-    egg([0, 0.36, -0.12], [0.76, 0.8, 0.96], 0.1), egg([0, -0.3, 0.2], [0.6, 0.86, 0.63], 0.25),
-    ...pair((s) => rope([[s * 0.6, -0.42, 0], [s * 0.44, -0.86, 0.36], [0, -1.02, 0.66]], 0.17, 0.2)),
-    egg([0, -1, 0.72], [0.2, 0.15, 0.15], 0.15),
-    // Brows that meet low over the nose, and the bone at the temples.
-    ...pair((s) => rope([[s * 0.07, 0.17, 0.85], [s * 0.3, 0.27, 0.83], [s * 0.5, 0.2, 0.62]], (t) => 0.095 - 0.035 * t, 0.16)),
-    ...pair((s) => egg([s * 0.45, -0.24, 0.56], [0.2, 0.13, 0.17], 0.16)),
-    ...pair((s) => egg([s * 0.31, -0.01, 0.9], [0.2, 0.12, 0.18], 0.12, 0, { cut: true })),
-    // Lids: a skin around the eyeball with a slit in it.
-    ...pair((s) => egg(eye(s), [0.205, 0.195, 0.2], 0.04)),
-    ...pair((s) => egg([s * 0.3, -0.015, 0.84], [0.165, 0.066, 0.24], 0.02, 0, { cut: true, turn: s * 0.06 })),
-    ...pair((s) => rope([[s * 0.13, 0.03, 0.8], [s * 0.3, 0.105, 0.83], [s * 0.48, 0.03, 0.72]], 0.024, 0.03)),
+// Every material is a surface of its own, so where two meet the edge is as sharp as the screen.
+// Kinds: 0 skin, 1 hair, 2 gold, 3 eyes, 4 engraved gold, 5 pearl, 6 gem, 7 cloth.
+// Plus 16 on what moves with the arm that carries the trident, 32 on what that hand holds, 48 on the cloak.
+const ARM = 16, CLOAK = 48
+// The lamp hangs before his right shoulder, and he always faces whoever sees him.
+const LIGHTS = { lamp: unit([-0.55, 0.75, 0.62]), whole: [1, 4, 7], ahead: 7 }
+// His head bows this much to whoever he looks at, around the base of the neck. The same as in src/escape.js.
+const BOW = 0.25, NECK = [0, -1.3, -0.3]
+const bow = ([x, y, z], a = BOW) => { const Y = y - NECK[1], Z = z - NECK[2]; return [x, NECK[1] + Y * cos(a) - Z * sin(a), NECK[2] + Y * sin(a) + Z * cos(a)] }
+const bowed = (s, a = BOW) => ({ ...s, at: bow(s.at, a), d: (x, y, z) => s.d(...bow([x, y, z], -a)) })
+const spot = (p, [x, y, z], r) => Math.exp(-((p[0] - x) ** 2 + (p[1] - y) ** 2 + (p[2] - z) ** 2) / (r * r))
+
+const EYE = 0.183, eyeAt = (s) => [s * 0.3, 0, 0.63]
+// The slit between the lids, t from the corner by the nose to the outer one.
+const lidLine = (t) => lerp(-0.024, 0.01, t), lidUp = (t) => lidLine(t) + 0.049 * (4 * t * (1 - t)) ** 0.6 * (1.2 - 0.4 * t), lidLow = (t) => lidLine(t) - 0.05 * (4 * t * (1 - t)) ** 0.8 * (0.8 + 0.4 * t)
+const lidAt = (s, t, y, r) => { const x = lerp(-0.158, 0.156, t); return [s * (0.3 + x), y, 0.63 + sqrt(max(0.0001, r * r - x * x - y * y))] }
+const T8 = [0.02, 0.14, 0.28, 0.42, 0.56, 0.7, 0.84, 0.98]
+function face() {
+  return [
+    egg([0, 0.38, -0.14], [0.75, 0.78, 0.94], 0.1), egg([0, -0.32, 0.2], [0.575, 0.8, 0.6], 0.25),
+    ...pair((s) => rope([[s * 0.62, -0.4, -0.02], [s * 0.55, -0.72, 0.14], [s * 0.26, -0.98, 0.56], [0, -1.03, 0.66]], 0.15, 0.2)),
+    egg([0, -0.98, 0.7], [0.19, 0.15, 0.15], 0.15),
+    // The forehead, two soft swellings over the bone of the brows.
+    ...pair((s) => egg([s * 0.24, 0.48, 0.63], [0.24, 0.2, 0.14], 0.25)),
+    ...pair((s) => rope([[s * 0.075, 0.115, 0.885], [s * 0.28, 0.175, 0.875], [s * 0.47, 0.145, 0.725], [s * 0.6, 0.035, 0.48]], (t) => 0.09 - 0.03 * t, 0.14)),
+    // Cheekbones that run back to the ears, with flesh under them.
+    ...pair((s) => rope([[s * 0.4, -0.25, 0.68], [s * 0.54, -0.2, 0.5], [s * 0.7, -0.1, 0.12]], (t) => 0.115 - 0.04 * t, 0.24)),
+    ...pair((s) => egg([s * 0.34, -0.5, 0.62], [0.23, 0.26, 0.18], 0.22)), egg([0, -0.62, 0.74], [0.3, 0.24, 0.2], 0.2),
+    // Sockets.
+    ...pair((s) => egg([s * 0.3, 0.02, 0.95], [0.2, 0.105, 0.2], 0.1, 0, { cut: true })), ...pair((s) => egg([s * 0.15, 0.03, 0.92], [0.07, 0.07, 0.09], 0.09, 0, { cut: true })),
+    // Lids: a skin around the eyeball, a slit, a thicker rim and the crease above.
+    ...pair((s) => egg(eyeAt(s), [0.206, 0.2, 0.203], 0.05)),
+    ...pair((s) => ({ k: 0.012, kind: 0, cut: true, at: [s * 0.3, 0, 0.8], reach: 0.3, d(x, y, z) {
+      const u = (s * x - 0.142) / 0.314, t = clamp(u), off = abs(u - t) * 0.314
+      return max(off > 0 ? hypot(off, y - lidLine(t)) : max(y - lidUp(t), lidLow(t) - y), 0.69 - z)
+    } })),
+    ...pair((s) => rope(T8.map((t) => lidAt(s, t, lidUp(t) + 0.012, 0.208)), 0.0155, 0.014)), ...pair((s) => rope(T8.map((t) => lidAt(s, t, lidLow(t) - 0.01, 0.206)), 0.012, 0.016)),
+    ...pair((s) => rope(T8.map((t) => lidAt(s, t, lidUp(t) + 0.055 + 0.012 * t, 0.206)), 0.011, 0.03, 0, { cut: true })), ...pair((s) => rope([0.1, 0.3, 0.5, 0.7].map((t) => lidAt(s, t, lidLow(t) - 0.07, 0.206)), 0.003, 0.05, 0, { cut: true })),
     // Nose, straight from the forehead as the Greeks carved it.
-    rope([[0, 0.24, 0.84], [0, 0, 0.93], [0, -0.3, 1.03]], (t) => 0.07 + 0.028 * t, 0.1), egg([0, -0.35, 1.03], [0.088, 0.075, 0.09], 0.07),
-    ...pair((s) => egg([s * 0.115, -0.38, 0.95], [0.075, 0.07, 0.1], 0.05)), ...pair((s) => egg([s * 0.06, -0.45, 1], [0.035, 0.035, 0.05], 0.03, 0, { cut: true })),
-    // Folds beside the nose, lines on the forehead.
-    ...pair((s) => rope([[s * 0.19, -0.36, 0.92], [s * 0.34, -0.52, 0.8]], 0.022, 0.08, 0, { cut: true })),
-    ...[0.42, 0.54].map((y) => rope([[-0.34, y - 0.02, 0.78], [-0.12, y + 0.02, 0.86], [0.12, y + 0.02, 0.86], [0.34, y - 0.02, 0.78]], 0.012, 0.06, 0, { cut: true })),
-    ...pair((s) => rope([[s * 0.045, 0.2, 0.96], [s * 0.06, 0.34, 0.9]], 0.014, 0.05, 0, { cut: true })),
-    // Mouth.
-    egg([0, -0.62, 0.86], [0.24, 0.05, 0.1], 0.06), egg([0, -0.74, 0.87], [0.19, 0.06, 0.1], 0.05), rope([[-0.22, -0.69, 0.84], [0, -0.675, 0.98], [0.22, -0.69, 0.84]], 0.02, 0.03, 0, { cut: true }),
-    ...pair((s) => egg([s * 0.77, -0.12, -0.08], [0.07, 0.2, 0.13], 0.05)),
+    rope([[0, 0.24, 0.86], [0, 0.04, 0.93], [0, -0.18, 1.015], [0, -0.32, 1.07]], (t) => 0.058 + 0.016 * t, 0.09), egg([0, -0.24, 0.92], [0.12, 0.2, 0.12], 0.09),
+    egg([0, -0.335, 1.075], [0.078, 0.07, 0.075], 0.06), ...pair((s) => egg([s * 0.105, -0.36, 0.955], [0.058, 0.052, 0.09], 0.05)),
+    ...pair((s) => rope([[s * 0.13, -0.29, 0.985], [s * 0.178, -0.345, 0.93], [s * 0.165, -0.41, 0.91]], 0.009, 0.03, 0, { cut: true })),
+    egg([0, -0.41, 1.02], [0.03, 0.03, 0.05], 0.03), ...pair((s) => egg([s * 0.055, -0.425, 1.005], [0.034, 0.026, 0.05], 0.02, 0, { cut: true })),
+    // Folds beside the nose, two lines on the forehead, two more between the brows.
+    ...pair((s) => rope([[s * 0.19, -0.35, 0.93], [s * 0.29, -0.46, 0.89], [s * 0.34, -0.56, 0.86]], (t) => 0.026 * sin(t * PI) - 0.016, 0.1, 0, { cut: true })),
+    ...[0.42, 0.53].map((y) => rope([[-0.3, y - 0.02, 0.79], [-0.12, y + 0.015, 0.85], [0.12, y + 0.015, 0.85], [0.3, y - 0.02, 0.79]], (t) => 0.026 * sin(t * PI) - 0.02, 0.06, 0, { cut: true })),
+    ...pair((s) => rope([[s * 0.046, 0.11, 0.975], [s * 0.052, 0.21, 0.945], [s * 0.074, 0.34, 0.88]], (t) => 0.021 * sin(PI * t ** 0.6) - 0.015, 0.05, 0, { cut: true })),
+    // Mouth, closed.
+    rope([[-0.2, -0.655, 0.83], [-0.07, -0.615, 0.93], [0, -0.628, 0.94], [0.07, -0.615, 0.93], [0.2, -0.655, 0.83]], (t) => 0.036 + 0.014 * sin(t * PI), 0.04),
+    rope([[-0.17, -0.7, 0.83], [0, -0.735, 0.925], [0.17, -0.7, 0.83]], (t) => 0.034 + 0.03 * sin(t * PI), 0.04), rope([[-0.23, -0.662, 0.81], [-0.08, -0.668, 0.95], [0, -0.678, 0.965], [0.08, -0.668, 0.95], [0.23, -0.662, 0.81]], 0.009, 0.016, 0, { cut: true }),
+    // Ears.
+    ...pair((s) => egg([s * 0.755, -0.08, -0.08], [0.045, 0.17, 0.1], 0.05)), ...pair((s) => rope([[s * 0.755, -0.24, -0.02], [s * 0.79, -0.1, -0.17], [s * 0.81, 0.07, -0.16], [s * 0.79, 0.12, -0.05], [s * 0.76, 0.04, 0.02]], 0.03, 0.03)),
     // Neck.
-    rope([[0, -0.6, -0.2], [0, -1.3, -0.26], [0, -2, -0.3]], (t) => 0.56 + 0.16 * t, 0.2),
+    rope([[0, -0.6, -0.2], [0, -1.3, -0.28], [0, -2.1, -0.4]], (t) => 0.56 + 0.18 * t, 0.2),
     ...pair((s) => rope([[s * 0.55, -0.55, -0.2], [s * 0.38, -1.2, 0.06], [s * 0.13, -1.86, 0.24]], 0.12, 0.1)),
   ]
-  const hair = []
-  const lock = (from, way, long, thick, { drop = 0, curl = 0.1, turns = 6 } = {}) => {
-    const l = hypot(...way), phase = rand() * 6, d = way.map((v) => v / l)
-    const side = [d[2], 0, -d[0]], m = hypot(...side) || 1
-    hair.push(rope(Array.from({ length: 13 }, (_, i) => {
-      const t = i / 12, wave = curl * t ** 0.7 * sin(phase + t * turns), roll = curl * t ** 0.7 * cos(phase + t * turns)
-      return [from[0] + d[0] * long * t + (side[0] / m) * wave, from[1] + d[1] * long * t - drop * t * t + roll * 0.5, from[2] + d[2] * long * t + (side[2] / m) * wave + roll * 0.6 * abs(d[1])]
-    }), (t) => thick * (0.75 + 0.6 * sin(min(1, t * 1.6) * PI * 0.5)) * (1 - t ** 3.2) + 0.012, 0.035, 1, { strands: 3, deep: 0.2 }))
+}
+// Where the blood shows through.
+const warm = (x, y, z) => { const p = [abs(x), y, z]; return 0.9 * spot(p, [0, -0.36, 1.04], 0.2) + 0.7 * spot(p, [0.5, -0.24, 0.66], 0.26) + 0.8 * spot(p, [0.79, -0.05, -0.08], 0.22) + spot(p, [0, -0.68, 0.93], 0.17) + 0.5 * spot(p, [0.3, 0, 0.82], 0.17) }
+
+// Hair and beard, lock by lock: each one a path that starts in the flesh, swells, waves in the water and rolls up at the tip.
+const outward = (p) => unit([p[0], max(0, p[1] - 0.3), p[2] + 0.12])
+function mane(flesh, chest) {
+  reseed(11)
+  const locks = [], solids = [], skin = distanceTo(flesh, 0.04), all = distanceTo([...flesh, ...chest.map((s) => bowed(s, -BOW))], 0.05)
+  const lock = (through, thick, { ready = false, wave = 0.07, turns = 1.5, phase = rand() * 6.28, flat = 0.62, hook = 0, side = 1, gap = 0.015, free = 1, steps = 20, sides = 6, taper = 2.4, solid = true } = {}) => {
+    const plan = smooth(through), pts = ready ? through : [], n = 13
+    if (!ready) for (let i = 0; i <= n; i++) {
+      const t = i / n, T = heading(plan, t), B = unit(cross(T, outward(plan(t)))), N = cross(B, T), a = phase + t * turns * 2 * PI, much = wave * soft(t, 0, 0.5)
+      let p = add(add(plan(t), B, much * sin(a)), N, much * 0.5 * cos(a))
+      if (i) for (let k = 0; k < 2; k++) { const d = all(...p) - gap - thick * flat * 0.55 * min(1, t * 4); if (d < 0) p = add(p, uphill(all, p), -d) }
+      pts.push(p)
+    }
+    if (hook) {
+      const b = pts.at(-1), T = unit(sub(b, pts.at(-2))), S = unit(cross(T, outward(b))).map((v) => v * side), r = thick * 1.45
+      for (let k = 1; k <= 7; k++) { const a = (k / 7) * hook, s = r * (1 - 0.075 * k); pts.push(add(add(b, S, r - cos(a) * s), T, sin(a) * s)) }
+    }
+    const path = smooth(pts), wide = (t) => thick * min(1, 0.14 + t * 3.6) * (1 - t ** taper) + 0.004
+    // The flat side starts looking outward and is then carried along, so it never flips.
+    const M = 40, across = [], twist = (rand() - 0.5) * 1.6
+    for (let i = 0; i <= M; i++) {
+      const T = heading(path, i / M), was = i ? across[i - 1] : cross(T, outward(path(0)))
+      across.push(unit(add(was, T, -dot(was, T))))
+    }
+    // Rings stand closer together where it bends.
+    const bend = [0]
+    for (let i = 1; i <= M; i++) bend.push(bend[i - 1] + 0.08 + Math.acos(clamp(dot(heading(path, i / M), heading(path, (i - 1) / M)))))
+    const along = (u) => { const b = clamp(u) * bend[M]; let i = 1; while (i < M && bend[i] < b) i++; return (i - 1 + (b - bend[i - 1]) / (bend[i] - bend[i - 1])) / M }
+    locks.push({ steps, sides, grow: (u) => free * along(u), f: (u, v) => {
+      const t = along(u), T = heading(path, t), x = t * M, i = min(M - 1, floor(x)), A = unit(mix(across[i], across[i + 1], x - i)), C = cross(A, T), w = twist * t, a = v * 2 * PI, h = wide(t)
+      const B = add(A.map((c) => c * cos(w)), C, sin(w)), N = add(C.map((c) => c * cos(w)), A, -sin(w))
+      return add(add(path(t), B, cos(a) * h), N, sin(a) * h * flat)
+    } })
+    if (solid) solids.push(rope(Array.from({ length: 14 }, (_, i) => path(i / 13)), (t) => wide(t) * 0.8, 0.02, 1))
   }
-  // Beard: a full mass, then rows of locks over it, the lower row first so the upper one lies on top.
-  hair.push(egg([0, -1.16, 0.42], [0.62, 0.62, 0.42], 0.12, 1), egg([0, -1.7, 0.45], [0.42, 0.72, 0.3], 0.14, 1))
-  for (const [row, many] of [[2, 9], [1, 13], [0, 15]]) for (let i = 0; i < many; i++) {
-    const a = lerp(-1, 1, i / (many - 1)), s = sin(a * 1.5), c = cos(a * 1.5), side = abs(a)
-    const y = [-0.92 + 0.62 * side ** 1.6, -1.12 + 0.34 * side, -1.42][row]
-    lock([s * (0.68 - 0.1 * row), y + range(-0.03, 0.03), c * (0.72 - 0.06 * row) + 0.08 - 0.12 * side], [s * 0.16 - s * 0.1 * row, -1, c * 0.16], [0.95, 1.1, 1.25][row] * (1.12 - 0.5 * side) + range(0, 0.18), 0.1, { curl: 0.1, turns: 7 })
+  // Combed back from under the crown, over the dome of the head, to a whorl behind.
+  const dome = (way, lift) => { const d = unit(way); return [0.82 * d[0] * lift, 0.42 + 0.94 * d[1] * lift, -0.2 + 0.92 * d[2] * lift] }
+  for (const [many, rise] of [[31, 0.28], [25, 0.62], [15, 0.95]]) for (let i = 0; i < many; i++) {
+    const a = lerp(-1.45, 1.45, i / (many - 1)) + range(-0.03, 0.03), from = [sin(a) * cos(rise), sin(rise), cos(a) * cos(rise)]
+    lock([0, 0.25, 0.5, 0.75, 1].map((t) => dome(mix(from, [sin(a) * 0.12, 0.85, -0.6], t), 0.88 + 0.15 * sin(PI * min(1, 0.1 + 0.9 * t)))), range(0.06, 0.095), { wave: 0.035, turns: 1.4, phase: a * 3 + range(-0.5, 0.5), flat: 0.5, free: 0.05, steps: 12, sides: 5, taper: 4 })
   }
-  for (const s of [-0.1, 0.02, 0.12]) lock([s, -0.84, 0.88], [s, -1, 0.1], 0.5, 0.055, { curl: 0.05 })
-  // Moustache, parted under the nose.
-  for (const s of [1, -1]) for (const [y, long, drop] of [[-0.53, 0.62, 0.3], [-0.57, 0.5, 0.36], [-0.5, 0.74, 0.22]]) {
-    const at = [[0.04, y, 0.98], [0.17, y - 0.03, 0.98], [0.32, y - drop * 0.42, 0.88], [0.46, y - drop * 1.1, 0.72], [0.44 + long * 0.16, y - drop * 1.75, 0.64], [0.5 + long * 0.14, y - drop * 2.2, 0.68]].map(([x, h, z]) => [x * s, h, z])
-    hair.push(rope(at, (t) => 0.085 * (0.8 + 0.5 * sin(t * PI)) * (1 - t ** 3) + 0.014, 0.03, 1, { strands: 3, deep: 0.2 }))
+  // The mane follows a current: down past the ears, then out into the water in waves that neighbours share, and up at the tips.
+  const stream = (a, y, long, thick, { end, phase, roll, curl, ...more }) => {
+    const out = unit([sin(a), 0, cos(a) * 0.6]), round = [out[2], 0, -out[0]], n = 40, pts = [[sin(a) * 0.79, y, cos(a) * 0.87 - 0.2]]
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, s = t * long, beat = s * 5 + phase, much = soft(s, 0.15, 1), turn = lerp(-1.35, end, soft(s, 0.7, 2.2)) + 0.55 * much * sin(beat) * (1 - soft(t, 0.75, 1)) + roll * soft(t, 0.5, 0.9) + curl * clamp((t - 0.76) / 0.24) ** 1.4
+      let p = add(pts.at(-1), add(add(out.map((v) => v * cos(turn)), [0, 1, 0], sin(turn)), round, 0.3 * much * sin(beat + 1.7)), long / n)
+      const d = all(...p) - thick * 0.5
+      if (d < 0) p = add(p, uphill(all, p), -d)
+      pts.push(p)
+    }
+    // Rounds off the corners left by whatever it was pushed out of.
+    for (let k = 0; k < 3; k++) for (let i = 2; i < n; i++) pts[i] = mix(pts[i], mix(pts[i - 1], pts[i + 1], 0.5), 0.6)
+    lock(pts, thick, { ready: true, ...more })
   }
-  // Eyebrows.
-  for (const s of [1, -1]) hair.push(rope([[s * 0.1, 0.2, 0.95], [s * 0.3, 0.32, 0.92], [s * 0.54, 0.25, 0.7]], (t) => 0.04 * (1 - 0.6 * t), 0.05, 1))
-  // Hair swept up from the brow and falling behind the ears to the shoulders, lifted by the water.
-  hair.push(egg([0, 0.52, -0.24], [0.83, 0.74, 0.94], 0.06, 1), egg([0, -0.5, -0.6], [0.7, 0.95, 0.42], 0.15, 1))
-  for (let i = 0; i < 17; i++) {
-    const a = lerp(-1.5, 1.5, i / 16), s = sin(a), c = cos(a)
-    lock([s * 0.68, 0.74 - 0.3 * abs(s) ** 3, c * 0.7 - 0.02], [s * 0.75, 0.5, c * 0.12 - 0.42], 0.6, 0.1, { drop: 0.3, curl: 0.07, turns: 5 })
+  // The lowest row first: root, length, how steeply it falls, and how many each side, closer together where they are seen.
+  for (const [row, many, y, long, end, first] of [[0, 9, 0.12, 2.1, -1.0, 1.62], [1, 12, 0.44, 2.75, -0.62, 1.42], [2, 13, 0.64, 3.2, -0.28, 1.3], [3, 5, 0.67, 2.75, -1.1, 1.0]]) for (const s of [1, -1]) for (let i = 0; i < many; i++) {
+    const k = i / (many - 1), a = row < 3 ? first + (PI - first) * k ** 1.5 : first + 0.44 * k, l = long * range(0.88, 1.12), phase = row * 1.3 + 2.2 * k * k + (s > 0 ? 0.8 : 0) + range(-0.3, 0.3)
+    const up = rand() < 0.75 ? 1 : -1, more = { end: end + range(-0.3, 0.3), roll: range(0.4, 1) * up, curl: range(2.8, 4.8) * up, free: 0.85, steps: 25, sides: 5, taper: 5 }
+    stream(s * a, y, l, range(0.095, 0.13), { phase, ...more })
+    if (i % 3 === 1) stream(s * a, y, l * range(0.8, 1), 0.055, { phase: phase + range(0.3, 0.7), ...more, solid: false })
   }
-  for (const row of [2, 1, 0]) for (let i = 0; i < 13; i++) {
-    const a = lerp(-2.6, 2.6, i / 12), s = sin(a), c = cos(a), w = [0.3, 0.55, 0.72][row]
-    lock([s * w, [1.2, 1.08, 0.88][row], c * w * 1.1 - 0.3], [s * 0.7, 0.05 - row * 0.12, c * 0.4 - 0.5], 0.6, 0.1, { drop: 0.16, curl: 0.06, turns: 5 })
+  // Beard: rows of locks, the lowest and longest first, each lying over the last. It bows forward, clear of the chest.
+  const onSkin = (a, y) => { let r = 0.2; for (let i = 0; i < 40; i++) { const d = skin(sin(a) * r, y, 0.05 + cos(a) * r); if (d > -0.004) break; r += max(0.008, -d * 0.7) } return [sin(a) * r, y, 0.05 + cos(a) * r] }
+  const top = (a) => -0.87 + 0.553 * abs(a) ** 1.36, jaw = (a) => -1.06 + 0.24 * abs(a) ** 1.5
+  for (const [row, many, wide, long, thick] of [[3, 9, 0.8, 1.62, 0.125], [2, 13, 1.15, 1.36, 0.12], [1, 17, 1.42, 1.06, 0.105], [0, 19, 1.46, 0.74, 0.085]]) for (let i = 0; i < many; i++) {
+    const a = lerp(-wide, wide, i / (many - 1)) + range(-0.03, 0.03), side = abs(a) / 1.46, s = sin(a), c = cos(a), sign = a < 0 ? -1 : 1
+    const root = onSkin(a, lerp(top(a), jaw(a), row / 3)), l = long * (1 - 0.42 * side ** 1.4) * range(0.9, 1.12), pinch = 1 - 0.22 * row * (1 - side * 0.5)
+    const at = (t, x = 0) => [root[0] * lerp(1.06, pinch, t) + x, root[1] - l * t, root[2] + 0.1 * c + (0.2 + 0.42 * t) * l * c * t]
+    lock([root, add(at(0.18), [s * 0.06, 0, c * 0.05]), at(0.5, sign * 0.05), at(0.82, -sign * 0.03), at(1, sign * 0.1)], thick * range(0.9, 1.1), { wave: 0.055 + 0.02 * row, turns: 1.2 + 0.25 * row, hook: range(2.4, 4), side: sign * (rand() < 0.8 ? 1 : -1), free: 0.22 + 0.16 * row, gap: 0.01 })
   }
-  for (const row of [0, 1, 2]) for (let i = 0; i < 17; i++) {
-    const a = lerp(1.36 + row * 0.06, 2 * PI - 1.36 - row * 0.06, i / 16), s = sin(a), c = cos(a), front = soft(c, -0.4, 0.3)
-    lock([s * 0.78, 0.45 - row * 0.42, c * 0.82 - 0.18], [s * range(0.35, 0.75), -0.85 + row * 0.1, c * 0.4 - 0.3 - front * 0.35], [1.5, 1.6, 1.5][row] + range(-0.2, 0.35), range(0.1, 0.13), { drop: -0.25, curl: 0.15, turns: 8 })
+  for (const x of [-0.11, -0.055, 0, 0.055, 0.11]) lock([[x, -0.8, 0.86], [x * 1.1, -0.88, 0.95], [x * 0.9, -1.05, 0.99], [x * 0.7 + 0.03, -1.24, 1.08]], 0.045, { wave: 0.02, free: 0.1, steps: 9, hook: 1.4, gap: 0 })
+  // Moustache, parted under the nose and swept out over the beard.
+  for (const s of [1, -1]) for (let i = 5; i >= 0; i--) {
+    const k = i / 5
+    lock([[s * (0.015 + 0.03 * i), -0.485 - 0.014 * i, 1.0 - 0.012 * i], [s * (0.14 + 0.03 * k), -0.53 - 0.05 * k, 1.03 - 0.02 * k], [s * (0.31 + 0.02 * k), -0.64 - 0.1 * k, 0.99], [s * (0.47 + 0.03 * k), -0.86 - 0.14 * k, 0.93], [s * (0.68 - 0.1 * k), -1.08 - 0.22 * k, 0.95 + 0.06 * k]], lerp(0.07, 0.062, k), { wave: 0.018, turns: 1, flat: 0.75, hook: 3.2 - 1.2 * k, side: s, free: 0.16, gap: 0, taper: 3 })
   }
-  // Crown: a band with tall points and a pearl between them.
-  const crown = [], R = (a) => [sin(a) * 0.86, 0.66 + 0.1 * cos(a), cos(a) * 0.93 - 0.18]
-  crown.push(rope(Array.from({ length: 33 }, (_, i) => R(i / 32 * 2 * PI)), 0.05, 0.02, 2), rope(Array.from({ length: 33 }, (_, i) => { const p = R(i / 32 * 2 * PI); return [p[0] * 1.02, p[1] + 0.12, p[2] * 1.02] }), 0.035, 0.02, 2))
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * 2 * PI, [x, y, z] = R(a), tall = i % 2 ? 0.26 : 0.62 - 0.14 * (1 - cos(a)) / 2
-    crown.push(rope([[x, y, z], [x * 1.1, y + tall * 0.55, z * 1.08], [x * 1.13, y + tall, z * 1.1]], (t) => (i % 2 ? 0.05 : 0.075 * (1 - t) + 0.012), 0.03, 2))
-    if (i % 2) crown.push(egg([x * 1.13, y + tall, z * 1.1], [0.075, 0.075, 0.075], 0.02, 2))
+  // Eyebrows: a few long hairs each, combed outward.
+  for (const s of [1, -1]) for (const [lift, thick, from, to] of [[-0.03, 0.026, 0, 0.8], [0.002, 0.034, 0, 0.94], [0.032, 0.028, 0.04, 0.9], [0.012, 0.03, 0.3, 1.06], [0.04, 0.02, 0.36, 1]]) {
+    const line = smooth([[0.075, 0.09, 0.99], [0.22, 0.17, 0.992], [0.4, 0.2, 0.88], [0.56, 0.11, 0.675], [0.645, 0.05, 0.52]])
+    lock(Array.from({ length: 8 }, (_, i) => { const t = i / 7, p = line(lerp(from, to, t)); return [s * p[0], p[1] + lift * (1 - 0.3 * t) + 0.012 * sin(t * 9 + lift * 80), p[2] + 0.014] }), thick, { ready: true, free: 0, steps: 12, sides: 5, flat: 0.8, taper: 3, solid: false })
   }
-  const core = egg([0, -0.4, 0], [0.8, 1.5, 0.9])
-  const out = mesh([...skin, ...hair, ...crown], 0.048, { sway: (x, y, z) => (z > 0 && y > 0.4 ? 0 : clamp(core.d(x, y, z) / 1.5) * 0.9) })
-  for (const s of [1, -1]) eyeball(out, eye(s), 0.183)
+  return { locks, solids }
+}
+
+// The crown: a band with a wave engraved on it, tridents and pearls that stand on it, and a stone from the sea in the middle.
+const RIM = (a, off = 0, up = 0) => [sin(a) * (0.885 + off), 0.65 + 0.1 * cos(a) + up, cos(a) * (0.955 + off) - 0.18]
+const BAND = [[0, -0.125], [0.045, -0.12], [0.06, -0.095], [0.035, -0.07], [0.022, -0.04], [0.022, 0], [0.022, 0.04], [0.035, 0.07], [0.06, 0.095], [0.045, 0.12], [0, 0.125], [-0.03, 0.09], [-0.03, -0.09], [0, -0.125]]
+// A stone in its setting.
+function gem(out, at, axis, r, more = 0) {
+  weave(out, 14, 5, turned(at, axis, [[r * 1.45, -0.03], [r * 1.5, 0.01], [r * 1.3, r * 0.33], [r * 1.05, r * 0.24]]), 2 + more)
+  weave(out, 12, 5, turned(at, axis, [[r * 1.08, 0], [r * 1.02, r * 0.25], [r * 0.7, r * 0.55], [0.001, r * 0.68]]), 6 + more)
+}
+function crown(out) {
+  const line = smooth(BAND.map(([o, h]) => [o, h, 0])), solids = []
+  weave(out, 84, 20, (u, v) => { const [o, h] = line(v); return RIM(u * 2 * PI, o, h) }, 4, { more: (u, v) => (line(v)[1] + 0.125) / 0.25 })
+  solids.push(rope(Array.from({ length: 33 }, (_, i) => RIM((i / 32) * 2 * PI)), 0.075, 0.02, 2))
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * 2 * PI, front = 0.5 + 0.5 * cos(a), out2 = [sin(a), 0, cos(a)], side = [cos(a), 0, -sin(a)], base = RIM(a, 0.01, 0.1), up = (h, w = 0, o = 0) => add(add(add(base, [0, 1, 0], h), side, w), out2, o)
+    if (i % 2) {
+      weave(out, 5, 6, pipe(smooth([base, up(0.13, 0, 0.02), up(0.2, 0, 0.03)]), (t) => 0.042 - 0.012 * t), 2)
+      bead(out, up(0.265, 0, 0.035), 0.075, 5, 12, 8)
+      solids.push(egg(up(0.24, 0, 0.03), [0.07, 0.1, 0.07], 0.02, 2))
+    } else {
+      const h = 0.44 + 0.3 * front ** 2, w = 0.15 + 0.03 * front
+      blade(out, smooth([base, up(h * 0.3, 0, 0.02), up(h * 0.65, 0, 0.05), up(h, 0, 0.09)]), (t) => 0.034 + 0.05 * sin(PI * clamp((t - 0.25) / 0.75) ** 0.75) * (1 - t * 0.35) - 0.03 * soft(t, 0.75, 1), (t) => 0.036 * (1 - t) + 0.005, 2, out2)
+      for (const s of [1, -1]) blade(out, smooth([up(0.03, 0, 0.01), up(h * 0.16, s * w * 0.75, 0.02), up(h * 0.36, s * w, 0.04), up(h * 0.62, s * w * 0.78, 0.07)]), (t) => 0.026 + 0.02 * sin(PI * t) - 0.024 * soft(t, 0.6, 1), (t) => 0.026 * (1 - t) + 0.004, 2, out2, 9)
+      solids.push(rope([base, up(h * 0.9, 0, 0.07)], (t) => 0.06 - 0.03 * t, 0.02, 2), rope([up(h * 0.16, w * 0.75, 0.02), up(0.03, 0, 0), up(h * 0.16, -w * 0.75, 0.02)], 0.03, 0.02, 2))
+    }
+    gem(out, RIM(a, 0.03 + (i ? 0 : 0.012), i ? 0 : 0.012), out2, i ? 0.036 : 0.085)
+  }
+  return solids
+}
+
+function head() {
+  const chest = [...bulk(), ...guards()], flesh = face(), { locks, solids } = mane(flesh, chest), out = fresh()
+  // A cap under the locks and a full mass inside the beard, so no skin shows between them.
+  const cap = [egg([0, 0.5, -0.27], [0.8, 0.73, 0.94], 0.06, 1), egg([0, -0.4, -0.55], [0.7, 0.95, 0.42], 0.15, 1), egg([0, -1.12, 0.5], [0.52, 0.42, 0.4], 0.12, 1), egg([0, -1.6, 0.86], [0.34, 0.6, 0.26], 0.14, 1)]
+  const covered = distanceTo([...cap, ...solids], 0.03), carve = (step, test) => { const m = mesh(flesh, step, { sway: warm }); join(out, bare(only(m, (...t) => t.some((i) => test(...point(m, i)))), covered, 0.05)) }
+  // The features on a grid twice as fine; the two overlap by a hair, on the same surface.
+  const feature = (x, y, z, slack = 0) => abs(x) < 0.6 - slack && y > -0.86 + slack && y < 0.66 - slack && z > 0.46 + slack
+  carve(0.021, (x, y, z) => feature(x, y, z))
+  carve(0.046, (x, y, z) => !feature(x, y, z, 0.05))
+  for (const s of [1, -1]) weave(out, 24, 14, turned(eyeAt(s), [0, 0, 1], Array.from({ length: 9 }, (_, i) => [sin((i / 8) * PI) * EYE, -cos((i / 8) * PI) * EYE])), 3)
+  join(out, bare(mesh(cap, 0.07), distanceTo(flesh, 0.04), 0.03))
+  for (const { f, steps, sides, grow } of locks) weave(out, steps, sides, f, 1, { grow })
+  const metal = crown(out)
+  bake(out, distanceTo([...flesh, ...cap, ...solids, ...metal, ...chest.map((s) => bowed(s, -BOW))], 0.045, 0.6), 0.045, 1.8, LIGHTS)
   return out
+}
+
+// ——— His body. The right arm carries the trident, the left hand tells whoever came to turn back.
+const STAFF = [-4.4, -2.65, 2.85] // the same as HAND in src/escape.js
+const RIGHT = [[-2.35, -2.2, -0.12], [-4.55, -4.4, 0.35], [-4.45, -2.85, 2.3]], LEFT = [[2.35, -2.2, -0.12], [3.95, -4.5, 0.2], [4.75, -2.75, 1.6]]
+// Shoulder, elbow, wrist, and the directions across them: the biceps stands on the side the arm bends to.
+function limb([a, b, c]) {
+  const s = a[0] < 0 ? -1 : 1, way = unit(sub(b, a)), next = unit(sub(c, b)), fold = unit(add(next, way, -dot(next, way))), out = unit(add(way, next, -dot(way, next))), wide = cross(way, fold).map((v) => v * s)
+  return { on: (t, u = 0, w = 0) => add(add(mix(a, b, t), fold, u), wide, w), past: (t, u = 0, w = 0) => add(add(mix(b, c, t), out, u), wide, w), next, out, wide }
+}
+function bulk() {
+  const swell = (r0, r1) => (t) => r0 + r1 * sin(PI * t)
+  const arm = (joints, kind) => {
+    const { on, past } = limb(joints)
+    return [
+      ...[[0.42, 0.12], [0, 0], [-0.42, 0.08]].map(([z, y]) => egg([joints[0][0] * 1.06, -2.35 - y, -0.1 + z], [0.78, 1.02, 0.56], 0.16, kind)),
+      rope([on(0), on(0.5), on(1)], (t) => 0.6 - 0.12 * t, 0.25, kind),
+      // Biceps, the three heads behind it, and the muscle between them.
+      rope([on(0.14, 0.16, 0.04), on(0.52, 0.36, 0.06), on(0.93, 0.2, 0.02)], swell(0.2, 0.32), 0.1, kind),
+      rope([on(0.1, -0.2, 0.2), on(0.45, -0.36, 0.22), on(0.9, -0.2, 0.06)], swell(0.22, 0.27), 0.1, kind), rope([on(0.16, -0.08, -0.26), on(0.42, -0.2, -0.36), on(0.74, -0.2, -0.2)], swell(0.2, 0.22), 0.1, kind),
+      rope([on(0.5, 0.02, -0.3), on(0.96, 0.06, -0.22)], 0.2, 0.14, kind), egg(on(1.02, -0.32), [0.24, 0.24, 0.24], 0.2, kind),
+      // Forearm: thick by the elbow, cords by the wrist.
+      rope([past(0), past(0.35), past(1)], (t) => 0.5 - 0.2 * t, 0.2, kind), rope([on(0.78, 0.12, -0.34), past(0.08, -0.1, -0.34), past(0.5, -0.06, -0.2)], (t) => 0.26 - 0.08 * t, 0.12, kind),
+      rope([past(0, -0.05, 0.26), past(0.3, -0.06, 0.26), past(0.85, 0, 0.08)], (t) => 0.33 - 0.14 * t, 0.12, kind), rope([past(0.02, 0.2, -0.1), past(0.35, 0.2, -0.12), past(0.88, 0.06, 0)], (t) => 0.33 - 0.14 * t, 0.12, kind),
+    ]
+  }
+  return [
+    // A neck like a column, the muscle that slopes from it to the shoulders, and the collarbones.
+    rope([[0, -1.1, -0.28], [0, -2.1, -0.35]], (t) => 0.7 + 0.12 * t, 0.3), ...pair((s) => rope([[s * 0.46, -1.05, 0.1], [s * 0.14, -1.98, 0.5]], 0.15, 0.12)),
+    ...pair((s) => rope([[s * 0.3, -1, -0.45], [s * 1.1, -1.66, -0.46], [s * 2.2, -2, -0.3]], (t) => 0.62 - 0.1 * t, 0.4)),
+    ...pair((s) => rope([[s * 0.16, -2.06, 0.62], [s * 0.85, -1.93, 0.68], [s * 1.6, -1.84, 0.4], [s * 2.3, -1.82, 0.05]], 0.09, 0.16)),
+    egg([0, -3.2, -0.2], [2.1, 2, 1.25], 0.35), egg([0, -5.1, -0.14], [1.6, 1.8, 1], 0.45),
+    // A full chest: a plate each side with a heavy lower edge that climbs to the armpit.
+    ...pair((s) => [egg([s * 1, -2.85, 0.7], [1.12, 0.8, 0.56], 0.12, 0, { turn: s * 0.14 }), rope([[s * 0.3, -3.36, 1.02], [s * 0.95, -3.46, 1.08], [s * 1.6, -3.22, 0.88], [s * 2.05, -2.8, 0.55]], (t) => 0.2 - 0.04 * t, 0.24), rope([[s * 1.3, -2.7, 0.84], [s * 2, -2.6, 0.6], [s * 2.4, -2.7, 0.3]], 0.36, 0.25)]),
+    rope([[0, -2.3, 1.02], [0, -3.4, 1.16]], 0.03, 0.16, 0, { cut: true }), ...pair((s) => egg([s * 1.14, -3.18, 1.24], [0.06, 0.06, 0.04], 0.06)),
+    ...pair((s) => egg([s * 1.85, -3.7, -0.35], [0.66, 1.6, 0.9], 0.4)),
+    // Fingers of muscle over the ribs, four rows on the belly, the flanks and the line that runs down from them.
+    ...pair((s) => [0, 1, 2, 3].map((i) => rope([[s * (1.3 - i * 0.03), -4.08 - i * 0.36, 0.74 - i * 0.03], [s * (1.68 - i * 0.04), -3.9 - i * 0.36, 0.46], [s * (1.96 - i * 0.06), -3.66 - i * 0.36, 0]], 0.1, 0.24))),
+    ...pair((s) => [[-3.98, 0.25, 0.42], [-4.52, 0.27, 0.43], [-5.08, 0.28, 0.42], [-5.95, 0.66, 0.4]].map(([y, h, w]) => egg([s * 0.42, y, 0.66], [w, h, 0.25], 0.17))), rope([[0, -3.7, 1.02], [0, -5.7, 0.96]], 0.02, 0.14, 0, { cut: true }), egg([0, -6.5, -0.1], [1.58, 0.95, 1.05], 0.4),
+    ...pair((s) => egg([s * 1.22, -5.15, 0.12], [0.5, 1.2, 0.68], 0.35)), ...pair((s) => rope([[s * 0.62, -6.4, 0.86], [s * 1.12, -5.95, 0.8], [s * 1.52, -5.6, 0.4]], 0.1, 0.26)), egg([0, -5.1, 1], [0.06, 0.08, 0.1], 0.08, 0, { cut: true }),
+    ...arm(LEFT, 0), ...arm(RIGHT, ARM),
+  ]
+}
+
+// Where the blood shows through on the hands: fingertips and knuckles.
+const TIPS = [], flushed = (x, y, z) => 0.8 * max(...TIPS.map((t) => spot([x, y, z], t, 0.17)))
+// The fist around the staff: each finger leaves its knuckle, goes round the front and comes back to the palm, the thumb over them.
+function fist() {
+  const round = (a, r, y) => [STAFF[0] - cos(a) * r * 0.92, STAFF[1] + 0.05 + y * 0.95, STAFF[2] + sin(a) * r * 0.92], solids = []
+  for (let i = 0; i < 4; i++) {
+    const y = 0.37 - i * 0.243, r = [0.13, 0.136, 0.13, 0.116][i], big = [0, 0.03, 0.01, -0.03][i], joints = [round(0.05, 0.47 + big, y), round(1.28, 0.43 + big, y + 0.01), round(2.4, 0.37, y - 0.01), round(3.4, 0.31, y - 0.03)]
+    solids.push(rope([[RIGHT[2][0] - 0.02, RIGHT[2][1] + 0.12 + y * 0.45, RIGHT[2][2] + 0.02], joints[0]], (t) => 0.19 - 0.03 * t, 0.1, ARM), egg(joints[0], [r * 1.12, r, r * 1.12], 0.05, ARM))
+    TIPS.push(joints[0], joints[1])
+    for (let k = 0; k < 3; k++) solids.push(rope([joints[k], joints[k + 1]], (t) => r * (1 - 0.06 * (k + t)), 0.05, ARM))
+  }
+  solids.push(rope([[RIGHT[2][0] + 0.12, RIGHT[2][1] + 0.18, RIGHT[2][2]], round(4.1, 0.5, 0.2), round(3.3, 0.5, 0.33)], (t) => 0.2 - 0.04 * t, 0.1, ARM), rope([round(3.3, 0.5, 0.33), round(2.75, 0.53, 0.33), round(2.2, 0.52, 0.27)], (t) => 0.152 - 0.02 * t, 0.04, ARM))
+  solids.push(rope([mix(...RIGHT.slice(1), 0.8), RIGHT[2]], 0.32, 0.12, ARM))
+  return solids
+}
+// The open hand: palm to whoever sees him, fingers a little bent and apart.
+function palm() {
+  const W = LEFT[2], F = unit([0.16, 0.95, 0.24]), front = [-0.12, 0, 1], C = unit(add(front, F, -dot(front, F))), T = cross(C, F)
+  const at = (t, c, f) => add(add(add(W, T, t), C, c), F, f), solids = [], way = (t, c, f) => add(add(T.map((v) => v * t), C, c), F, f)
+  const knuckles = [[0.35, 0.02, 0.92], [0.115, 0, 0.98], [-0.115, 0, 0.94], [-0.325, 0.03, 0.82]]
+  for (const [i, k] of knuckles.entries()) solids.push(rope([at(k[0] * 0.55, 0, 0.04), at(...k)], (t) => 0.2 - 0.035 * t, 0.09))
+  // The mounts of the thumb and of the little finger, and the hollow between them.
+  solids.push(egg(at(0.26, 0.11, 0.36), [0.2, 0.3, 0.17], 0.12), egg(at(-0.27, 0.09, 0.38), [0.15, 0.34, 0.14], 0.12), rope([at(0.4, 0.1, 0.84), at(-0.32, 0.12, 0.76)], 0.085, 0.1), egg(at(0, 0.32, 0.5), [0.16, 0.26, 0.14], 0.16, 0, { cut: true }))
+  const finger = (from, long, r, spread, curls) => {
+    let p = from, bend = 0
+    long.forEach((l, k) => {
+      bend += curls[k]
+      const q = add(p, way(sin(spread) * cos(bend), sin(bend), cos(spread) * cos(bend)), l)
+      solids.push(rope([p, mix(p, q, 0.5), q], (t) => r * (1 - 0.1 * (k + t)) * (1 + 0.08 * sin(t * PI)), 0.03)); p = q
+    })
+    TIPS.push(p)
+  }
+  finger(at(...knuckles[0]), [0.47, 0.31, 0.22], 0.13, 0.17, [0.2, 0.22, 0.16]); finger(at(...knuckles[1]), [0.53, 0.36, 0.23], 0.135, 0.03, [0.26, 0.28, 0.2])
+  finger(at(...knuckles[2]), [0.49, 0.33, 0.23], 0.128, -0.12, [0.34, 0.34, 0.24]); finger(at(...knuckles[3]), [0.38, 0.24, 0.19], 0.112, -0.32, [0.36, 0.36, 0.24])
+  solids.push(rope([at(0.2, 0.04, 0.12), at(0.5, 0.12, 0.42)], (t) => 0.2 - 0.035 * t, 0.1), rope([at(0.5, 0.12, 0.42), at(0.71, 0.18, 0.72)], (t) => 0.158 - 0.02 * t, 0.05), rope([at(0.71, 0.18, 0.72), at(0.8, 0.22, 1.02)], (t) => 0.14 - 0.03 * t, 0.03))
+  TIPS.push(at(0.8, 0.22, 1.02))
+  solids.push(rope([mix(...LEFT.slice(1), 0.8), W], 0.32, 0.12))
+  return solids
+}
+
+// Shoulder guards: scallop shells whose ribs open from a hinge beside the neck to a scalloped rim.
+const SHELL = { at: [2.52, -2.24, -0.08], r: [1.3, 1.16, 1.34], ribs: 13, wide: 1.8 }
+const guards = () => pair((s) => egg([s * SHELL.at[0], SHELL.at[1], SHELL.at[2]], SHELL.r, 0.02, 2))
+function armour(out, skin) {
+  for (const s of [1, -1]) {
+    const more = s < 0 ? ARM : 0, H = [-s * 0.8, 0.6, 0], O = [s * 0.6, 0.8, 0], full = (a) => 2.62 - 1.32 * abs(a / SHELL.wide) ** 1.7
+    const shell = (a, t, lift = 0) => {
+      const rib = cos((a / SHELL.wide) * PI * SHELL.ribs), turn = 0.16 + (full(a) + 0.05 * rib - 0.16) * t, c = cos(turn), n = sin(turn), k = 1 + 0.05 * rib * soft(t, 0.03, 0.5) + 0.07 * t ** 5 + lift
+      const d = [H[0] * c + O[0] * cos(a) * n, H[1] * c + O[1] * cos(a) * n, sin(a) * n]
+      return [s * SHELL.at[0] + d[0] * SHELL.r[0] * k, SHELL.at[1] + d[1] * SHELL.r[1] * k, SHELL.at[2] + d[2] * SHELL.r[2] * k]
+    }
+    const across = (u) => lerp(-SHELL.wide, SHELL.wide, clamp(u))
+    weave(out, SHELL.ribs * 6, 14, (u, v) => shell(across(u), clamp(v)), 2 + more)
+    weave(out, SHELL.ribs * 6, 5, pipe((t) => shell(across(t), 1), 0.05), 2 + more)
+    // Three plates below it that slide over each other as the arm moves.
+    const joints = s < 0 ? RIGHT : LEFT, way = unit(sub(joints[1], joints[0])), aside = unit(add([s, 0.25, 0], way, -(s * way[0] + 0.25 * way[1]))), Z = cross(way, aside)
+    for (const [i, from] of [1.32, 1.02, 0.72].entries()) {
+      const plate = (u, v) => { const a = lerp(-2.3, 2.3, clamp(u)), l = from + (0.46 + 0.035 * cos(a * 9)) * v * (1 - 0.8 * abs(a / 2.3) ** 4), r = (0.9 + 0.02 * i) * (1 + 0.08 * v * v); return add(add(add(joints[0], way, l), aside, cos(a) * r), Z, sin(a) * r) }
+      weave(out, 40, 5, (u, v) => plate(u, clamp(v)), 4 + more, { more: (u, v) => v }); weave(out, 40, 5, pipe((t) => plate(t, 1), 0.035), 2 + more)
+    }
+    // A guard on the forearm, flared at both ends, a wave engraved round each and a stone on top.
+    const { past, next, out: up, wide } = limb(joints), cuff = smooth([[0.5, 0.27, 0], [0.66, 0.235, 0], [0.71, 0.255, 0], [0.66, 0.29, 0], [0.62, 0.31, 0], [0.605, 0.4, 0], [0.63, 0.42, 0], [0.6, 0.44, 0], [0.54, 0.56, 0], [0.485, 0.7, 0], [0.5, 0.72, 0], [0.455, 0.74, 0], [0.44, 0.83, 0], [0.49, 0.855, 0], [0.5, 0.88, 0], [0.45, 0.905, 0], [0.3, 0.9, 0]])
+    const ring = (u, r, t) => past(t, cos(u * 2 * PI) * r, sin(u * 2 * PI) * r)
+    weave(out, 40, 32, (u, v) => ring(u, ...cuff(v)), 2 + more)
+    for (const [t0, r0, t1, r1] of [[0.315, 0.63, 0.395, 0.618], [0.748, 0.468, 0.822, 0.454]]) weave(out, 48, 1, (u, v) => ring(u, lerp(r0, r1, v), lerp(t0, t1, v)), 4 + more)
+    // On the side that faces whoever looks.
+    const side = (t) => { const seen = unit(add(add(up.map((v) => v * up[2]), wide, wide[2]), next, 0)); return add(past(t), seen, 0.525) }, look = unit(sub(side(0.58), past(0.58)))
+    gem(out, add(side(0.58), look, 0.01), look, 0.13, more)
+  }
+  // The pins of the cloak, and between them pearls that lie on the chest, with a drop in the middle.
+  const lay = (p, lift) => { for (let i = 0; i < 5; i++) p = add(p, uphill(skin, p), lift - skin(...p)); return p }
+  for (const s of [1, -1]) {
+    const at = lay([s * 1.6, -2.32, 1.2], 0.16), axis = unit(add(uphill(skin, at), [0, 0, 1]))
+    weave(out, 28, 9, turned(at, axis, [[0.34, -0.12], [0.39, -0.06], [0.37, 0], [0.29, 0.02], [0.28, 0.06], [0.22, 0.06], [0.18, 0.1], [0.15, 0.08]]), 2)
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * 2 * PI, X = unit(cross(axis, [0, 1, 0])); bead(out, add(add(at, X, cos(a) * 0.35), cross(X, axis), sin(a) * 0.35), 0.042, 2, 7, 5) }
+    bead(out, add(at, axis, 0.1), 0.15, 5, 16, 10)
+  }
+  const chain = (t, sag) => [lerp(-1.36, 1.36, t), -2.55 - sag * (1 - (2 * t - 1) ** 2), 1.2]
+  for (let i = 1; i < 24; i++) { const t = i / 24; if (abs(t - 0.5) > 0.05) bead(out, lay(chain(t, 1.08), 0.07), 0.062 + 0.03 * (1 - abs(2 * t - 1)), 5) }
+  const drop = lay([0, -3.72, 1.3], 0.1)
+  weave(out, 24, 7, turned(drop, [0, 0.12, 1], [[0.22, -0.06], [0.27, 0], [0.24, 0.05], [0.17, 0.04], [0.15, 0.08], [0.12, 0.07]]), 2)
+  gem(out, add(drop, [0, 0.01, 0.07]), [0, 0.12, 1], 0.12)
+  bead(out, add(drop, [0, -0.36, 0.02]), 0.085, 5)
+}
+
+// The cloak: pinned at both shoulders, gathered behind the neck, blown wide by the current, with a woven edge of gold.
+const EDGES = [[[-2.2, -1.72, -0.75], [-3.5, -2.7, -1.5], [-5.1, -4.4, -1.9], [-5.5, -6.6, -2.1], [-6.9, -8.8, -2.2], [-7.4, -11, -2.6]], [[2.2, -1.72, -0.75], [3.9, -2.5, -1.5], [6, -3.7, -1.9], [6.7, -5.7, -2], [7.6, -7.8, -2.2], [9, -10.2, -2.5]]].map(smooth)
+function cloak(u, v) {
+  const s = u * 2 - 1, side = EDGES[s < 0 ? 0 : 1](v), mid = [0.2 * v, -1.3 - 9.7 * v, -1.05 - 1.3 * v], w = abs(s) ** 0.9, p = mix(mid, side, w)
+  // Folds that open downward and roll over themselves.
+  const a = s * 21 + 1.3 * sin(s * 5 + v * 3) + 0.9 * v, deep = 0.1 + 0.42 * soft(v, 0, 0.6) * (0.75 + 0.25 * sin(s * 9 + 1))
+  return [p[0] + deep * 0.55 * sin(a + 0.9), p[1] - 0.25 * (1 - s * s) * v, p[2] + deep * (sin(a) + 0.2 * sin(a * 2.6 + 1.4 * v)) - 0.3 * (1 - s * s) * soft(v, 0, 0.3)]
+}
+function clothes(out) {
+  weave(out, 190, 26, (u, v) => cloak(clamp(u), clamp(v)), 7 + CLOAK)
+  for (const [from, to] of [[0, 0.02], [1, 0.98]]) weave(out, 60, 3, (u, v) => add(cloak(lerp(from, to, clamp(v)), clamp(u)), [0, 0, 0.03]), 4 + CLOAK, { more: (u, v) => 0.2 + 0.6 * v })
+  // What is gathered over the collarbones, from behind the neck to the pins.
+  const swags = pair((s) => {
+    const path = smooth([[s * 0.62, -1.46, -1], [s * 1.2, -1.34, -0.35], [s * 1.52, -1.62, 0.4], [s * 1.6, -2.1, 0.98]]), wide = (u) => 0.42 - 0.2 * u
+    weave(out, 22, 60, pipe(path, (u, v) => wide(clamp(u)) * (1 + 0.11 * cos(v * 2 * PI * 12) * sin(v * 2 * PI) ** 2), 0.42, [0, 1, 0.2]), 7)
+    return [rope([path(0), path(0.33), path(0.66), path(1)], (t) => wide(t) * 0.5, 0.05, 7)]
+  })
+  // A wide belt, and cloth low on the hips.
+  const hip = (a, r) => [sin(a) * 1.68 * r, 0, cos(a) * 1.18 * r - 0.1], belt = smooth([[0.98, -6.95, 0], [1.05, -6.93, 0], [1.07, -6.86, 0], [1.02, -6.8, 0], [1.01, -6.55, 0], [1.02, -6.28, 0], [1.07, -6.22, 0], [1.05, -6.15, 0], [0.98, -6.13, 0]])
+  weave(out, 56, 14, (u, v) => { const [r, y] = belt(v), p = hip(u * 2 * PI, r); return [p[0], y, p[2]] }, 2)
+  weave(out, 72, 1, (u, v) => { const p = hip(u * 2 * PI, 1.025); return [p[0], lerp(-6.74, -6.34, v), p[2]] }, 4)
+  weave(out, 30, 9, turned([0, -6.54, 1.12], [0, 0, 1], [[0.46, -0.1], [0.52, 0], [0.48, 0.06], [0.36, 0.06], [0.33, 0.12], [0.26, 0.12], [0.2, 0.16]]), 2)
+  gem(out, [0, -6.54, 1.24], [0, 0, 1], 0.2)
+  weave(out, 96, 12, (u, v) => { const a = u * 2 * PI, t = clamp(v), p = hip(a, 0.98 + t * 0.34 + (0.02 + 0.1 * t) * (sin(a * 11 + 1.6 * sin(t * 4)) + 0.4 * sin(a * 23 + t * 5))); return [p[0], -6.8 - 3.8 * t, p[2]] }, 7)
+  return swags
 }
 
 function body() {
-  const arm = [[-2.35, -2.2, -0.12], [-4.55, -4.4, 0.35], [-4.4, -2.75, 2.35]], held = (x) => soft(-x, 2.1, 4.1)
-  const solids = [
-    // A neck like a column, and the muscle that slopes from it to the shoulders.
-    rope([[0, -1.1, -0.28], [0, -2.1, -0.35]], (t) => 0.72 + 0.12 * t, 0.3),
-    ...pair((s) => rope([[s * 0.46, -1.05, 0.1], [s * 0.16, -1.95, 0.42]], 0.15, 0.14)),
-    ...pair((s) => rope([[s * 0.3, -1, -0.45], [s * 1.1, -1.66, -0.46], [s * 2.2, -2, -0.3]], (t) => 0.62 - 0.1 * t, 0.4)),
-    ...pair((s) => rope([[s * 0.2, -2.02, 0.5], [s * 1, -1.92, 0.5], [s * 2, -1.86, 0.12]], 0.1, 0.24)),
-    egg([0, -3.2, -0.2], [2.15, 2, 1.28], 0.35), egg([0, -5.1, -0.14], [1.68, 1.8, 1.02], 0.45),
-    // A full chest, broad back, and a belly of flesh, with no rib showing.
-    ...pair((s) => [egg([s * 1.02, -2.8, 0.66], [1.16, 0.84, 0.62], 0.13, 0, { turn: s * 0.14 }), egg([s * 1.85, -2.5, 0.35], [0.68, 0.6, 0.52], 0.32)]),
-    ...pair((s) => egg([s * 1.85, -3.7, -0.35], [0.68, 1.65, 0.9], 0.4)),
-    ...pair((s) => [[-4.15, 0.3], [-4.72, 0.3], [-5.3, 0.32], [-6, 0.46]].map(([y, h]) => egg([s * 0.42, y, 0.66], [0.47, h + 0.04, 0.3], 0.18))),
-    ...pair((s) => egg([s * 1.28, -5.1, 0.1], [0.55, 1.2, 0.68], 0.4)), egg([0, -5.02, 1], [0.07, 0.09, 0.1], 0.08, 0, { cut: true }),
-    ...pair((s) => egg([s * 1.12, -3.12, 1.2], [0.06, 0.06, 0.04], 0.06)),
-    ...pair((s) => [[0.42, 0.12], [0, 0], [-0.42, 0.08]].map(([z, y]) => egg([s * 2.5, -2.35 - y, -0.1 + z], [0.8, 1.02, 0.58], 0.2, s < 0 ? 5 : 0, s < 0 ? { grow: held } : {}))),
-  ]
-  const limb = (points, kind, more) => {
-    const [a, b, c] = points, mix = (p, q, t, dx = 0, dy = 0, dz = 0) => [lerp(p[0], q[0], t) + dx, lerp(p[1], q[1], t) + dy, lerp(p[2], q[2], t) + dz]
-    solids.push(
-      rope([a, mix(a, b, 0.5), b], (t) => 0.74 - 0.14 * t, 0.25, kind, more), rope([mix(a, b, 0.22, 0, 0, 0.24), mix(a, b, 0.55, 0, 0.08, 0.42), mix(a, b, 0.88, 0, 0, 0.18)], (t) => 0.28 + 0.34 * sin(t * PI), 0.14, kind, more),
-      rope([mix(a, b, 0.15, 0, 0, -0.28), mix(a, b, 0.5, 0, -0.08, -0.4), mix(a, b, 0.9, 0, 0, -0.16)], (t) => 0.26 + 0.34 * sin(t * PI), 0.14, kind, more),
-      rope([b, mix(b, c, 0.3), c], (t) => 0.6 + 0.14 * sin(t * PI) - 0.22 * t, 0.2, kind, more), rope([mix(b, c, 0, 0.2, 0.18, 0), mix(b, c, 0.35, 0.24, 0.06, 0), mix(b, c, 0.85)], (t) => 0.38 - 0.13 * t, 0.18, kind, more),
-      rope([mix(b, c, 0, -0.2, 0, 0), mix(b, c, 0.4, -0.22, 0, 0), mix(b, c, 0.9)], (t) => 0.37 - 0.12 * t, 0.18, kind, more))
-    // A bronze guard on the forearm, with raised rims.
-    const metal = kind ? 8 : 2
-    solids.push(rope([mix(b, c, 0.36), mix(b, c, 0.86)], (t) => 0.75 - 0.17 * t, 0.03, metal, more))
-    for (const t of [0.36, 0.44, 0.78, 0.86]) solids.push(rope([mix(b, c, t - 0.01), mix(b, c, t + 0.01)], 0.83 - 0.34 * (t - 0.36), 0.03, metal, more))
-  }
-  limb(arm, 5, { grow: held })
-  // The fist around the staff, which stands at HAND.
-  const [hx, hy, hz] = [arm[2][0], arm[2][1] + 0.1, arm[2][2] + 0.5], one = { grow: () => 1 }, F = 1.3
-  const at = (x, y, z) => [hx + x * F, hy + y * F, hz + z * F]
-  solids.push(egg(at(0.02, 0, -0.26), [0.33 * F, 0.44 * F, 0.22 * F], 0.12, 6, one))
-  for (let i = 0; i < 4; i++) {
-    const y = 0.33 - i * 0.22, w = 0.33 - 0.03 * abs(i - 1.3)
-    solids.push(rope([at(0.26, y, -0.24), at(w, y + 0.01, 0.02), at(0.14, y, 0.27), at(-0.1, y - 0.01, 0.25), at(-0.2, y - 0.02, 0.1)], (t) => (0.115 - 0.02 * t) * F, 0.025, 6, one), egg(at(w, y, 0.02), [0.125 * F, 0.11 * F, 0.125 * F], 0.04, 6, one))
-  }
-  solids.push(rope([at(-0.24, 0.02, -0.3), at(-0.32, 0.2, -0.02), at(-0.2, 0.36, 0.24), at(0.02, 0.38, 0.32)], (t) => (0.14 - 0.035 * t) * F, 0.05, 6, one))
-  // The other arm hangs away from the body, the hand half open.
-  limb([[2.35, -2.2, -0.12], [3.75, -4.95, -0.05], [4.05, -7.1, 1.1]], 0, {})
-  solids.push(egg([4.1, -7.5, 1.32], [0.27, 0.55, 0.42], 0.14))
-  for (let i = 0; i < 4; i++) solids.push(rope([[4.12, -7.85, 1.02 + i * 0.22], [4.17, -8.4 - 0.08 * sin(i), 1.1 + i * 0.23], [3.96, -8.78 - 0.1 * sin(i), 1.2 + i * 0.22]], (t) => 0.14 - 0.03 * t, 0.03))
-  solids.push(rope([[3.9, -7.4, 1.58], [3.7, -7.78, 1.92], [3.58, -8.16, 2]], (t) => 0.16 - 0.04 * t, 0.06))
-  // Shoulder guards: scallop shells, ribbed from the hinge to a scalloped rim, over two plates.
-  for (const s of [1, -1]) {
-    const kind = s < 0 ? 8 : 2, more = s < 0 ? { grow: (x) => held(x) * 0.8 } : {}
-    const cup = egg([s * 2.62, -2.05, -0.08], [1.18, 0.98, 1.22], 0.02, kind, more), plain = cup.d
-    cup.reach = 1.4
-    cup.d = (x, y, z) => {
-      const X = (x - s * 1.7) * s, a = atan2(z + 0.08, X + 0.25), far = hypot(X, z + 0.08), rib = cos(a * 13)
-      return max(plain(x, y, z) - 0.07 * rib * soft(far, 0.1, 1), -(y + 2.42 - 0.09 * rib)) * 0.8
-    }
-    solids.push(cup, egg([s * 1.72, -1.55, -0.05], [0.24, 0.22, 0.34], 0.05, kind, more))
-    for (const [k, y] of [[0, -2.62], [1, -2.98]]) solids.push(rope([-1.35, -0.8, 0, 0.8, 1.35].map((a) => [s * (2.52 + 0.98 * cos(a) - k * 0.02), y - 0.12 * cos(a), -0.08 + 1.12 * sin(a)]), 0.15, 0.02, kind, more))
-  }
-  // A cloak pinned under both shells, gathered across the back and falling into the dark.
-  const flow = { grow: (x, y) => soft(-y, 2.5, 10) }
-  for (let i = -9; i <= 9; i++) {
-    const u = i / 9, w = range(-0.12, 0.12)
-    solids.push(rope([[u * 2.3, -1.72 - 0.3 * abs(u), -0.95 + 0.15 * u * u], [u * 4.5 + w, -3.1 - 0.3 * abs(u), -1.7], [u * 6 - w, -5.6, -2.1 + 0.25 * sin(i * 2)], [u * 6.6 + w, -8.2, -2.4], [u * 7, -10.6, -2.7 + 0.3 * sin(i * 2)]], (t) => 0.22 + 0.22 * t, 0.34, 7, flow))
-  }
-  for (const s of [1, -1]) {
-    for (const k of [0, 1, 2]) solids.push(rope([[s * (0.55 + k * 0.2), -1.42 - k * 0.1, -0.85], [s * (1.15 + k * 0.12), -1.35 - k * 0.12, -0.2], [s * (1.5 + k * 0.06), -1.75 - k * 0.12, 0.55], [s * 1.62, -2.2 - k * 0.06, 0.98]], 0.17, 0.07, 7))
-    solids.push(egg([s * 1.64, -2.3, 1.14], [0.36, 0.36, 0.16], 0.02, 2), egg([s * 1.64, -2.3, 1.28], [0.17, 0.17, 0.12], 0.02, 2))
-  }
-  // A chain of pearls and a trident plate between the pins.
-  for (let i = 0; i <= 18; i++) { const u = i / 9 - 1; if (abs(u) > 0.13) solids.push(egg([u * 1.4, -2.95 + 0.62 * u * u, 1.33 - 0.17 * u * u], [0.095, 0.095, 0.095], 0.02, 2)) }
-  solids.push(egg([0, -3, 1.3], [0.3, 0.34, 0.12], 0.02, 2), egg([0, -3, 1.4], [0.15, 0.18, 0.1], 0.02, 2))
-  // Cloth low on the hips under a wide bronze belt.
-  const belt = Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * 2 * PI; return [sin(a) * 1.7, -6.35, cos(a) * 1.2 - 0.1] })
-  solids.push(rope(belt, 0.2, 0.05, 2), rope(belt.map(([x, y, z]) => [x * 1.03, y - 0.36, z * 1.04]), 0.2, 0.05, 2), egg([0, -6.5, 1.3], [0.55, 0.5, 0.2], 0.03, 2))
-  solids.push({ k: 0.12, kind: 7, at: [0, -8.6, -0.1], reach: 3.6, d(x, y, z) {
-    const t = clamp((-6.4 - y) / 4.2), a = atan2(x, z), r = 1.68 + t * 0.6, fold = 0.14 * (0.3 + t) * (sin(a * 9 + 1.6 * sin(y * 0.9)) + 0.6 * sin(a * 17 + y * 1.7))
-    return max(hypot(x, (z + 0.1) * 1.3) - r - fold, y + 6.4, -10.6 - y) * 0.75
-  } })
-  return mesh(solids, 0.12, { detail: 0.8 })
+  const flesh = bulk(), hands = [...fist(), ...palm()], out = fresh(), bent = (m) => only(m, (a, b, c) => [a, b, c].some((i) => m.normal[i * 3 + 2] > -0.5))
+  const guarded = pair((s) => { const { past } = limb(s < 0 ? RIGHT : LEFT); return rope([past(0.52), past(0.64)], (t) => 0.56 - 0.05 * t) })
+  // Nobody ever sees his back.
+  join(out, bent(bare(mesh(flesh, 0.075, { detail: 0.6, sway: (x, y, z) => spot([abs(x), y, z], [1.14, -3.18, 1.27], 0.13) }), distanceTo([...guarded, egg([0, -8.3, -0.1], [2.4, 1.7, 2])], 0.08), 0.06)))
+  join(out, bare(mesh(hands, 0.038, { sway: flushed }), distanceTo(guarded, 0.08), 0.06))
+  armour(out, distanceTo(flesh, 0.06))
+  const swags = clothes(out), worn = [...guards(), ...swags, ...guarded, rope([[-1.5, -6.54, 0.3], [0, -6.54, 0.75], [1.5, -6.54, 0.3]], 0.45, 0.1)], top = face(), { solids } = mane(top, [...flesh, ...guards()])
+  bake(out, distanceTo([...flesh, ...hands, ...worn, ...[...top, ...solids, egg([0, -1.3, 0.7], [0.5, 0.9, 0.4], 0.1, 1)].map((s) => bowed(s))], 0.08, 1), 0.08, 3, LIGHTS)
+  return out
 }
 
 // ——— The anglerfish, mouth wide open. The lips are near z = 0 and the tail runs to z = -27.
@@ -401,28 +456,13 @@ function angler() {
   return out
 }
 
-const chosen = { head, body, angler }
-if (!isMainThread) parentPort.postMessage(chosen[workerData]())
-else {
-  const pieces = {}, blobs = []
+const files = { animals: { ...animals }, carvings: { ...carvings }, sculpt: { head, body, angler } }
+if (!isMainThread) parentPort.postMessage(files[workerData[0]][workerData[1]]())
+else for (const [file, chosen] of Object.entries(files)) {
   // Each one on a processor of its own.
-  const made = await Promise.all(Object.keys(chosen).map((name) => new Promise((done, fail) => new Worker(new URL(import.meta.url), { workerData: name }).once('message', (m) => done([name, m])).once('error', fail))))
-  for (const [name, m] of made) {
-    const count = m.pos.length / 3
-    const lo = [0, 1, 2].map((k) => m.pos.reduce((a, v, i) => (i % 3 === k ? min(a, v) : a), 1e9)), span = max(...[0, 1, 2].map((k) => m.pos.reduce((a, v, i) => (i % 3 === k ? max(a, v) : a), -1e9) - lo[k]))
-    // Differences between neighbours squeeze far better than the values themselves.
-    const pos = new Uint16Array(count * 3), index = new Int32Array(m.index.length)
-    for (let k = 0; k < 3; k++) for (let i = 0, last = 0; i < count; i++) { const v = round(((m.pos[i * 3 + k] - lo[k]) / span) * 65535); pos[k * count + i] = v - last; last = v }
-    for (let i = 0, last = 0; i < index.length; i++) { index[i] = m.index[i] - last; last = m.index[i] }
-    const small = { normal: Int8Array.from({ length: count * 3 }, (_, i) => round(m.normal[(i % count) * 3 + floor(i / count)] * 127)), shade: Uint8Array.from(m.shade, (v) => round(clamp(v) * 255)), grow: Uint8Array.from(m.grow, (v) => round(v * 255)), kind: Uint8Array.from(m.kind) }
-    const all = { index, pos, ...small }
-    pieces[name] = { lo, span, count, index: index.length }
-    for (const key of STREAMS) { const b = Buffer.from(all[key].buffer), wide = SIZE[key].BYTES_PER_ELEMENT; blobs.push(Buffer.concat(Array.from({ length: wide }, (_, w) => b.filter((_, i) => i % wide === w)))) }
-    console.log(name, count, 'points', index.length / 3, 'triangles')
-  }
-  const headJson = Buffer.from(JSON.stringify(pieces)), size = Buffer.alloc(4)
-  size.writeUInt32LE(headJson.length)
-  const file = gzipSync(Buffer.concat([size, headJson, ...blobs]), { level: 9 })
-  writeFileSync(new URL('../src/sculpt.bin', import.meta.url), file)
-  console.log('src/sculpt.bin', Math.round(file.length / 1024), 'KB')
+  const made = await Promise.all(Object.keys(chosen).map((name) => new Promise((done, fail) => new Worker(new URL(import.meta.url), { workerData: [file, name] }).once('message', (m) => done([name, m])).once('error', fail))))
+  // Nobody comes as close to the rest as to the face of Poseidon.
+  const bytes = pack(Object.fromEntries(made), file === 'sculpt' ? 65535 : 8191)
+  writeFileSync(new URL(`../src/${file}.bin`, import.meta.url), bytes)
+  console.log(`src/${file}.bin`, Math.round(bytes.length / 1024), 'KB')
 }

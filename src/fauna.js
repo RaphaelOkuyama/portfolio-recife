@@ -3,7 +3,7 @@
 import { CatmullRomCurve3, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, TorusGeometry, Vector3, Vector4 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { FISHY, gouache, shared, tones } from './gouache.js'
-import { ball, both, build, lathe, part, sweep, V, withGrow } from './shapes.js'
+import { ball, both, build, lathe, leaf, part, sweep, V, withGrow } from './shapes.js'
 import { angleDiff } from './swim.js'
 import { thin } from './reef.js'
 import { DEN, floor, mounds, pathX, random, STATION, SURFACE, tour, WIDE } from './world.js'
@@ -15,7 +15,7 @@ const range = (a, b) => a + rand() * (b - a)
 const smooth = (points, n = 16) => new CatmullRomCurve3(points).getPoints(n)
 
 // Shapes. Fish look toward +z and are one unit long.
-const fin = (points) => part(1, build(points.flat(), points.map((_, i) => (i ? 1 : 0)), points.slice(2).flatMap((_, i) => [0, i + 1, i + 2])))
+const fin = (points) => part(1, leaf(points.flat(), points.map((_, i) => (i ? 1 : 0)), points.slice(2).flatMap((_, i) => [0, i + 1, i + 2])))
 const eyes = (x, y, z, r = 0.035) => both((s) => part(3, ball(r, s * x, y, z, 0.6, 1, 1, 8)))
 // The same fin with its outline drawn as one curve.
 const curved = (points, n = 14) => fin([points[0], ...smooth(points.slice(1).map((p) => V(...p)), n).map((p) => p.toArray())])
@@ -114,7 +114,7 @@ const seahorse = () => {
 // Small things of the floor.
 const slug = () => mergeGeometries([
   part(0, ball(0.2, 0, 0.09, 0, 0.75, 0.5, 2.2, 14)),
-  ...both((s) => part(4, build([...Array(9)].flatMap((_, i) => { const z = 0.36 - i * 0.09, w = Math.sin(((i + 1) / 10) * 3.14); return [s * 0.1 * w, 0.12, z, s * (0.13 + 0.12 * w), 0.05 + (i % 2) * 0.07, z] }), [...Array(18)].map((_, i) => i % 2), [...Array(8)].flatMap((_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2])))),
+  ...both((s) => part(4, leaf([...Array(9)].flatMap((_, i) => { const z = 0.36 - i * 0.09, w = Math.sin(((i + 1) / 10) * 3.14); return [s * 0.1 * w, 0.12, z, s * (0.13 + 0.12 * w), 0.05 + (i % 2) * 0.07, z] }), [...Array(18)].map((_, i) => i % 2), [...Array(8)].flatMap((_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2])))),
   ...both((s) => part(4, sweep([V(s * 0.06, 0.14, 0.3), V(s * 0.09, 0.3, 0.36)], (t) => 0.022 + 0.012 * t, 5))),
   ...Array.from({ length: 7 }, (_, i) => { const a = (i / 7) * 6.283; return part(4, sweep([V(0, 0.16, -0.26), V(Math.cos(a) * 0.08, 0.28, -0.26 + Math.sin(a) * 0.08), V(Math.cos(a) * 0.14, 0.34, -0.26 + Math.sin(a) * 0.14)], (t) => 0.02 - 0.012 * t, 4)) }),
 ])
@@ -440,7 +440,7 @@ function createStation() {
     ...both((s) => part(2, ball(0.115, s * 0.075, -0.005, 0.2, 0.32, 1.05, 0.8, 16))),
     fin([[0, 0, -0.32], [0, 0.15, -0.44], [0, 0.17, -0.55], [0, 0.06, -0.58], [0, -0.06, -0.58], [0, -0.17, -0.55], [0, -0.15, -0.44]]),
     // Spiny back fin, one spike after another.
-    part(1, build([...Array(17)].flatMap((_, i) => { const z = 0.2 - i * 0.026; return [0, at(z) * 0.9, z, 0, at(z) + (i % 2 ? 0.05 : 0.105) * (1 - i * 0.012), z - 0.02] }), [...Array(34)].map((_, i) => i % 2), [...Array(16)].flatMap((_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]))),
+    part(1, leaf([...Array(17)].flatMap((_, i) => { const z = 0.2 - i * 0.026; return [0, at(z) * 0.9, z, 0, at(z) + (i % 2 ? 0.05 : 0.105) * (1 - i * 0.012), z - 0.02] }), [...Array(34)].map((_, i) => i % 2), [...Array(16)].flatMap((_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]))),
     fin([[0, -at(-0.12) * 0.8, -0.1], [0, -at(-0.14) - 0.1, -0.18], [0, -at(-0.2) - 0.09, -0.25], [0, -at(-0.24), -0.27]]),
     ...both((s) => fin([[s * 0.105, -0.05, 0.1], [s * 0.2, 0.04, 0], [s * 0.27, 0, -0.06], [s * 0.26, -0.08, -0.08], [s * 0.18, -0.12, -0.03]])),
     ...both((s) => fin([[s * 0.05, -0.16, 0.12], [s * 0.09, -0.27, 0.03], [s * 0.05, -0.25, 0]])),

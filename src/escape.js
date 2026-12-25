@@ -2,18 +2,16 @@
 // blinks far out; Aka swims to see it, and the giant anglerfish that carries it swallows Aka and spits it back into the reef.
 // Past the name, in the deep, Poseidon himself sends it home. No text, no penalty; the second time is shorter.
 import { CatmullRomCurve3, Float32BufferAttribute, Group, MathUtils, Mesh, SphereGeometry, Vector3 } from 'three'
-import { trident } from './deep.js'
-import { gouache, night, shared, tones } from './gouache.js'
+import { RING, trident } from './deep.js'
+import { gouache, night, shared, SOFT, tones } from './gouache.js'
 import { ground, level, room, STEP, trail } from './passage.js'
-import { part, V, withGrow } from './shapes.js'
+import { V, withGrow } from './shapes.js'
 import { angleDiff } from './swim.js'
-import { colliders, edge, EDGE, floor, LIMIT, NAME_Z, SURFACE } from './world.js'
+import { ABYSS, colliders, edge, EDGE, floor, LIMIT, NAME_Z, SURFACE } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
 // Rounder than the three flat tones of the reef: these two are seen up close and have to feel alive.
-const SOFT = 'vec3 soft3(vec3 t[3], float l) { return mix(mix(t[0] * 0.55, t[1], smoothstep(0.08, 0.55, l)), t[2], smoothstep(0.5, 1.0, l)); }'
-
 export const outward = (p, out = new Vector3()) => out.set(p.x / EDGE.rx ** 2, 0, (p.z - EDGE.z) / EDGE.rz ** 2).normalize()
 // Open water inside the bay, as close as possible to where the visitor tried to leave.
 export function refuge(p) {
@@ -149,79 +147,126 @@ function createBelly() {
 }
 
 // Poseidon, from the hips up; the rest is lost in the dark. The origin is between his eyes, looking toward +z.
-const SIZE = 4.6, HAND = V(-4.4, -2.65, 2.85), EYE = V(0.3, 0, 0.63)
+// Kinds of surface, and what moves with what: see tools/sculpt.js. HAND, LAMP and NECK are the same there.
+const SIZE = 4.6, HAND = V(-4.4, -2.65, 2.85), GRIP = 3.5, LAMP = V(-0.55, 0.75, 0.62), NECK = V(0, -1.3, -0.3)
 function createPoseidon(sculpt) {
   const u = { uRaise: { value: 0 }, uLit: { value: 0 } }
-  const staff = trident().scale(0.94, 0.94, 0.94).translate(HAND.x, HAND.y - 0.5, HAND.z), count = staff.attributes.position.count
-  part(4, staff)
-  staff.setAttribute('aShade', new Float32BufferAttribute(new Float32Array(count).fill(1), 1))
+  const staff = trident()
+  // Across its engraved ring; all the rest is in full light.
+  staff.setAttribute('aMore', new Float32BufferAttribute(Array.from(staff.attributes.aPart.array, (id, i) => (id === 4 ? (staff.attributes.position.getY(i) - RING[0]) / (RING[1] - RING[0]) : 1)), 1))
+  staff.translate(0, -GRIP, 0).scale(0.94, 0.94, 0.94).translate(HAND.x, HAND.y, HAND.z)
+  const { aPart } = staff.attributes
+  for (let i = 0; i < aPart.count; i++) aPart.array[i] += 32
+  staff.setAttribute('aShade', new Float32BufferAttribute(new Float32Array(aPart.count).fill(1), 1))
   const material = gouache({
-    uniforms: u, fixed: { uSkin: tones('flesh'), uHair: tones('beard'), uGold: tones('bronze'), uCloth: tones('linen') },
-    vertexHead: 'attribute float aPart, aShade; varying float vShade; varying vec4 vKind; varying float vEye; uniform float uRaise;',
+    // The water clears before him as his light comes on, and closes over what he has no more of below.
+    defines: { CARVED: '', SEEN: 'mix(vWorld, cameraPosition, mix(-2.0, 0.5, smoothstep(-10.4, -7.0, vObj.y)) * min(uLit, 1.0))' },
+    uniforms: u, fixed: { uSkin: tones('flesh'), uHair: tones('beard'), uGold: tones('bronze'), uCloth: tones('murex') },
+    vertexHead: 'attribute float aPart, aShade, aMore; varying float vShade, vMore, vKind; varying vec3 vLamp, vStone; uniform float uRaise;',
     move: /* glsl */ `
       vShade = aShade;
-      vKind = vec4(aPart == 1.0, aPart == 2.0 || aPart == 4.0 || aPart == 8.0, aPart == 7.0, aPart == 4.0);
-      vEye = float(aPart == 3.0);
-      if (aPart == 1.0) {
+      vMore = aMore;
+      vKind = mod(aPart, 16.0);
+      int with = int(aPart) / 16;
+      vec3 lift = vec3(-0.1, 0.7, 0.2) * uRaise;
+      vLamp = mat3(modelMatrix) * vec3(${LAMP.toArray()});
+      vStone = (modelMatrix * vec4(vec3(${HAND.x}, ${(HAND.y + 0.94 * (5.12 - GRIP)).toFixed(2)}, ${HAND.z}) + lift, 1.0)).xyz;
+      if (vKind == 1.0) {
         // Only what hangs free moves: the closer to the skull, the stiller.
         float w = aGrow * aGrow;
-        p.x += sin(uTime * 0.9 + p.y * 1.7 + p.z) * w * 0.34;
-        p.y += sin(uTime * 0.7 + p.x * 2.1) * w * 0.2;
-        p.z += cos(uTime * 0.8 + p.y * 1.4 + p.x) * w * 0.26;
+        p.x += sin(uTime * 0.9 + p.y * 1.7 + p.z) * w * 0.3;
+        p.y += sin(uTime * 0.7 + p.x * 2.1) * w * 0.18;
+        p.z += cos(uTime * 0.8 + p.y * 1.4 + p.x) * w * 0.22;
       }
-      if (aPart == 7.0) p.xz *= 1.0 + 0.05 * sin(uTime * 0.8 + p.y * 1.5 + p.x) * smoothstep(-6.2, -8.0, p.y);
       // The cloak rises and falls with the swell.
-      if (aPart == 7.0) p.z += (sin(uTime * 0.7 + p.x * 0.6 + p.y * 0.5) - 0.8) * aGrow * 0.7;
+      if (with == 3) p += vec3(0.18, 0.12, 0.7) * (sin(uTime * 0.7 + p.x * 0.6 + p.y * 0.5) - 0.8) * smoothstep(-2.2, -9.0, p.y);
       // He breathes.
       p.z += 0.045 * sin(uTime * 0.9) * smoothstep(1.6, 0.0, length(p.xy - vec2(0.0, -2.9)) * 0.8);
-      p += vec3(-0.1, 1.25, 0.25) * uRaise * (aPart == 4.0 ? 1.0 : aPart == 5.0 || aPart == 6.0 || aPart == 8.0 ? aGrow : 0.0);
+      p += lift * (with == 2 ? 1.0 : with == 1 ? smoothstep(2.1, 4.1, -p.x) : 0.0);
     `,
-    head: `varying float vShade; varying vec4 vKind; varying float vEye; uniform float uLit; ${SOFT}`,
+    head: `varying float vShade, vMore, vKind; varying vec3 vLamp, vStone; uniform float uLit; ${SOFT}`,
     paint: /* glsl */ `
-      vec3 eye = normalize(cameraPosition - vWorld);
-      float open = mix(0.28, 1.0, vShade), facing = max(0.0, dot(N, eye));
-      float grain = noise(vObj * 9.0) * 0.5 + noise(vObj * 23.0) * 0.5 - 0.5;
-      // The light that comes back from the reef falls on his face.
-      light = max(light, (0.5 + 0.5 * dot(N, normalize(eye * 0.8 + vec3(-0.75, 0.85, 0.0)))) * 0.9 - 0.02) * open + web * 0.2;
-      // Skin: weathered, redder where it is thin and in the half light, with old salt on the shoulders.
-      col = soft3(uSkin, light + grain * 0.12);
-      col = mix(col, col * vec3(1.16, 0.86, 0.78), smoothstep(0.5, 0.62, noise(vObj * 2.3)) * 0.45);
-      col += vec3(0.16, 0.035, 0.015) * smoothstep(0.2, 0.45, light) * (1.0 - smoothstep(0.45, 0.75, light));
-      col = mix(col, vec3(0.72, 0.8, 0.76) * (0.35 + 0.75 * light), smoothstep(0.55, 0.75, noise(vObj * 1.6 + 4.0) * 0.6 + noise(vObj * 6.0) * 0.25 + N.y * 0.22) * 0.12);
-      float shine = pow(max(0.0, dot(N, normalize(uSun + eye))), 34.0) * 0.4;
-      // Hair and beard: fine strands that run down the locks.
-      float strand = noise(vec3(vObj.x * 26.0, vObj.y * 2.6 + vObj.x * 3.0, vObj.z * 26.0)) * 0.65 + noise(vec3(vObj.x * 60.0, vObj.y * 5.0, vObj.z * 60.0)) * 0.35;
-      vec3 hair = soft3(uHair, light + (strand - 0.5) * 0.55) * mix(0.55, 1.05, vShade);
-      col = mix(col, hair, edge(0.5, vKind.x + (strand - 0.5) * 0.5));
-      // Old bronze: bright where hands and water polish it, green in the corners.
-      vec3 bronze = soft3(uGold, light * 0.8 + 0.6 * pow(facing, 3.0) * (0.5 + 0.5 * noise(reflect(-eye, N) * 3.0)));
-      bronze = mix(bronze, vec3(0.2, 0.52, 0.46) * (0.4 + 0.7 * light), smoothstep(0.52, 0.7, noise(vObj * 4.0) * 0.8 + (1.0 - vShade) * 0.5) * 0.7);
-      float metal = edge(0.5, vKind.y);
-      col = mix(col, bronze, metal);
-      shine = mix(shine * (1.0 - vKind.x * 0.6), pow(max(0.0, dot(N, normalize(uSun + eye))), 18.0) * 0.9, metal);
-      vec3 cloth = soft3(uCloth, light + (noise(vObj * vec3(40.0, 40.0, 40.0)) - 0.5) * 0.08);
-      float trim = smoothstep(0.03, 0.0, abs(abs(vObj.y + 7.6) - 0.12));
-      cloth = mix(cloth, uGold[1] * (0.4 + 0.8 * light), trim);
-      col = mix(col, cloth, edge(0.5, vKind.z));
-      shine *= 1.0 - vKind.z;
-      col += vec3(0.8, 1.0, 0.96) * shine * vShade * (0.35 + 0.65 * uSunny);
-      // A cold light along his outline, so he stands out from the dark water.
-      glow = vec3(0.08, 0.34, 0.38) * smoothstep(0.55, 1.0, 1.0 - facing) * 0.5 * vShade;
-      float vein = 1.0 - smoothstep(0.0, 0.035, abs(noise(vObj * 1.7 + 7.0) - 0.5));
-      glow += uPlankton * vein * max(0.0, uLit - 1.0) * 0.5 * (1.0 - vKind.x) * (1.0 - metal) * (1.0 - vKind.z) * step(vObj.y, -1.4);
-      if (vEye > 0.5) {
-        vec3 d = (vObj - vec3(sign(vObj.x) * ${EYE.x}, 0.0, ${EYE.z})) / 0.183;
+      int kind = int(vKind + 0.5);
+      vec3 eye = normalize(cameraPosition - vWorld), lamp = normalize(vLamp), between = normalize(lamp + eye);
+      bool woven = kind == 1 || kind == 4 || kind == 7;
+      float facing = max(0.0, dot(N, eye)), lit = woven ? vShade : vMore, gleam = max(0.0, dot(N, between));
+      // The lamp over his shoulder, the bright water above, the reef before him, and light from the waves that plays on it all.
+      float ripple = smoothstep(0.25, 0.95, texture(uWeb, beam / 9.0).r) * uSunny * smoothstep(-28.0, -4.0, vWorld.y) * smoothstep(-0.1, 0.7, N.y);
+      float key = max(0.0, dot(N, lamp) * 0.8 + 0.2) * lit;
+      light = key * 0.66 + (0.11 + 0.1 * N.y + 0.2 * facing) * vShade + ripple * 0.16 * lit;
+      // What the stone of the trident throws on whatever is near.
+      vec3 ray = vStone - vWorld;
+      float reach = min(uLit, 1.6) / (1.0 + dot(ray, ray) / 320.0), torch = reach * max(0.0, dot(N, normalize(ray)) * 0.8 + 0.2) * mix(0.4, 1.0, vShade);
+      vec3 sheen = vec3(0.0);
+      if (kind == 0) {
+        float grain = noise(vObj * 9.0) * 0.5 + noise(vObj * 23.0) * 0.5 - 0.5;
+        col = soft3(uSkin, light + grain * 0.07);
+        // Red where the light ends and where the blood is near.
+        col += vec3(0.12, 0.02, 0.01) * smoothstep(0.12, 0.35, light) * (1.0 - smoothstep(0.35, 0.7, light));
+        col = mix(col, col * vec3(1.12, 0.82, 0.76), vGrow * 0.5);
+        // The sea in the shadows.
+        col += uWater[1] * 0.13 * (1.0 - key) * (0.4 + 0.6 * vShade) * (0.6 - 0.25 * N.y + 0.3 * facing);
+        sheen = vec3(0.8, 0.95, 0.9) * (pow(gleam, 14.0) * 0.12 + pow(gleam, 70.0) * 0.22 * (0.6 + 0.8 * noise(vObj * 14.0))) * lit;
+      } else if (kind == 1) {
+        // Fine strands along each lock, and the ring of light that crosses them.
+        float strand = noise(vec3(vMore * 18.0, vObj.yz * 0.9)) * 0.6 + noise(vec3(vMore * 44.0, vObj.xy * 1.3)) * 0.4 - 0.5;
+        float ring = dot(N, normalize(between + vec3(0.0, strand * 0.9, 0.0)));
+        col = soft3(uHair, light + 0.1 + strand * 0.5) * mix(0.45, 1.1, vShade);
+        sheen = vec3(0.86, 1.0, 0.98) * pow(max(0.0, ring), 9.0) * 0.2 * vShade * (0.7 + 1.2 * strand);
+      } else if (kind == 3) {
+        vec3 d = (vObj - vec3(sign(vObj.x) * 0.3, 0.0, 0.63)) / 0.183;
         float at = dot(normalize(d), normalize(vec3(0.0, -0.1, 1.0)));
-        vec3 iris = mix(vec3(0.05, 0.32, 0.36), vec3(0.55, 0.95, 0.88), smoothstep(0.9, 0.97, at + 0.03 * noise(d * 20.0)));
-        col = mix(vec3(0.86, 0.87, 0.82) * (0.4 + 0.6 * light), iris, edge(0.9, at));
-        col = mix(col, vec3(0.01, 0.02, 0.03), edge(0.978, at) * (1.0 - uLit));
-        col += edge(0.985, dot(N, normalize(uSun * 0.7 + eye))) * 0.8;
-        glow = vec3(0.45, 1.0, 0.92) * uLit * mix(0.1, 0.8, edge(0.9, at));
+        vec3 iris = mix(vec3(0.02, 0.2, 0.26), vec3(0.4, 0.95, 0.9), smoothstep(0.9, 0.975, at + 0.03 * noise(d * 20.0)));
+        col = mix(vec3(0.84, 0.86, 0.82) * (0.3 + 0.7 * light), iris, edge(0.9, at));
+        col = mix(col, vec3(0.01, 0.02, 0.03), edge(0.982, at)) * mix(0.35, 1.0, vShade);
+        sheen = vec3(edge(0.985, gleam) * 0.9);
+        glow = vec3(0.4, 1.0, 0.92) * uLit * (0.06 + 0.5 * smoothstep(0.88, 0.95, at)) * (1.0 - 0.85 * edge(0.982, at)) * mix(0.25, 1.0, vShade);
+      } else if (kind == 7) {
+        col = soft3(uCloth, light + (noise(vObj * 40.0) - 0.5) * 0.06) * mix(0.35, 1.0, vShade);
+        // The nap of heavy cloth catches light where it turns away.
+        col += uCloth[2] * pow(1.0 - facing, 3.0) * 0.3 * vShade;
+      } else if (kind == 5) {
+        col = mix(vec3(0.42, 0.55, 0.6), vec3(1.0, 0.98, 0.95), smoothstep(0.1, 0.75, light)) * (0.9 + 0.1 * cos(facing * 6.0 + vec3(0.0, 2.1, 4.2)));
+        sheen = vec3(pow(gleam, 50.0) * 0.9 * lit);
+      } else if (kind == 6) {
+        col = mix(vec3(0.0, 0.05, 0.08), vec3(0.03, 0.4, 0.42), pow(facing, 2.0) * 0.6 + light * 0.4);
+        sheen = vec3(pow(gleam, 60.0));
+        // Something stirs inside.
+        glow = vec3(0.04, 0.6, 0.66) * (0.08 + 0.5 * uLit) * (0.1 + 0.9 * facing * facing) * (0.3 + 1.3 * noise(vObj * 6.0 + vec3(0.0, uTime * 0.5, uTime * 0.3))) + vec3(0.5, 1.0, 0.95) * uLit * 0.4 * pow(facing, 16.0);
+      } else {
+        // Gold: the bright water above and the dark below, bent by every curve; green in the corners.
+        vec3 back = reflect(-eye, N);
+        float mirror = smoothstep(-0.5, 0.95, back.y) * 0.5 + max(0.0, dot(back, lamp)) * 0.45 * lit + (noise(back * 3.0 + vObj * 0.4) - 0.5) * 0.1 + (noise(vObj * vec3(26.0, 8.0, 26.0)) - 0.5) * 0.08 + 0.2;
+        mirror *= mix(0.35, 1.0, vShade);
+        col = mix(uGold[0], uGold[1], smoothstep(0.05, 0.42, mirror));
+        col = mix(col, uGold[2], smoothstep(0.4, 0.9, mirror)) + uWater[1] * 0.16 * smoothstep(0.1, -0.7, back.y) * vShade;
+        col = mix(col, vec3(0.1, 0.34, 0.32) * (0.4 + 0.8 * light), smoothstep(0.55, 0.15, vShade) * 0.6);
+        if (kind == 4) {
+          // A running wave of enamel, as the Greeks drew it.
+          vec2 q = vec2(fract(vGrow * 24.0) - 0.5, (vMore - 0.5) * 1.1);
+          float curl = abs(fract(length(q) * 2.3 - atan(q.y, q.x) / 6.2832) - 0.5);
+          float cut = 1.0 - edge(0.22, curl);
+          col = mix(col, vec3(0.01, 0.13, 0.17) * (0.5 + light), cut);
+          // It burns like the plankton when night falls, and by day for a moment after the blow.
+          glow = SEA_FIRE * cut * (0.9 * NIGHT * min(uLit, 1.0) + max(0.0, uLit - 1.0)) * (0.7 + 0.3 * sin(uTime * 1.6 - vGrow * 40.0));
+        }
+        glow += vec3(1.0, 0.7, 0.28) * uLit * 0.22 * mirror * smoothstep(26.0, 6.0, distance(vWorld, vStone));
+        sheen = vec3(1.0, 0.92, 0.72) * (pow(gleam, 22.0) * 0.35 + pow(gleam, 90.0) * 0.8) * lit;
       }
-      glow += vec3(1.0, 0.72, 0.3) * vKind.w * uLit * (0.08 + 0.7 * smoothstep(-1.5, 1.6, vObj.y));
+      // Richer than the reef around him.
+      col = max(vec3(0.0), mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.2));
+      col += sheen * (0.3 + 0.7 * uSunny);
+      col += (col * 1.6 + 0.04) * vec3(1.0, 0.78, 0.45) * torch * 0.9;
+      // His own light holds back the depth and the night, more where the trident shines on him.
+      vec3 gloom = uTint * mix(vec3(1.0), vec3(0.3, 0.46, 0.62), smoothstep(-9.0, -32.0, vWorld.y));
+      col *= mix(vec3(1.0), 1.0 / max(gloom, vec3(0.12)), min(uLit, 1.0) * clamp(0.3 + 1.1 * torch, 0.0, 1.0));
+      // A cold light along his outline, so he stands out from the dark water.
+      glow += vec3(0.07, 0.32, 0.36) * pow(1.0 - facing, 3.0) * (0.55 + 0.45 * N.y) * vShade * (kind == 3 ? 0.0 : 0.8);
     `,
   })
   const mesh = new Group(), face = new Mesh(sculpt.head, material)
+  // The head turns on the neck.
+  face.pivot = NECK
   mesh.add(face, new Mesh(sculpt.body, material), new Mesh(staff, material))
   for (const m of mesh.children) m.frustumCulled = false
   mesh.scale.setScalar(SIZE)
@@ -293,8 +338,9 @@ export function release(at) {
 }
 
 // hide: the parts of the scene that cannot be seen from inside a belly.
+// wide: half the width the lens takes in, one unit away from it.
 // arm: brings the shapes of sculpt.bin; until then the way back is only a darker moment.
-export function createEscape({ swim, look, rig, sea, sound, dusk, calm, hide = [] }) {
+export function createEscape({ swim, look, rig, sea, sound, dusk, calm, hide = [], wide = () => 1 }) {
   const group = new Group(), belly = createBelly(), swirl = createSwirl()
   let gulper = null, god = null
   const hang = (mesh) => { mesh.visible = false; mesh.frustumCulled = false; group.add(mesh) }
@@ -467,10 +513,13 @@ export function createEscape({ swim, look, rig, sea, sound, dusk, calm, hide = [
     const { rise, blow, home: trip } = step, yaw = heading(out), high = clamp(from.y + 13, -8, -4)
     const u = clamp((t - blow) / trip, 0, 1), gone = smoothstep(u, 0.3, 0.75)
     god.mesh.visible = gone < 1
-    god.mesh.position.copy(from).addScaledVector(out, 42).setY(high - 45 * (1 - smoothstep(t, 0.1, rise)) - 48 * gone)
-    god.mesh.rotation.set(0, yaw + Math.PI, 0)
-    // Looks down at whoever came.
-    god.face.rotation.x = clamp(Math.atan2(god.mesh.position.y - swim.pos.y, 42), 0, 0.3)
+    // On a narrow screen he stands farther off and to the right, so that the trident fits in beside him.
+    const narrow = clamp((0.925 - wide()) / 0.566, 0, 1), far = 42 + 20 * narrow, aside = 7.8 * narrow
+    // From deep enough that nothing of him shows before he moves.
+    god.mesh.position.copy(from).addScaledVector(out, far).add(p.set(-out.z, 0, out.x).multiplyScalar(aside)).setY(high - 4 * narrow - (70 - 8 * narrow) * (1 - smoothstep(t, 0.1, rise)) - 48 * gone)
+    god.mesh.rotation.set(0, yaw + Math.PI - Math.atan2(aside, far), 0)
+    // Bows to look at whoever came.
+    god.face.rotation.x = clamp(Math.atan2(god.mesh.position.y - swim.pos.y, far), 0, 0.3)
     god.uLit.value = smoothstep(t, rise * 0.75, rise) * (1 - gone) * (1 + (t > blow) * 1.6 * Math.exp(-(t - blow) * 2.5))
     god.uRaise.value = smoothstep(t, rise, blow - 0.35) - 1.7 * smoothstep(t, blow - 0.22, blow) * (1 - 0.6 * smoothstep(u, 0, 0.3))
     if (t < blow) {
@@ -499,7 +548,8 @@ export function createEscape({ swim, look, rig, sea, sound, dusk, calm, hide = [
     swim.pos.lerpVectors(aim, home, k)
     swim.pos.y += round * 7
     swim.pos.x += Math.cos(u * 15) * round * 1.5
-    swim.pos.y += Math.sin(u * 15) * round * 1.5
+    // Over the rim, never through it.
+    swim.pos.y = Math.max(swim.pos.y + Math.sin(u * 15) * round * 1.5, floor(swim.pos.x, swim.pos.z) + 2)
     swim.vel.copy(swim.pos).sub(p).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 20)
     swim.yaw += angleDiff(yaw + Math.PI, swim.yaw) * ease(4, dt)
     swim.pitch *= Math.exp(-3 * dt)
@@ -538,12 +588,12 @@ export function createEscape({ swim, look, rig, sea, sound, dusk, calm, hide = [
     holds: () => kind !== null,
     // free: the visitor is swimming. Returns nothing; while it holds, it moves the fish itself.
     update(dt, free) {
-      if (!kind && free && !swim.leap && edge(swim.pos.x, swim.pos.z) > LIMIT) begin()
+      if (!kind && free && !swim.leap && (edge(swim.pos.x, swim.pos.z) > LIMIT || swim.pos.y < ABYSS)) begin()
       dark = 0
       if (kind) {
         t += dt
         ;({ gulp, god: poseidon, plain })[kind](dt)
-      } else if (free) dark = 0.45 * (1 - 0.5 * night()) * smoothstep(edge(swim.pos.x, swim.pos.z), 0.89, LIMIT)
+      } else if (free) dark = 0.45 * (1 - 0.5 * night()) * smoothstep(edge(swim.pos.x, swim.pos.z), 1, LIMIT)
       if (leaving > 0) {
         // Shuts its mouth, swims off along clear water and is gone in the haze.
         leaving -= dt

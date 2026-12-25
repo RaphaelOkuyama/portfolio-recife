@@ -1,7 +1,8 @@
 import { Euler, MathUtils, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three'
 import { angleDiff, createSwim, heading, SPEED, stepSwim } from './swim.js'
-import { createFish } from './fish.js'
-import { createReef, cullPlants } from './reef.js'
+import { createFish, KINDS } from './fish.js'
+import { createReef, cullPlants, lighten, tend } from './reef.js'
+import { createRelief } from './bed.js'
 import { createSea } from './sea.js'
 import { createAnimals } from './animals.js'
 import { createFauna } from './fauna.js'
@@ -20,8 +21,8 @@ import { createPhoto } from './photo.js'
 import { createBloom, createShade, createWeb } from './light.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createTouch, touching } from './touch.js'
-import { onPanel, openAbout, openAll, openContact, openFind, openMap, openProject, openSecret, openSkills, panelOpen, visit } from './panels.js'
-import { caveDark, indoors, START, SURFACE, world } from './world.js'
+import { onPanel, openAbout, openAll, openContact, openFind, openFishes, openLost, openMap, openProject, openSecret, openSkills, panelOpen, visit } from './panels.js'
+import { caveDark, edge, indoors, START, SURFACE, world } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
@@ -67,6 +68,9 @@ const reef = createReef()
 await progress(0.75)
 const fauna = createFauna(reef)
 scene.add(reef, wreck.group, secrets.group, deep, animals.group, fauna.group, sea.group, fish.mesh)
+const landmarks = [wreck.group, secrets.group, deep]
+// What stands or swims by itself is drawn only as far, and as finely, as the water shows it.
+const alone = [...landmarks, animals.group]
 const solid = world.colliders.filter((c) => !c.small)
 
 // Controls
@@ -111,6 +115,18 @@ const sound = createSound()
 const openChart = () => { if (stage === 'swimming') openMap(chart.whole(swim, seen)) }
 document.querySelector('.map').addEventListener('click', openChart)
 const seen = new Set()
+// Keys and places already found wait for the next visit. A private window may refuse to keep them, and that is fine.
+const SAVE = 'recife'
+function keep() {
+  try { localStorage.setItem(SAVE, JSON.stringify({ seen: [...seen], keys: wreck.keys.map((k) => k.found), fish: fish.kind })) } catch {}
+}
+try {
+  const old = JSON.parse(localStorage.getItem(SAVE))
+  for (const { id } of wreck.places) if (old.seen.includes(id)) seen.add(id)
+  wreck.keys.forEach((k, i) => { if (old.keys[i] === true) Object.assign(k, { found: true }).mesh.visible = false })
+  if (Object.hasOwn(KINDS, old.fish)) become(old.fish)
+} catch { /* The first visit, or nothing that can be read. */ }
+countKeys()
 let near = null
 let singing = false
 const waits = (place) => place?.kind === 'secret' && wreck.missing() > 0
@@ -120,6 +136,7 @@ const FRAMING = 0.6
 function openNear() {
   if (!near || stage !== 'swimming' || panelOpen() || photo.on() || escape.holds() || waits(near)) return
   seen.add(near.id)
+  keep()
   if (near.kind === 'project') {
     if (framing.place || calm.matches) return showFramed(near.id)
     Object.assign(framing, { place: near, time: 0 })
@@ -148,6 +165,20 @@ onPanel(() => {
 }, () => {
   if (relock) grabMouse()
   canvas.focus()
+  offerShore()
+})
+// The graphics card may drop the scene, and often gives it back at once. If not, the visitor is told, but finishes reading first.
+let adrift = false
+const offerShore = () => { if (adrift && !panelOpen()) openLost() }
+canvas.addEventListener('webglcontextlost', () => { adrift = true; setTimeout(offerShore, 1500) })
+canvas.addEventListener('webglcontextrestored', () => {
+  adrift = false
+  stale = true
+  // Pictures drawn once by the card itself are the only ones that do not come back alone.
+  relief()
+  for (const o of unseen.splice(0)) o.visible = true
+  shade(casters)
+  document.querySelector('dialog.lost')?.close()
 })
 const soundButton = document.querySelector('#sound')
 function toggleSound() {
@@ -166,12 +197,13 @@ more.addEventListener('click', () => unfold(!tools.classList.contains('open')))
 canvas.addEventListener('pointerdown', () => unfold(false))
 const photo = createPhoto({
   canvas, camera, swim, world, solid,
-  frame() { cullPlants(camera, quality.reach); draw() },
+  frame() { cullPlants(camera, quality.reach, alone); draw() },
   onLeave() { canvas.focus() },
 })
 const photoButton = document.querySelector('#photo')
+const atEase = () => stage === 'swimming' && !framing.place && !panelOpen() && !photo.on() && !escape.holds()
 function takePhoto() {
-  if (stage !== 'swimming' || framing.place || panelOpen() || photo.on() || escape.holds()) return
+  if (!atEase()) return
   keys.clear()
   stick.rest()
   document.exitPointerLock?.()
@@ -180,9 +212,24 @@ function takePhoto() {
   photo.enter(rig)
 }
 photoButton.addEventListener('click', takePhoto)
+function become(kind) {
+  const { name } = KINDS[kind]
+  fish.wear(kind)
+  canvas.ariaLabel = t(`Água aberta com o personagem que você controla: ${name}`, `Open water with the character you control: ${name}`)
+}
+function chooseFish() {
+  if (!atEase()) return
+  unfold(false)
+  const portraits = fish.portraits(renderer)
+  // They were painted over the sea.
+  stale = true
+  openFishes(portraits.map(([kind, picture]) => [KINDS[kind].name, picture, kind === fish.kind, () => { become(kind); keep() }]))
+}
+document.querySelector('#fish').addEventListener('click', chooseFish)
 addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || panelOpen() || photo.on()) return
   if (e.code === 'KeyF') takePhoto()
+  if (e.code === 'KeyP') chooseFish()
   if (e.code === 'KeyE') openNear()
   if (e.code === 'KeyM') toggleSound()
   if (e.code === 'KeyV') openAll()
@@ -200,8 +247,12 @@ function showNear() {
 }
 function foundKey(pos) {
   for (let i = 0; i < 5; i++) sea.bubble(pos)
+  countKeys()
+  keep()
+}
+function countKeys() {
   const left = wreck.missing()
-  keyCount.textContent = left ? t(`Chaves: ${3 - left} de 3`, `Keys: ${3 - left} of 3`) : t('As 3 chaves! Procure atrás do nome.', 'All 3 keys! Look behind the name.')
+  if (left < 3) keyCount.textContent = left ? t(`Chaves: ${3 - left} de 3`, `Keys: ${3 - left} of 3`) : t('As 3 chaves! Procure atrás do nome.', 'All 3 keys! Look behind the name.')
 }
 
 const spout = (i, p) => { sea.spout(i, p); sound.splash(0.7) }
@@ -230,7 +281,7 @@ function leadOn(dt) {
   if (guide.at > Math.min(24, far)) guide.at = 0
 }
 
-const SWIM_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight']
+const SWIM_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
 addEventListener('keydown', (e) => {
   if (!SWIM_KEYS.includes(e.code) || panelOpen() || photo.on() || (e.code === 'Space' && e.target.matches('button')) || e.ctrlKey || e.metaKey || e.altKey) return
   e.preventDefault()
@@ -289,6 +340,8 @@ function resize() {
 }
 const bloom = createBloom(renderer)
 const web = createWeb(renderer)
+const relief = createRelief(renderer)
+relief()
 const draw = () => { web(); quality.halo ? bloom.render(scene, camera) : renderer.render(scene, camera) }
 let baseFov = 55
 let stale = true
@@ -300,22 +353,37 @@ const govern = createGovernor(asked ?? (weak ? 1 : 0), (next, n) => {
   quality = next
   level = n
   animals.crowd(next.fish)
-  sea.crowd(next.specks)
+  sea.tend(next)
+  tend(next)
   resize()
 })
 addEventListener('resize', resize)
+// On phones the sheet also changes size with no such event: just after turning, or while the address bar comes and goes.
+new ResizeObserver(resize).observe(canvas)
 
 // Camera rig
-const rig = { yaw: look.yaw, pitch: look.pitch, distance: 5.4, focus: swim.pos.clone(), roll: 0, air: 0 }
+const rig = { yaw: look.yaw, pitch: look.pitch, distance: 5.4, focus: swim.pos.clone(), roll: 0, air: 0, room: 1 }
 const escape = createEscape({
   swim, look, rig, sea, sound, dusk: document.querySelector('.dusk'), calm: () => calm.matches,
   hide: [sea.group, reef, wreck.group, secrets.group, deep, animals.group, fauna.group],
+  wide: () => Math.tan(MathUtils.degToRad(baseFov / 2)) * camera.aspect,
 })
 scene.add(escape.group)
 const view = new Vector3()
 const input = { dir: new Vector3(), speed: SPEED.cruise }
 const away = new Vector3()
 const forward = new Vector3()
+// The lens on its way from a point over the fish (0) to its place (1), and whether the ground would hide the fish from there.
+const lens = new Vector3()
+const slide = (much) => lens.copy(rig.focus).setY(rig.focus.y + 3).lerp(camera.position, much)
+function hidden(much) {
+  slide(much)
+  for (let u = 0.2; u < 1.1; u += 0.2) {
+    away.lerpVectors(rig.focus, lens, u)
+    if (world.floor(away.x, away.z) > away.y - 0.4) return true
+  }
+  return false
+}
 
 function update(dt) {
   shared.uTime.value += dt
@@ -324,6 +392,13 @@ function update(dt) {
   const free = below && !panelOpen() && !framing.place && !escape.holds()
   const ahead = free ? keys.has('KeyW') - keys.has('KeyS') + stick.y : 0
   const strafe = free ? keys.has('KeyD') - keys.has('KeyA') + stick.x : 0
+  // The arrows turn the view, for whoever swims without a mouse.
+  const turn = free ? keys.has('ArrowLeft') - keys.has('ArrowRight') : 0, tilt = free ? keys.has('ArrowUp') - keys.has('ArrowDown') : 0
+  if (turn || tilt) {
+    look.yaw += turn * 1.9 * dt
+    look.pitch = clamp(look.pitch + tilt * 1.3 * dt, -1.2, 1.2)
+    look.idle = 0
+  }
 
   heading(look.yaw, look.pitch, view)
   input.dir.set(-Math.cos(look.yaw) * strafe, 0, Math.sin(look.yaw) * strafe).addScaledVector(view, ahead).normalize()
@@ -351,7 +426,7 @@ function update(dt) {
   chart(swim, seen)
   sound.update(dt, swim.vel.length(), swim.pos.y)
   fish.update(swim)
-  sea.update(dt, swim, heading(swim.yaw, swim.pitch, forward), camera.position)
+  sea.update(dt, swim, heading(swim.yaw, swim.pitch, forward), camera.position, fish.stern)
   if (!calm.matches) fish.mesh.position.y += Math.sin(shared.uTime.value * 1.3) * 0.05
 
   // With the mouse at rest, the camera swings behind the turn, so A and D steer on their own.
@@ -374,6 +449,14 @@ function update(dt) {
     away.copy(camera.position).sub(c)
     if (away.length() < r + 0.5) camera.position.copy(c).addScaledVector(away.normalize(), r + 0.5)
   }
+  // Where the reef falls away, the wall may come between the lens and the fish: the lens slides toward a point over the fish.
+  let room = 1
+  if (Math.max(edge(swim.pos.x, swim.pos.z), edge(camera.position.x, camera.position.z)) > 1.05 && hidden(1)) {
+    room = 0.02
+    for (let step = 0.49; step > 0.02; step /= 2) if (!hidden(room + step)) room += step
+  }
+  rig.room = Math.min(room, lerp(rig.room, room, ease(3, dt)))
+  camera.position.copy(slide(rig.room))
   camera.position.y = clamp(camera.position.y, world.floor(camera.position.x, camera.position.z) + 0.6, SURFACE - 0.4)
   view.copy(rig.focus)
   view.y += 0.45
@@ -403,7 +486,7 @@ function update(dt) {
     camera.updateProjectionMatrix()
   }
 
-  cullPlants(camera, quality.reach)
+  cullPlants(camera, quality.reach, alone)
 
   if (ahead || strafe) swum += dt
   card.classList.toggle('gone', stage !== 'swimming' || swum > 4)
@@ -434,23 +517,43 @@ function plunge(dt) {
 
 await progress(0.85)
 const shade = createShade(renderer, scene, weak ? 1024 : 2048)
-shade([reef, wreck.group, secrets.group, deep])
+const casters = [reef, ...landmarks]
+shade(casters)
 
-// Includes the ray and the whale, still hidden, so their first visit does not stutter.
-await renderer.compileAsync(scene, camera)
+// From above, the water hides the whole reef, so the first screen comes without it. The graphics driver goes on building shaders
+// for a second or two after it calls them ready, and whatever is drawn meanwhile waits: the pieces join later, one per frame,
+// or when the lens comes to the water.
+// The last one here comes first: the visitor is never without a fish.
+const unseen = [fauna.group, animals.group, deep, secrets.group, wreck.group, reef, fish.mesh]
+for (const o of unseen) o.visible = false
+let joining = false
+const built = () => renderer.compileAsync(scene, camera).then(() => new Promise((go) => setTimeout(go, 1500)))
+await renderer.compileAsync(sea.group, camera, scene)
 update(0)
 draw()
 await progress(1)
 
-// The big sculptures weigh more than all the rest and nobody meets them in the first seconds, so they come after the reef is up.
-loadSculpt().then(async (sculpt) => {
+// The sculptures weigh more than all the rest, so they come after the first screen: the animals, soon met, then the carvings and only
+// then the big ones, which nobody sees in the first seconds. The shaders include those of the animals still without a shape and of whoever is hidden,
+// the ray and the whale, so their first visit does not stutter.
+const herd = loadSculpt('animals').then(animals.arm).catch(console.warn)
+// An empty mesh with its name waits for each carving.
+const hung = []
+const carved = herd.then(() => loadSculpt('carvings')).then((made) => scene.traverse((o) => { if (o.isMesh && made[o.name]) { o.geometry = made[o.name]; hung.push(o) } })).catch(console.warn)
+Promise.all([carved.then(() => loadSculpt('sculpt')), built().then(() => { joining = true })]).then(async ([sculpt]) => {
   const face = secrets.arm(sculpt)
   // Drawn before its shader is ready, it would hold the frame.
   face.visible = false
   escape.arm(sculpt)
-  await renderer.compileAsync(scene, camera)
+  await built()
+  // A hidden page may not have called everyone in yet, and the sun only draws what is there.
   face.visible = true
-  shade([face])
+  for (const o of unseen.splice(0)) o.visible = true
+  shade([face, ...hung])
+  // Lighter shapes for what is heavy, one per picture.
+  const heavy = []
+  for (const group of alone) group.traverse((o) => { if (o.userData.swap && o.geometry.index) heavy.push(o) })
+  for (const o of heavy) { await new Promise(requestAnimationFrame); lighten(o) }
 }).catch(console.warn)
 
 let last = performance.now()
@@ -466,9 +569,10 @@ renderer.setAnimationLoop((now) => {
   const still = panelOpen() && level > 0 && !document.querySelector('dialog.secret')
   if (still && !stale) return
   stale = false
+  if (unseen.length && (joining || camera.position.y < SURFACE + 1)) unseen.pop().visible = true
   update(clamp(dt, 0, 0.05))
-  if (!panelOpen() && asked === undefined) govern(dt)
+  if (!panelOpen() && asked === undefined && !unseen.length) govern(dt)
   draw()
 })
 
-if (import.meta.env.DEV) window.__recife = { scene, animals, fauna, wreck, secrets, seen, escape, startDive, callStorm, shared, camera, stage: () => stage, swim, look, rig, keys, stick, renderer, level: () => level, update, render: draw }
+if (import.meta.env.DEV) window.__recife = { scene, fish, animals, fauna, wreck, secrets, seen, escape, startDive, callStorm, shared, camera, stage: () => stage, swim, look, rig, keys, stick, renderer, level: () => level, update, render: draw }

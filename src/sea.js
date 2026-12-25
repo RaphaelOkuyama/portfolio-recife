@@ -3,7 +3,7 @@ import {
   BackSide, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, Float32BufferAttribute, Group, InstancedBufferAttribute,
   InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Points, ShaderMaterial, SphereGeometry, SrcAlphaFactor, Vector3, ZeroFactor,
 } from 'three'
-import { block, common, shared, tones, WAKES, wired } from './gouache.js'
+import { block, common, HASH, shared, tones, WAKES, wired } from './gouache.js'
 import { cave, caveRing, chimneys, current, floor, mounds, random, rockiness, SURFACE, WIDE } from './world.js'
 
 const rand = random(5)
@@ -20,12 +20,15 @@ const VIEW = 'gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);'
 const distant = /* glsl */ `
   vec3 distantWater(vec3 dir) {
     vec3 c = waterColor(dir);
+    // Below them there is only water, the same the deep ground fades into: whoever hangs over it must not see where it ends.
+    float feet = smoothstep(-0.5, -0.1, dir.y) * (1.0 - uMurk);
+    if (feet <= 0.0) return c;
     vec2 way = normalize(dir.xz);
     for (int i = 0; i < 2; i++) {
       float k = float(i);
       vec3 at = vec3(way * (3.2 + k * 2.2) + cameraPosition.xz * (0.004 + k * 0.005), k * 9.0 + 2.0);
       float top = noise(at) * 0.20 + noise(at * 3.1) * 0.07 + noise(at * 9.0) * 0.02 - 0.05 - k * 0.055 - (cameraPosition.y + 6.0) * 0.004;
-      c = mix(c, mix(uWater[1], uWater[0], 0.35 + 0.3 * k), edge(0.0, top - dir.y) * (0.26 + 0.14 * k) * (1.0 - uMurk));
+      c = mix(c, mix(uWater[1], uWater[0], 0.35 + 0.3 * k), edge(0.0, top - dir.y) * (0.26 + 0.14 * k) * feet);
     }
     return c;
   }`
@@ -37,17 +40,14 @@ const backdrop = () => {
     fragmentShader: `${common} ${distant} varying vec3 vDir; void main() {
       vec3 dir = normalize(vDir);
       vec3 c = cameraPosition.y > SURFACE ? skyColor(dir) : distantWater(dir);
-      gl_FragColor = vec4(c * (1.0 + paper()), 1.0 - uMask); ${OUT} }`,
+      gl_FragColor = vec4(c * (1.0 + paper()), 1.0 - 0.5 * uMask); ${OUT} }`,
   })))
   // After everything solid, so hidden water is never painted.
   m.renderOrder = 2
   return m
 }
 
-const surface = () => loose(new Mesh(new PlaneGeometry(900, 900).rotateX(-Math.PI / 2), new ShaderMaterial({
-  side: DoubleSide, ...wired,
-  vertexShader: `varying vec3 vWorld; void main() { vec3 p = position + vec3(cameraPosition.x, ${SURFACE.toFixed(1)}, cameraPosition.z); vWorld = p; ${VIEW} }`,
-  fragmentShader: `${common} ${distant} varying vec3 vWorld;
+const waves = /* glsl */ `
   // Noise with its exact slope, so waves get real facets. The looked-up noise is too coarse for slopes.
   vec4 relief(vec3 x) {
     vec3 i = floor(x), f = fract(x), u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
@@ -57,12 +57,12 @@ const surface = () => loose(new Mesh(new PlaneGeometry(900, 900).rotateX(-Math.P
     return vec4(a + (b - a) * u.x + (c - a) * u.y + (e - a) * u.z + xy * u.x * u.y + yz * u.y * u.z + zx * u.z * u.x + all * u.x * u.y * u.z,
       du * vec3(b - a + xy * u.y + zx * u.z + all * u.y * u.z, c - a + yz * u.z + xy * u.x + all * u.z * u.x, 0.0));
   }
-  // Height and slope of three trains of waves; the small ones fade before they turn into noise.
-  vec3 waves(vec2 q, float d) {
+  // Height and slope of the first few of three trains of waves; the small ones fade before they turn into noise.
+  vec3 waves(vec2 q, float d, int trains) {
     vec3 sum = vec3(0.0);
     vec4 train[3] = vec4[3](vec4(0.10, 0.24, 1.5, 0.3), vec4(0.34, 0.75, 0.46, 0.6), vec4(1.2, 2.5, 0.13 * exp(-d * 0.035), 1.1));
     mat2 turn = mat2(1.0);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < trains; i++) {
       vec4 w = train[i];
       vec2 p = turn * q;
       vec4 n = relief(vec3(p * w.xy + float(i) * 31.0, uTime * w.w));
@@ -70,13 +70,35 @@ const surface = () => loose(new Mesh(new PlaneGeometry(900, 900).rotateX(-Math.P
       turn = mat2(0.88, 0.47, -0.47, 0.88) * turn;
     }
     return sum;
+  }`
+// Rings around the lens, closer together near it, so few points are enough to lift the swell.
+function rings() {
+  const RINGS = 36, SPOKES = 64, position = [], index = []
+  for (let i = 0; i <= RINGS; i++) for (let j = 0; j < SPOKES; j++) {
+    const r = i * 1.5 + 640 * (i / RINGS) ** 6, a = (j / SPOKES) * Math.PI * 2, at = i * SPOKES + j, on = i * SPOKES + (j + 1) % SPOKES
+    position.push(Math.cos(a) * r, 0, Math.sin(a) * r)
+    if (i < RINGS) index.push(at, at + SPOKES, on, on, at + SPOKES, on + SPOKES)
   }
+  return new BufferGeometry().setAttribute('position', new Float32BufferAttribute(position, 3)).setIndex(index)
+}
+const surface = () => loose(new Mesh(rings(), new ShaderMaterial({
+  side: DoubleSide, ...wired,
+  // The widest waves really rise. They lie flat at the lens, so the surface never cuts through it.
+  vertexShader: `${block} ${HASH} ${waves} varying vec3 vWorld; void main() {
+    float d = length(position.xz);
+    // From below the haze hides it past here, and the backdrop paints the same water for much less.
+    if (cameraPosition.y < ${SURFACE.toFixed(1)}) d = min(d, 140.0);
+    vec3 p = vec3(cameraPosition.x, ${SURFACE.toFixed(1)}, cameraPosition.z) + (d > 0.0 ? normalize(position) * d : position);
+    p.y += waves(p.xz, d, 1).x * smoothstep(4.0, 16.0, d) * smoothstep(150.0, 50.0, d);
+    vWorld = p; ${VIEW} }`,
+  fragmentShader: `${common} ${distant} ${waves} varying vec3 vWorld;
   void main() {
     vec3 ray = vWorld - cameraPosition;
     float d = length(ray);
     vec3 dir = ray / d, c;
     vec2 q = vWorld.xz;
-    vec3 wave = waves(q, d);
+    vec3 wave = waves(q, d, 3);
+    float alight = 0.0;
     // Rain: small rings that open and vanish.
     vec2 cell = floor(q * 0.9), at = fract(q * 0.9) - 0.5;
     float drop = fract(uTime * 1.1 + hash(vec3(cell, 4.0)));
@@ -94,6 +116,7 @@ const surface = () => loose(new Mesh(new PlaneGeometry(900, 900).rotateX(-Math.P
       c = mix(c, mix(uSky[0], uSky[1], smoothstep(0.0, 0.6, back.y)), graze * 0.6);
       float crest = wave.x + (noise(vec3(q * vec2(2.2, 5.0), uTime * 0.8)) - 0.5) * 0.5;
       c = mix(c, vec3(0.93, 1.0, 0.97), edge(0.74 - 0.18 * uStorm, crest) * 0.8 * exp(-d * 0.02));
+      alight = edge(0.58, crest) * exp(-d * 0.025);
       // The sun breaks into flecks on the slopes that face it.
       c = mix(c, vec3(1.0, 0.95, 0.85), edge(0.985, dot(back, SUN_AT)) * 0.95 * (1.0 - 0.8 * uStorm));
       c = mix(skyColor(normalize(vec3(dir.x, 0.0, dir.z))), c, exp(-pow(d * 0.007, 1.4)));
@@ -106,15 +129,20 @@ const surface = () => loose(new Mesh(new PlaneGeometry(900, 900).rotateX(-Math.P
       // Folds of the waves draw thin bright lines.
       float fold = 1.0 - abs(wave.x * 1.3 + wave.y * 0.6) * 9.0;
       c = mix(c, sky, edge(0.35, fold) * 0.4 * uSunny * exp(-d * 0.03));
-      c = mix(distantWater(dir), c, exp(-pow(d * 0.02, 1.5)));
+      alight = edge(0.35, fold) * 0.5 * exp(-d * 0.04);
+      // While the lure is the only lamp the distance is dark already: dimmed twice, it drew a line along the horizon.
+      c = mix(distantWater(dir), c * (1.0 - 0.95 * uMurk) + halo(dir, d), exp(-pow(d * 0.02, 1.5)));
     }
-    c = mix(c, uWater[2] * 1.25, 0.6 * edge(0.3, rain)) * (1.0 - 0.95 * uMurk) + halo(normalize(vWorld - cameraPosition), distance(vWorld, cameraPosition));
+    c = mix(c, uWater[2] * 1.25, 0.6 * edge(0.3, rain) * (1.0 - uMurk));
     // Rings and foam where the fish came through.
     float away = distance(vWorld.xz, uSplash.xy) + (noise(vec3(vWorld.xz * 1.6, uTime)) - 0.5) * 0.7, age = uSplash.z;
     float ring = max(1.0 - abs(away - age * 3.4) * 1.6, 1.0 - abs(away - age * 1.9) * 2.4);
     ring = max(ring, 1.0 - away / (1.5 - age * 0.6));
-    c = mix(c, vec3(0.93, 1.0, 0.97), edge(0.35, ring) * step(age, 2.4) * exp(-age * 1.1));
-    gl_FragColor = vec4(c * (1.0 + paper()), 1.0 - uMask); ${OUT} }`,
+    ring = edge(0.35, ring) * step(age, 2.4) * exp(-age * 1.1);
+    c = mix(c, vec3(0.93, 1.0, 0.97), ring);
+    // At night the breaking crests, and whatever the fish touches, shine on their own.
+    alight = uGlow > 0.7 ? max(max(alight * 0.55, ring), stirred(vWorld)) * NIGHT * (1.0 - uMurk) : 0.0;
+    gl_FragColor = vec4((c + SEA_FIRE * alight) * (1.0 + paper()), signal(alight * 0.8, vWorld)); ${OUT} }`,
 })))
 
 // Drops thrown up when the fish breaks the surface. The arc is worked out in the shader.
@@ -174,10 +202,18 @@ function plankton() {
         vec3 p = position + vec3(sin(uTime * 0.3 + position.y), uTime * 0.12, cos(uTime * 0.25 + position.x));
         p.xz += uCarried;
         p = mod(p - cameraPosition, 40.0) - 20.0 + cameraPosition;
+        // The fish pushes them aside, and at night whatever it stirs lights up.
+        float stir = 0.0;
+        for (int i = 0; i < ${WAKES}; i++) {
+          vec3 off = p - uWake[i].xyz;
+          float k = uWake[i].w * smoothstep(2.6, 0.3, length(off));
+          p += normalize(off + 0.001) * k * 0.45;
+          stir = max(stir, k);
+        }
         float d = distance(p, cameraPosition), kind = fract(position.x * 7.3);
         float deep = smoothstep(-8.0, -26.0, p.y);
         float close = 1.0 - smoothstep(1.0, 6.0, distance(p, uFish));
-        vBright = clamp(max(deep, uGlow * uGlow) * 0.9 + close * uGlow * 0.6, 0.0, 1.0);
+        vBright = clamp(max(deep, uGlow * uGlow) * 0.9 + (close * 0.6 + stir) * uGlow, 0.0, 1.0);
         float beat = 0.55 + 0.45 * sin(uTime * (0.6 + kind * 1.6) + position.z * 4.0);
         // Few plain specks in daylight, a crowd of lit ones in the dark.
         float shown = step(kind, 0.3 + 0.7 * vBright);
@@ -292,12 +328,15 @@ function createTrail() {
   const g = new BufferGeometry()
   g.setAttribute('position', new BufferAttribute(vert, 3))
   g.setAttribute('uv', new BufferAttribute(info, 2))
+  // How much each point is seen from the side: 0 when the ribbon runs straight at the lens.
+  const aside = new BufferAttribute(new Float32Array(N * 2), 1)
+  g.setAttribute('aSide', aside)
   g.setIndex(index)
   const uSpeed = { value: 0 }
   const mesh = loose(new Mesh(g, new ShaderMaterial({
     transparent: true, depthWrite: false, side: DoubleSide, ...wired, uniforms: { ...wired.uniforms, uSpeed },
-    vertexShader: `varying vec2 vUv; varying vec3 vWorld; void main() { vUv = uv; vec3 p = position; vWorld = p; ${VIEW} }`,
-    fragmentShader: `${common} uniform float uSpeed; varying vec2 vUv; varying vec3 vWorld; void main() {
+    vertexShader: `attribute float aSide; varying float vSide; varying vec2 vUv; varying vec3 vWorld; void main() { vUv = uv; vSide = aSide; vec3 p = position; vWorld = p; ${VIEW} }`,
+    fragmentShader: `${common} uniform float uSpeed; varying float vSide; varying vec2 vUv; varying vec3 vWorld; void main() {
       if (vWorld.y > ${SURFACE.toFixed(1)}) discard;
       float across = 1.0 - abs(vUv.y * 2.0 - 1.0);
       // Dry brush: solid at the tail, splitting into separate hairs as the paint runs out.
@@ -305,6 +344,8 @@ function createTrail() {
       float body = edge(0.18 + vUv.x * 0.62, across * 0.35 + hair * 0.65) * smoothstep(0.0, 0.3, across);
       float dark = max(max(smoothstep(-6.0, -24.0, vWorld.y), uGlow), caveDark(vWorld));
       float a = body * 0.75 * (1.0 - vUv.x) * smoothstep(0.0, 0.05, vUv.x) * uSpeed * (0.35 + 0.65 * dark);
+      // Seen lengthwise, as from the lens that follows, it would be a beam that hides the reef.
+      a *= mix(0.3, 1.0, vSide);
       gl_FragColor = vec4(mix(uPlankton, vec3(1.0), 0.25 * across), clamp(a * 0.9, 0.0, 0.85)); ${OUT} }`,
   })))
   const along = new Vector3(), across = new Vector3(), look = new Vector3()
@@ -319,11 +360,14 @@ function createTrail() {
     for (let i = 0; i < N; i++) {
       along.copy(past[Math.max(0, i - 1)]).sub(past[Math.min(N - 1, i + 1)])
       across.crossVectors(along, look.copy(eye).sub(past[i]))
+      const side = across.length() / Math.max(1e-6, along.length() * look.length())
+      aside.setX(i * 2, side)
+      aside.setX(i * 2 + 1, side)
       if (across.lengthSq() > 1e-9) across.normalize().multiplyScalar(0.26 * (1 - (i / N) * 0.6))
       look.copy(past[i]).add(across).toArray(vert, i * 6)
       look.copy(past[i]).sub(across).toArray(vert, i * 6 + 3)
     }
-    g.attributes.position.needsUpdate = true
+    g.attributes.position.needsUpdate = aside.needsUpdate = true
   }
   return { mesh, update }
 }
@@ -372,8 +416,8 @@ function createStream() {
 export function createSea() {
   const group = new Group()
   const bubbles = createBubbles(), trail = createTrail(), dust = createDust(), stream = createStream()
-  const specks = plankton()
-  group.add(backdrop(), surface(), rays(), stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray())
+  const specks = plankton(), beams = rays()
+  group.add(backdrop(), surface(), beams, stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray())
   // One more splash for each dolphin.
   const spouts = Array.from({ length: 4 }, () => ({ value: new Vector3(0, 0, 99) }))
   group.add(...spouts.map(spray))
@@ -381,12 +425,16 @@ export function createSea() {
   let clock = 0, slot = 0, puff = 0
   return {
     group,
-    crowd: (share) => specks.geometry.setDrawRange(0, Math.round(2200 * share)),
+    // Where the halo is on, the light in the water is worked out for real, see light.js. The painted rays stand in for it elsewhere.
+    tend({ specks: share, halo }) {
+      specks.geometry.setDrawRange(0, Math.round(2200 * share))
+      beams.visible = !halo
+    },
     splash(p) { shared.uSplash.value.set(p.x, p.z, 0) },
     spout(i, p) { spouts[i].value.set(p.x, p.z, 0) },
     burst: (p) => bubbles.emit(p, 150, 5, 0.5),
     bubble: (p) => bubbles.emit(p, 3, 0.5, 0.3),
-    update(dt, swim, forward, eye) {
+    update(dt, swim, forward, eye, stern) {
       const speed = swim.vel.length()
       // One swell for the whole sea, so plants, specks, bubbles and animals lean together.
       const t = shared.uTime.value, way = 0.7 + 0.6 * Math.sin(t * 0.05)
@@ -397,7 +445,7 @@ export function createSea() {
       shared.uFish.value.copy(swim.pos)
       shared.uSplash.value.z += dt
       for (const s of spouts) s.value.z += dt
-      tail.copy(swim.pos).addScaledVector(forward, -1.25)
+      tail.copy(swim.pos).addScaledVector(forward, -stern)
       trail.update(tail, speed, eye)
       stream.update(dt)
       bubbles.update(dt, eye)

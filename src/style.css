@@ -6,10 +6,16 @@
   --right: max(1.5rem, env(safe-area-inset-right));
   --top: max(1.5rem, env(safe-area-inset-top));
   --bottom: max(1.5rem, env(safe-area-inset-bottom));
+  --map: 11rem;
 }
 * { box-sizing: border-box; margin: 0; }
+/* An iPhone held sideways enlarges text by itself unless told not to. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; background: #12707A; }
 body { font: 400 1.0625rem/1.4 'Atkinson Hyperlegible', sans-serif; color: var(--ink); }
+/* Fingers scroll here but never enlarge the page: under water the sea takes every touch, so nothing could shrink it back.
+   Every element, because Safari starts over at each scroll box. The page with every project keeps its zoom. */
+:where(body:not(.flat), body:not(.flat) *) { touch-action: pan-x pan-y; }
 #sea { display: block; width: 100%; height: 100%; touch-action: none; }
 .under #sea { cursor: grab; }
 .under #sea:active { cursor: grabbing; }
@@ -35,12 +41,23 @@ kbd {
 
 /* Loading: the sea rises to the top of the screen. If the script never comes, it steps aside by itself. */
 .loader { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #E4F4EA; transition: opacity .5s .45s, visibility 0s 1s; animation: give-up 0s 30s forwards; }
-.loader.done { opacity: 0; visibility: hidden; }
+.loader.done { opacity: 0; visibility: hidden; pointer-events: none; }
 @keyframes give-up { to { visibility: hidden; } }
-body:has(.loader:not(.done)) :is(.intro, .tools) { visibility: hidden; }
-.loader p { position: absolute; z-index: 1; left: 50%; bottom: calc(var(--bottom) + 2rem); translate: -50% 0; width: max-content; padding: .7rem 1.3rem .8rem; font: 400 1.6rem/1.2 'Bagel Fat One', sans-serif; color: var(--foam); background: var(--ink); border-radius: 1.4rem 1.1rem 1.6rem 1rem; }
+body:has(.loader:not(.done)) :is(.intro, .tools) { visibility: hidden; animation: take-over 0s 30s forwards; }
+@keyframes take-over { to { visibility: visible; } }
+/* Without scripts nobody can dive, but the link to the projects still works. */
+@media (scripting: none) {
+  .loader, .intro button, .quiet { display: none; }
+  body:has(.loader:not(.done)) .intro { visibility: visible; }
+}
+/* Side by side, or one above the other where the screen is narrow. */
+.wait { position: absolute; z-index: 1; inset: auto var(--right) calc(var(--bottom) + 1rem) var(--left); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .7rem; }
+.wait p { padding: .7rem 1.3rem .8rem; font: 400 1.6rem/1.2 'Bagel Fat One', sans-serif; color: var(--foam); background: var(--ink); border-radius: 1.4rem 1.1rem 1.6rem 1rem; }
+.wait a { text-decoration: none; }
 .loader b { display: inline-block; min-width: 3.4ch; font-weight: 400; text-align: right; color: #8FE0CF; }
-.water { position: absolute; inset: 0; background: linear-gradient(#12707A, #0B2A45); transform: translateY(calc(100% - var(--level, 0) * (100% + 6rem))); transition: transform .5s cubic-bezier(.3, .7, .4, 1); }
+/* It starts deep enough to cover the text, so the fish never swims behind it, and stops exactly at the top: any higher and
+   the bottom edge comes into view, which on a phone held sideways was a quarter of the screen. */
+.water { position: absolute; inset: 0; background: linear-gradient(#12707A, #0B2A45); transform: translateY(calc((1 - var(--level, 0)) * (100% - var(--bottom) - 8.8rem))); transition: transform .5s cubic-bezier(.3, .7, .4, 1); }
 .wave { position: absolute; left: 0; bottom: 100%; width: max(200%, 100rem); height: 4rem; animation: drift 7s linear infinite; }
 .wave + .wave { bottom: calc(100% - 2px); height: 2.8rem; animation: drift 4.5s linear infinite reverse; }
 @keyframes drift { to { transform: translateX(-50%); } }
@@ -74,21 +91,21 @@ body:has(.loader:not(.done)) :is(.intro, .tools) { visibility: hidden; }
   background: var(--ink); border-radius: 1rem .85rem 1.1rem .8rem; text-wrap: balance;
 }
 .intro div { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.75rem; }
-.intro button {
+.intro :is(button, a) {
   padding: .85rem 1.8rem 1rem;
   font: 400 1.5rem/1 'Bagel Fat One', sans-serif;
-  color: var(--ink); background: var(--yellow);
+  color: var(--ink); background: var(--yellow); text-decoration: none;
   border: 0; border-radius: 1.3rem 1.1rem 1.5rem 1rem;
   cursor: pointer; pointer-events: auto;
   transition: transform .15s;
 }
 .intro .all-work { background: var(--foam); }
-.intro button:hover { transform: translateY(-2px); }
-.intro button:active { transform: translateY(2px); }
+.intro :is(button, a):hover { transform: translateY(-2px); }
+.intro :is(button, a):active { transform: translateY(2px); }
 :focus-visible { outline: 3px solid var(--foam); outline-offset: 4px; }
 #sea:focus { outline: none; }
 .under .intro { opacity: 0; visibility: hidden; }
-@media (prefers-reduced-motion: reduce) { .intro button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .intro :is(button, a) { transition: none; } }
 
 .speech {
   position: fixed; left: 50%; bottom: calc(clamp(1.5rem, 6vh, 4rem) + 4.5rem); translate: -50% 0;
@@ -103,12 +120,13 @@ body:has(.loader:not(.done)) :is(.intro, .tools) { visibility: hidden; }
 .reading #sea { filter: blur(14px) saturate(.85); transform: scale(1.04); }
 .reading :is(.card, .speech, .prompt, .tools, .chart, .thumbs) { visibility: hidden; }
 
-.tools { position: fixed; left: var(--left); top: var(--top); display: flex; gap: .6rem; }
-.tools :is(button, a), .prompt, .close, .quiet {
+/* What does not fit beside the map goes to a second row. */
+.tools { position: fixed; left: var(--left); top: var(--top); display: flex; flex-wrap: wrap; gap: .6rem; max-width: calc(100vw - var(--left) - var(--right) - var(--map) - .6rem); }
+.tools :is(button, a), .wait a, .prompt, .close, .quiet {
   font: 700 1.0625rem/1 'Atkinson Hyperlegible', sans-serif; color: var(--ink); background: var(--foam);
   border: 0; border-radius: 1rem .85rem 1.1rem .8rem; padding: .8rem 1.1rem; cursor: pointer;
 }
-body:not(.under) #photo, .more { display: none; }
+body:not(.under) :is(#photo, #fish), .more { display: none; }
 .photo { position: fixed; left: 50%; bottom: var(--bottom); translate: -50% 0; display: none; flex-wrap: wrap; justify-content: center; gap: .6rem; width: max-content; max-width: calc(100vw - 2rem); }
 .shooting .photo { display: flex; }
 .photo p { position: absolute; left: 50%; bottom: calc(100% + .6rem); translate: -50% 0; width: max-content; max-width: calc(100vw - 2rem); text-align: center; text-wrap: balance; padding: .5rem 1rem .6rem; background: var(--ink); color: var(--foam); border-radius: 1rem .85rem 1.1rem .8rem; }
@@ -118,13 +136,13 @@ body:not(.under) #photo, .more { display: none; }
 .photo .shoot:hover { background: #FFD456; }
 .shooting :is(.card, .speech, .prompt, .tools, .chart, .thumbs) { visibility: hidden !important; transition: none; }
 .tools :is(button, a) { text-decoration: none; }
-.tools :is(button, a):hover, .close:hover, .quiet:hover { background: #fff; }
+.tools :is(button, a):hover, .wait a:hover, .close:hover, .quiet:hover { background: #fff; }
 /* Dark against the pale sky, light under water. */
 body:not(.under) .tools :is(button, a):not(:hover) { color: var(--foam); background: var(--ink); }
 .chart { position: fixed; right: var(--right); top: var(--top); text-align: right; opacity: 0; transition: opacity .5s; pointer-events: none; }
 .under .chart { opacity: 1; }
 /* A porthole over the painted chart. */
-.map { position: relative; display: block; width: 11rem; height: 11rem; margin-left: auto; padding: 0; cursor: pointer; border: .4rem solid var(--foam); border-radius: 50% 48% 51% 49%; background: #114866; outline: 2px solid var(--ink); outline-offset: -.5rem; }
+.map { position: relative; display: block; width: var(--map); height: var(--map); margin-left: auto; padding: 0; cursor: pointer; border: .4rem solid var(--foam); border-radius: 50% 48% 51% 49%; background: #114866; outline: 2px solid var(--ink); outline-offset: -.5rem; }
 .map:focus-visible { outline: 3px solid var(--foam); outline-offset: 4px; }
 .under .map { pointer-events: auto; }
 #map { display: block; width: 100%; height: 100%; border-radius: inherit; }
@@ -170,7 +188,8 @@ dialog p, dialog dd { max-width: 62ch; }
 .shot .quiet:hover { background: #fff; }
 /* The drawing of how it works: boxes joined by arrows, on the same dark ground as the picture. */
 .plan { align-self: stretch; padding: 1.5rem 1.4rem 1.8rem; background: var(--ink); color: var(--foam); font-size: 1.0625rem; line-height: 1.35; }
-.plan figcaption { font: 400 1.5rem/1.15 'Bagel Fat One', sans-serif; margin-bottom: 1rem; }
+.plan summary { font: 400 1.5rem/1.15 'Bagel Fat One', sans-serif; cursor: pointer; outline-color: var(--foam); }
+.plan[open] summary { margin-bottom: 1rem; }
 .plan ol { list-style: none; padding: 0; display: grid; gap: 2.1rem; }
 .plan li { position: relative; display: flex; flex-wrap: wrap; gap: .7rem; }
 .plan li > div { flex: 1 1 8.6rem; min-width: 0; padding: .7rem .9rem .8rem; color: var(--ink); background: var(--foam); border-radius: 1rem .85rem 1.1rem .8rem; }
@@ -199,10 +218,18 @@ dialog .atlas { display: grid; grid-template-columns: auto 1fr; gap: 2.5rem; pad
 .atlas canvas { display: block; height: calc(100dvh - 6.2rem); max-height: 46rem; border-radius: 1.4rem 1.1rem 1.6rem 1rem; }
 .atlas h2 { padding: 1rem 5.5rem 0 0; }
 .atlas p { margin-top: .8rem; }
-.atlas ol { list-style: none; padding: 0; margin-top: 1.4rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: .55rem 1.5rem; }
+.atlas ol { list-style: none; padding: 0; margin-top: 1rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0 1.5rem; }
 .atlas li { display: flex; align-items: center; gap: .7rem; }
+.atlas button { display: flex; align-items: center; gap: .7rem; padding: .4rem 0; border: 0; font: inherit; text-align: left; color: inherit; background: none; cursor: pointer; }
+.atlas button:hover { text-decoration: underline; text-underline-offset: .2em; }
 .atlas b { flex: none; width: 1.9rem; height: 1.9rem; border-radius: 50%; display: grid; place-items: center; font-size: 1rem; line-height: 1; color: #fff; }
 .atlas small { font-size: 1rem; color: #2F6B4B; }
+
+.fishes { list-style: none; padding: 0; margin-top: 1.4rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: 1rem .4rem; }
+.fishes button { display: grid; align-content: start; gap: .6rem; width: 100%; height: 100%; padding: .5rem .3rem .9rem; border: 0; font: inherit; font-size: 1rem; font-weight: 700; color: inherit; background: none; border-radius: 1.4rem 1.1rem 1.6rem 1rem; cursor: pointer; }
+.fishes button:hover { background: #C9E3DA; }
+.fishes button[aria-pressed='true'] { background: var(--yellow); }
+.fishes canvas { width: 100%; border-radius: 1.1rem .9rem 1.3rem .8rem; }
 
 .paper { width: min(42rem, calc(100vw - 2rem)); font-size: 1.25rem; }
 .letter { padding: 2.6rem 2.8rem 3rem; }
@@ -236,7 +263,15 @@ dialog.secret::backdrop { background: none; }
 .about { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: 1.8rem 2.5rem; }
 .about h2 { grid-column: 1 / -1; }
 .contacts ul { padding: 0; list-style: none; margin: 1.2rem 0; display: grid; gap: .5rem; font-size: 1.25rem; overflow-wrap: anywhere; }
-.flat :is(#sea, .intro, .tools, .chart, .card, .close, .thumbs) { display: none; }
+.flat :is(#sea, .intro, .tools, .chart, .card, button.close, .thumbs) { display: none; }
+/* The page with every project: the same card, but the page itself scrolls. */
+/* Visible at every step: a scroll box with nothing to scroll holds the wheel and the finger. */
+html:has(main > dialog), body:has(> main > dialog) { height: auto; overflow: visible; }
+main > dialog[open] { position: static; max-height: none; margin-block: 1rem; overflow: visible; }
+main > dialog .body { overflow: visible; }
+a.close { width: fit-content; text-decoration: none; }
+/* Behind this card there is only a blank sheet. */
+.lost .close { display: none; }
 
 /* Thumb controls */
 .thumbs, .got-it, .card .by-touch, .touch .by-keys, .touch :is(.prompt, .map) kbd { display: none; }
@@ -245,7 +280,7 @@ dialog.secret::backdrop { background: none; }
 .touch .got-it {
   position: absolute; right: .35rem; top: .35rem; display: block; width: 2.75rem; height: 2.75rem; padding: 0;
   font: 700 1.75rem/1 'Atkinson Hyperlegible', sans-serif; color: var(--ink); background: none; border: 0; border-radius: 1rem;
-  pointer-events: auto; cursor: pointer; touch-action: manipulation; outline-color: var(--ink); outline-offset: -4px;
+  pointer-events: auto; cursor: pointer; outline-color: var(--ink); outline-offset: -4px;
 }
 .touch .by-touch div { grid-template-columns: 9.5rem 1fr; }
 .touch :is(.thumbs, .tools, .prompt) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
@@ -275,8 +310,8 @@ dialog.secret::backdrop { background: none; }
   :root {
     --left: max(1rem, env(safe-area-inset-left)); --right: max(1rem, env(safe-area-inset-right));
     --top: max(1rem, env(safe-area-inset-top)); --bottom: max(1rem, env(safe-area-inset-bottom));
+    --map: 7.5rem;
   }
-  .map { width: 7.5rem; height: 7.5rem; }
   .speech, .prompt { font-size: 1.125rem; }
   .card { padding: .9rem 1.1rem 1rem; }
   .card h2 { font-size: 1.35rem; margin-bottom: .5rem; }
@@ -284,7 +319,7 @@ dialog.secret::backdrop { background: none; }
 @media (max-width: 40rem) {
   .tools { flex-direction: column; align-items: flex-start; z-index: 1; }
   .under .more { display: block; }
-  .under .tools:not(.open) :is(#sound, #photo, a) { display: none; }
+  .under .tools:not(.open) :is(#sound, #photo, #fish, a) { display: none; }
   .touch .card { top: calc(var(--top) + 8.75rem); }
   .tools.open ~ .card { visibility: hidden; transition: none; }
   .touch .prompt { bottom: calc(var(--bottom) + 9.75rem); }
@@ -292,6 +327,8 @@ dialog.secret::backdrop { background: none; }
   #keys:not(:empty) { max-width: 10rem; }
 }
 @media (max-height: 32rem) {
+  /* A column would cover the stick. */
+  .tools { flex-direction: row; }
   .touch .card { left: 50%; translate: -50% 0; top: calc(var(--top) + 3.6rem); }
   .speech { bottom: calc(var(--bottom) + 4rem); max-width: min(34rem, calc(100vw - 27rem)); }
   .prompt { bottom: var(--bottom); }
