@@ -190,7 +190,7 @@ export const common = /* glsl */ `
   // Looked up instead of computed: it runs a dozen times per pixel.
   float noise(vec3 x) {
     vec3 i = floor(x), f = fract(x);
-    return texture(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0).r;
+    return textureLod(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0, 0.0).r;
   }
   // Paper tooth: fixed to the screen, like paint on one sheet. With the bloom it goes on at the end, once per pixel.
   float paper() {
