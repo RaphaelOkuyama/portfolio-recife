@@ -11,7 +11,7 @@ import { t as say } from './lang.js'
 import { createName } from './name.js'
 import { createFlat, createHeart, createPlanets } from './relics.js'
 import { build, lathe, piece as part, sweep } from './shapes.js'
-import { arches, cave, caveRing, colliders, DEN, floor, inShip, NAME_Z, pathX, random, SHIP, ship, WIDE } from './world.js'
+import { arches, cave, caveRing, colliders, DEN, floor, inShip, NAME_Z, NOTES, random, SHIP, ship, WIDE } from './world.js'
 
 const { lerp } = MathUtils
 const rand = random(43)
@@ -358,8 +358,7 @@ export function createWreck() {
   for (const x of [-1, 0, 1]) colliders.push({ c: machine.mesh.localToWorld(V(x, -0.1, 0)), r: 1.15, small: true })
   add('predictiq', 'project', machine.mesh.position, 5.5, say('Abrir PredictIQ', 'Open PredictIQ'))
 
-  const notes = [['agora', pathX(15 * WIDE) - 3.6, 15 * WIDE], ['antes', pathX(41 * WIDE) + 3.6, 41 * WIDE], ['fora', pathX(76 * WIDE) + 4, 76 * WIDE], ['busca', -7 * WIDE, 136 * WIDE], ['habilidades', -39 * WIDE, 60 * WIDE]]
-  for (const [id, x, z] of notes) {
+  for (const [id, x, z] of NOTES) {
     const mesh = createBottle()
     mesh.position.copy(onFloor(x, z, 1.5))
     mesh.rotation.z = 0.5
