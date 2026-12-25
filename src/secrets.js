@@ -204,9 +204,20 @@ function createWriting() {
   return [mesh, far]
 }
 
+// What stands out of the sand of a shape already in its place. The statue is sunk to its lips: more than half of it would be drawn for nobody.
+function unburied(g, place) {
+  const { position } = g.attributes, under = new Uint8Array(position.count), p = V(0, 0, 0), index = []
+  place.updateWorldMatrix(true, false)
+  for (let i = 0; i < under.length; i++) under[i] = p.fromBufferAttribute(position, i).applyMatrix4(place.matrixWorld).y < floor(p.x, p.z) - 0.25
+  for (let i = 0, all = g.index.array; i < all.length; i += 3) if (!under[all[i]] || !under[all[i + 1]] || !under[all[i + 2]]) index.push(all[i], all[i + 1], all[i + 2])
+  const out = new BufferGeometry()
+  Object.assign(out.attributes, g.attributes)
+  return out.setIndex(index)
+}
+
 // arm: brings the shapes of sculpt.bin. Without them the face of the statue is missing and the rest works.
 export function createSecrets() {
   const group = new Group(), oyster = createOyster(), writing = createWriting(), statue = createStatue()
   group.add(oyster.group, ...writing, statue.group)
-  return { group, update: oyster.update, arm: (sculpt) => statue.face.add(new Mesh(sculpt.head, marble(true))) }
+  return { group, update: oyster.update, arm: (sculpt) => statue.face.add(new Mesh(unburied(sculpt.head, statue.face), marble(true))) }
 }

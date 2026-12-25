@@ -645,7 +645,7 @@ export function cullPlants(camera, detail, landmarks = []) {
   for (const { mesh, far, all, balls, near: swap, reach, light, extra, kept } of plants) {
     // Weak devices draw every other blade.
     const step = light && detail < 0.7 ? 2 : 1, end = reach * detail
-    const near = { mesh, out: mesh.instanceMatrix.array, n: 0 }, distant = far && { mesh: far, out: far.instanceMatrix.array, n: 0 }
+    const near = { mesh, out: mesh.instanceMatrix.array, n: 0, d: end }, distant = far && { mesh: far, out: far.instanceMatrix.array, n: 0, d: end }
     search: for (let i = 0; i < balls.length / 4; i += step) {
       const bx = balls[i * 4], by = balls[i * 4 + 1], bz = balls[i * 4 + 2], r = balls[i * 4 + 3]
       if (!r) continue
@@ -653,6 +653,7 @@ export function cullPlants(camera, detail, landmarks = []) {
       if (grown <= 0) continue
       for (const { normal: f, constant } of faces) if (f.x * bx + f.y * by + f.z * bz + constant < -r - 0.5 - d * 0.03) continue search
       const to = distant && d > swap ? distant : near, a = i * 16, b = to.n++ * 16
+      if (d < to.d) to.d = d
       for (let k = 0; k < 16; k++) to.out[b + k] = all[a + k] * (k < 12 ? grown : 1)
       if (extra) for (let k = 0; k < 4; k++) extra.array[b / 4 + k] = kept[i * 4 + k]
     }
@@ -661,6 +662,7 @@ export function cullPlants(camera, detail, landmarks = []) {
       if (!to) continue
       to.mesh.count = to.n
       to.mesh.visible = to.n > 0
+      to.mesh.userData.near = to.d
       to.mesh.instanceMatrix.clearUpdateRanges()
       to.mesh.instanceMatrix.addUpdateRange(0, to.n * 16)
       to.mesh.instanceMatrix.needsUpdate = true
@@ -944,6 +946,7 @@ const CRAG = /* glsl */ `${SOFT}
     return vec4(mix(c, mix(body, body * 0.45, mouth), on), on * shade * (1.0 - 0.6 * mouth));
   }`
 const stone = () => gouache({
+  side: FrontSide,
   head: CRAG,
   fixed: GROWTH,
   paint: /* glsl */ `
@@ -1015,6 +1018,7 @@ function sand() {
   g.computeVertexNormals()
   g.deleteAttribute('uv')
   const look = (move) => gouache({
+    side: FrontSide,
     uniforms: bed, vertexHead: `${BED} varying vec2 vTile;`, move: `${move} vTile = tileAt(p);`, head: `${BED} varying vec2 vTile; ${CRAG}`,
     fixed: { uTone: tones('sand'), ...GROWTH },
     paint: /* glsl */ `
@@ -1130,7 +1134,7 @@ function caveRock() {
       pos.push(p.x, p.y, p.z)
       if (i < wall.length - 1) {
         const q = i * SIDES + j, w = i * SIDES + ((j + 1) % SIDES)
-        index.push(q, q + SIDES, w, w, q + SIDES, w + SIDES)
+        index.push(q, w, q + SIDES, w, w + SIDES, q + SIDES)
       }
     }
   })
