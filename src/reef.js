@@ -258,13 +258,23 @@ const lantern = () => mergeGeometries(Array.from({ length: 6 }, (_, i) => {
     ...[0.5, 0.68, 0.85, 1].map((t, k) => { const p = at(t), r = 0.07 + 0.05 * t, s = k % 2 ? 0.1 : -0.1; return withGrow(new SphereGeometry(r, 9, 6).scale(1, 1.35, 1).translate(p.x + (t < 1 ? s : 0), p.y, p.z + (t < 1 ? s * 0.6 : 0)), () => 1) }),
   ])
 }))
-// Giant tube worms, white tubes with a red plume, crowded around the warm chimneys.
+// Giant tube worms, white tubes with a red plume that draws back when someone comes near, crowded around the warm chimneys.
+// aMark: the middle of the tube each point belongs to.
 const tubes = () => mergeGeometries(Array.from({ length: 9 }, (_, i) => {
   const a = i * 2.4, d = 0.17 * Math.sqrt(i), h = among(1, 2.4) * (1 - d * 0.5), x = Math.cos(a) * d, z = Math.sin(a) * d
-  return mergeGeometries([
-    sweep([V(x, -0.2, z), V(x * 1.5, h * 0.55, z * 1.5), V(x * 1.9, h, z * 1.9)], (t) => 0.075 + t * 0.025, 7, 0, 0.6),
-    sweep([V(x * 1.9, h, z * 1.9), V(x * 2.05, h + 0.1, z * 2.05), V(x * 2.2, h + 0.24, z * 2.2), V(x * 2.4, h + 0.4, z * 2.4)], (t) => 0.07 + 0.065 * Math.sin(t * 2.6), 8, 0.8, 1, 3),
-  ])
+  const top = V(x * 1.9, h, z * 1.9), way = V(x * 0.9, 1, z * 0.9).normalize(), pos = [], grow = [], look = []
+  // Three feathers around one stalk.
+  for (let k = 0; k < 48; k++) {
+    const side = V(Math.cos(i + (k % 3) * 2.1), 0, Math.sin(i + (k % 3) * 2.1)).cross(way).normalize().multiplyScalar(k % 2 ? 1 : -1)
+    const t = Math.floor(k / 6) / 8, reach = 0.25 * Math.sin(Math.PI * (0.18 + t * 0.78)), root = top.clone().addScaledVector(way, t * 0.52 - 0.04)
+    const out = side.clone().addScaledVector(way, 0.5).normalize().toArray()
+    pos.push(...root.toArray(), ...root.clone().addScaledVector(way, 0.1).toArray(), ...root.clone().addScaledVector(side, reach).addScaledVector(way, 0.05 + reach * 0.8).toArray())
+    grow.push(0.8, 0.8, 1)
+    look.push(...out, ...out, ...out)
+  }
+  const plume = build(pos, grow, grow.map((_, k) => k)).setAttribute('normal', new Float32BufferAttribute(look, 3))
+  const g = mergeGeometries([sweep([V(x, -0.2, z), V(x * 1.3, h * 0.35, z * 1.3), V(x * 1.6, h * 0.7, z * 1.6), top.clone().addScaledVector(way, -0.07), top], (t) => 0.07 + t * 0.02 + (t === 1 ? 0.035 : 0), 7, 0, 0.6), plume])
+  return g.setAttribute('aMark', new Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [top.x, top.z]).flat(), 2))
 }))
 // Glass sponge: a vase of lace.
 const glass = () => mergeGeometries(Array.from({ length: 3 }, (_, i) => {
@@ -317,7 +327,13 @@ const KINDS = {
   pillars: { far: 0.24, make: pillars, n: 60, patch: [2, 3], size: [0.8, 1.7], solid: [0.8, 0.6], paint: () => painted('lagoon', 'foam', { lit: '#5FE0FF', kin: ['lime', 0.45], tipAt: 0.93, extra: 'light += 0.2 * edge(0.6, noise(vObj * 12.0)) - 0.06;' }) },
   rubble: { far: 0.09, make: rubble, n: 420, patch: [5, 4.5], sandy: true, light: true, size: [0.7, 1.7], paint: () => painted('sand', 'foam', { lit: '#3C6F8C', kin: ['anemone', 0.3], tipAt: 2 }) },
   lantern: { far: 0.17, make: lantern, n: 0, deep: 120, patch: [4, 2.4], size: [0.8, 1.6], paint: () => painted('whale', 'jelly', { lit: '#58E6FF', kin: ['wine', 0.3], deep: true, flex: 0.3, tipAt: 0.8 }) },
-  tubes: { leafy: true, far: 0.16, make: tubes, n: 0, deep: 64, patch: [5, 2.6], warm: true, size: [0.7, 1.35], paint: () => painted('foam', 'ruby', { lit: '#FF3B52', deep: true, flex: 0.12, tipAt: 0.7, where: 'tip * 0.55' }) },
+  tubes: { leafy: true, far: 0.16, make: tubes, n: 0, deep: 64, patch: [5, 2.6], warm: true, size: [0.7, 1.35], paint: () => painted('foam', 'ruby', { lit: '#FF3B52', deep: true, flex: 0.12, tipAt: 0.7, where: 'tip * (0.15 + 2.2 * max(0.0, vGrow - 0.8))',
+    vertexHead: 'attribute vec2 aMark;',
+    move: `float shy = step(0.7, aGrow) * (1.0 - smoothstep(1.7, 3.4, distance(instanceMatrix[3].xyz, uFish)));
+      p.xz = mix(p.xz, aMark, shy * 0.75) + (1.0 - shy) * max(0.0, aGrow - 0.8) * 0.3 * vec2(sin(uTime * 1.3 + p.x * 9.0), cos(uTime * 1.1 + p.z * 9.0));
+      p.y -= shy * 0.42;`,
+    // Rings where the tube grew, and barbs that pale toward their ends.
+    extra: 'light -= 0.14 * (1.0 - edge(0.1, abs(fract(vObj.y * 5.0 + noise(vObj * 6.0) * 0.6) - 0.5))) * step(vGrow, 0.65); light += 1.1 * max(0.0, vGrow - 0.8) - 0.1 * step(0.7, vGrow);' }) },
   glass: { leafy: true, make: glass, n: 0, deep: 64, patch: [3, 2.2], size: [0.8, 1.7], paint: () => painted('jelly', 'foam', { lit: '#8FD8FF', deep: true, tipAt: 0.94, where: 'max(tip, 0.16)', extra: `
     vec2 lace = fract(vec2(atan(vNormalW.x, vNormalW.z) * 3.5 + vObj.y * 4.0, atan(vNormalW.x, vNormalW.z) * 3.5 - vObj.y * 4.0)) - 0.5;
     if (max(abs(lace.x), abs(lace.y)) < 0.3 && vGrow < 0.93) discard;` }) },
