@@ -558,9 +558,11 @@ function onDeck(out, room) {
     if (Math.abs(z - 7) > room + 0.3 && Math.hypot(x, z - 10) > room + 0.9 && ship.hatches.every(([a, b]) => Math.hypot(x - a, z - b) > room + 2.2) && ship.finds.every(([a, , b]) => Math.hypot(x - a, z - b) > room + 1)) return inShip(x, y, z, out)
   }
 }
-// extra: a per-instance attribute of four numbers that has to move along with its instance.
-export const thin = (mesh, radius, reach, extra = null, light = true) =>
-  plant(mesh, new Sphere(new Vector3(), radius), { reach, light, extra, kept: extra?.array.slice() })
+// extra: a per-instance attribute of four numbers that has to move along with its instance. more: a lighter crowd and where it takes over.
+export const thin = (mesh, radius, reach, extra = null, light = true, more) =>
+  plant(mesh, new Sphere(new Vector3(), radius), { reach, light, extra, kept: extra?.array.slice(), ...more })
+// The same crowd in a lighter shape, drawn after the near ones, so what they hide is never painted.
+export const afar = (mesh, shape) => Object.assign(new InstancedMesh(shape, mesh.material, mesh.instanceMatrix.count), { count: 0, frustumCulled: false, renderOrder: 0.5, name: `${mesh.name}, far` })
 
 // The octopus keeps its doorstep clear, and nothing hides the statue, the pearl or the cleaning station.
 const kept = (x, z) => Math.hypot(x - DEN.x, z - DEN.z) > 5.4 && Math.hypot(x - STATION.x, z - STATION.z) > 2.4 &&
@@ -756,9 +758,7 @@ function scatter(group) {
     mesh.geometry.computeBoundingSphere()
     let far = null
     if (kind.far) {
-      far = new InstancedMesh(kind.far.call ? kind.far(mesh.geometry) : coarse(mesh.geometry, kind.far), mesh.material, mesh.count)
-      // After the near ones, so what they hide is never painted.
-      Object.assign(far, { count: 0, frustumCulled: false, renderOrder: 0.5, name: `${name}, far` })
+      far = afar(mesh, kind.far.call ? kind.far(mesh.geometry) : coarse(mesh.geometry, kind.far))
       group.add(far)
     }
     plant(mesh, mesh.geometry.boundingSphere, { far, near: kind.near ?? (kind.light ? SMALL : FAR), reach: kind.reach ?? (kind.light ? 90 : 120), light: kind.light })
