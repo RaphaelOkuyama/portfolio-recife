@@ -70,19 +70,37 @@ function sponges() {
   }
   return mergeGeometries(parts)
 }
-function plate(low, wide, turn) {
-  const g = lathe([[0.32, -0.3], [0.2, 0.4], [0.3, 0.8], [1.1, 1.05], [1.75, 1.18], [1.8, 1.25], [1.7, 1.28], [0.9, 1.2], [0, 1.16]], 40)
-  const p = g.attributes.position
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z), a = Math.atan2(z, x) + turn
-    const k = (1 + 0.1 * Math.sin(a * 5) * r * 0.6 + 0.05 * Math.sin(a * 13) * r * 0.6) * wide
-    p.setXYZ(i, x * k, p.getY(i) * lerp(1, wide, 0.4) + Math.sin(a * 3) * r * r * 0.03 + low, z * k)
+// Table coral: a short trunk opens into a shelf, scalloped where its branches end, with little fingers all over the top.
+// fingers: how many; without them it is the lighter one, for afar. aMark: where on its shelf a point is, in parts of the radius.
+function shelf(low, wide, turn, fingers) {
+  const LOBES = 13, SIDES = 5, A = LOBES * (fingers ? (wide < 1 ? 3 : 4) : 2), pos = [], grow = [], mark = [], index = []
+  const reach = (a) => 1.78 * wide * (1 + 0.07 * Math.sin(a * 3 + turn) + 0.05 * Math.sin(a * 5 + turn * 2)) * (1 - 0.1 * (1 - Math.abs(Math.sin(a * LOBES * 0.5)) ** 0.5))
+  // From the middle of the top over the rim and back underneath to the foot: part of the radius, and height.
+  const top = [[0, 1.1], [0.3, 1.1], [0.62, 1.15], [0.88, 1.24], [0.975, 1.275]], under = [[1, 1.24], [0.93, 1.16], [0.55, 1.0], [0.2, 0.72], [0.12, 0.35], [0.2, -0.3]]
+  const rings = fingers ? [...top, ...under] : [top[0], top[2], top[4], under[0], under[2], under[3], under[5]]
+  const point = (a, f, y) => { const r = reach(a) * f; return [Math.cos(a) * r, y * lerp(1, wide, 0.4) + Math.sin(a * 3 + turn) * f * f * 0.1 + low, Math.sin(a) * r] }
+  rings.forEach(([f, y], i) => {
+    for (let j = 0; j < A; j++) {
+      const a = (j / A) * Math.PI * 2, q = i * A + j, w = i * A + ((j + 1) % A)
+      pos.push(...point(a, f, y)); grow.push(f); mark.push(Math.cos(a) * f, Math.sin(a) * f)
+      if (i < rings.length - 1) index.push(q, w, q + A, w, w + A, q + A)
+    }
+  })
+  for (let i = 0; i < fingers; i++) {
+    const f = 0.94 * Math.sqrt((i + 0.5) / fingers), a = i * 2.39996, k = top.findIndex(([t]) => t > f), [f0, y0] = top[k - 1], [f1, y1] = top[k]
+    const [x, y, z] = point(a, f, lerp(y0, y1, (f - f0) / (f1 - f0))), r = 0.068 * wide ** 0.4, h = (0.09 + 0.025 * Math.sin(i * 7)) * wide ** 0.4, at = pos.length / 3
+    for (let j = 0; j < SIDES; j++) {
+      const b = a + (j / SIDES) * Math.PI * 2, foot = at + j * 2, next = at + ((j + 1) % SIDES) * 2, end = at + SIDES * 2
+      pos.push(x + Math.cos(b) * r, y - 0.03, z + Math.sin(b) * r, x + Math.cos(b) * r * 0.72, y + h * 0.7, z + Math.sin(b) * r * 0.72); grow.push(f * 0.9, 0.94)
+      index.push(next + 1, foot + 1, end, foot, foot + 1, next + 1, foot, next + 1, next)
+    }
+    pos.push(x, y + h, z); grow.push(1)
+    for (let j = 0; j <= SIDES * 2; j++) mark.push(Math.cos(a) * f, Math.sin(a) * f)
   }
-  g.computeVertexNormals()
-  return withGrow(g, (x, y, z) => Math.min(1, Math.hypot(x, z) / (1.8 * wide)))
+  return build(pos, grow, index).setAttribute('aMark', new Float32BufferAttribute(mark, 2))
 }
 // Two storeys, the upper one off centre.
-const table = () => mergeGeometries([plate(0, 1, 0), plate(0.62, 0.56, 2).translate(0.5, 0, -0.35)])
+const table = (near = true) => mergeGeometries([shelf(0, 1, 0, near ? 84 : 0), shelf(0.62, 0.56, 2, near ? 28 : 0).translate(0.5, 0, -0.35)])
 function anemone() {
   const parts = [lathe([[0.62, -0.25], [0.5, 0.1], [0.58, 0.3], [0.45, 0.36], [0, 0.34]], 18)]
   parts[0] = withGrow(parts[0], () => 0)
@@ -327,11 +345,13 @@ const KINDS = {
     extra: 'float maze = abs(noise(vObj * 6.5 + vSeed * 9.0) - 0.5); light -= 0.34 * (1.0 - edge(0.055, maze));',
   }) },
   sponges: { far: 0.24, make: sponges, n: 64, ship: 5, size: [0.7, 1.5], paint: () => painted('peach', 'foam', { lit: '#FF8FB0', kin: ['anemone', 0.4], extra: 'light -= 0.16 * (1.0 - edge(0.1, abs(fract(atan(vNormalW.x, vNormalW.z) * 2.6) - 0.5)));', tipAt: 0.93 }), solid: [1, 0.6] },
-  table: { far: 0.3, make: table, n: 44, size: [0.8, 1.7], paint: () => painted('lagoon', 'foam', { lit: '#55B8FF', kin: ['peach', 0.4], tipAt: 0.95, extra: /* glsl */ `
-    // Growth rings and the cups of the polyps.
-    float turn = length(vObj.xz) + (noise(vObj * 2.4 + vSeed * 9.0) - 0.5) * 0.35;
-    light -= 0.2 * (1.0 - edge(0.09, abs(fract(turn * 3.4) - 0.5)));
-    light += 0.16 * edge(0.62, noise(vObj * 13.0)) - 0.04;` }) },
+  table: { far: () => table(false), make: () => table(), n: 44, size: [0.8, 1.7], paint: () => painted('lagoon', 'foam', { lit: '#55B8FF', kin: ['peach', 0.4], where: 'tip * 0.8',
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;', extra: /* glsl */ `
+    // Branches that leave the middle and fork, rings of growth across them, and a pale edge where it still grows.
+    float out1 = length(vMark), rough = noise(vObj * 5.0 + vSeed * 9.0) - 0.5, way = atan(vMark.y, vMark.x) * 2.06901 + rough * 0.35;
+    float gap = abs(fract(way * (out1 > 0.72 ? 4.0 : out1 > 0.36 ? 2.0 : 1.0)) - 0.5), ring = abs(fract(out1 * 4.2 + rough * 0.3) - 0.5);
+    light += 0.36 * edge(0.19, gap) - 0.58 - 0.2 * (1.0 - edge(0.1, ring)) + 0.3 * smoothstep(0.86, 0.95, vGrow);
+    tip = max(edge(0.945, out1 + rough * 0.05), edge(0.97, vGrow));` }) },
   anemone: { far: 0.2, make: anemone, n: 70, ship: 5, size: [0.8, 1.6], paint: () => painted('anemone', 'foam', { lit: '#6BFFD0', kin: ['lagoon', 0.35], tipAt: 0.92, flex: 0.45 }) },
   fan: { leafy: true, make: fan, n: 74, ship: 6, size: [0.8, 1.7], paint: () => painted('wine', 'coral', { lit: '#FF6F86', kin: ['ruby', 0.45], thin: 0.4, where: 'max(tip, (1.0 - edge(0.07, veins)) * 0.5)', tipAt: 0.95, flex: 0.3, extra: /* glsl */ `
     vec2 q = vObj.xy;
