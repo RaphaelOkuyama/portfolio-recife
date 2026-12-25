@@ -1,13 +1,13 @@
 import {
-  BufferGeometry, CatmullRomCurve3, FrontSide,
+  BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, FrontSide,
   Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, Vector3, Euler,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { FISHY, gouache, night, shared, tones } from './gouache.js'
-import { ball, both, build, lathe, leaf, part, sweep, V, withGrow } from './shapes.js'
+import { FISHY, gouache, night, shared, SOFT, tones } from './gouache.js'
+import { ball, both, build, lathe, leaf, part, sweep, V } from './shapes.js'
 import { EYES, LIFT, OUTLINE, PEARL, RAM, SCUTES } from './anatomy.js'
 import { t } from './lang.js'
-import { thin } from './reef.js'
+import { thin, view } from './reef.js'
 import { angleDiff } from './swim.js'
 import { cave, DEN, floor, mounds, outer, pathX, random, ship, SHIP, SURFACE, tour, WIDE } from './world.js'
 
@@ -663,54 +663,121 @@ function createOctopus() {
   }
 }
 
-// Jellyfish: touching one bounces the visitor gently back.
+// Jellyfish: touching one bounces the visitor gently back. Parts: 0 bell, 1 threads, 2 arms of lace. The last two are ribbons that turn to
+// the lens, and what comes after the point says how far across them a point is, up to 0.4 to each side.
+function jellyfish(fine) {
+  // Inside out: the front of the bell is left away as if it were glass, and one sees its far wall and the dome inside.
+  const profile = bent([V(0, 1, 0), V(0.32, 0.965, 0), V(0.61, 0.845, 0), V(0.83, 0.62, 0), V(0.96, 0.33, 0), V(1, 0.1, 0), V(0.965, -0.04, 0), V(0.88, 0.02, 0), V(0.76, 0.26, 0), V(0.46, 0.5, 0), V(0, 0.58, 0)], fine ? 24 : 9)
+  const bell = lathe(profile.map((p) => [Math.max(0, p.x), p.y]), fine ? 32 : 16), at = bell.attributes.position
+  // Eight lobes along the rim.
+  for (let i = 0; i < at.count; i++) at.setY(i, at.getY(i) - 0.1 * (1 - smoothstep(at.getY(i), -0.02, 0.3)) * Math.cos(4 * Math.atan2(at.getX(i), at.getZ(i))) ** 2)
+  bell.computeVertexNormals()
+  const pos = [], grow = [], kind = [], index = []
+  const ribbon = (id, steps, line) => {
+    for (let s = 0; s <= steps; s++) for (const side of [-0.4, 0.4]) {
+      const i = grow.length
+      pos.push(...line(s / steps))
+      grow.push(s / steps)
+      kind.push(id + side)
+      if (s < steps && side > 0) index.push(i - 1, i + 1, i, i, i + 1, i + 2)
+    }
+  }
+  const threads = fine ? 22 : 9, arms = 5
+  for (let i = 0; i < threads; i++) {
+    const a = ((i + rand() * 0.6) / threads) * 6.283, long = range(2, 4.2)
+    ribbon(1, fine ? 15 : 5, (t) => [Math.cos(a) * (0.93 - t * 0.3), -t * long, Math.sin(a) * (0.93 - t * 0.3)])
+  }
+  for (let i = 0; i < arms; i++) {
+    const a = (i / arms) * 6.283, long = range(1.9, 2.7)
+    ribbon(2, fine ? 34 : 6, (t) => [Math.cos(a) * (0.2 + 0.12 * Math.sin(t * 4)), 0.5 - t * long, Math.sin(a) * (0.2 + 0.12 * Math.sin(t * 4))])
+  }
+  const ribbons = build(pos, grow, index)
+  ribbons.setAttribute('aPart', new Float32BufferAttribute(kind, 1))
+  return mergeGeometries([part(0, bell), ribbons])
+}
 function createJellies(count) {
-  const ring = Array.from({ length: 16 }, (_, i) => {
-    const a = (i / 16) * 6.283, long = range(1.8, 3.4)
-    return part(1, sweep([0, 0.25, 0.5, 0.75, 1].map((t) => V(Math.cos(a) * (0.92 - t * 0.25), 0.05 - t * long, Math.sin(a) * (0.92 - t * 0.25))), (t) => lerp(0.028, 0.008, t), 4))
-  })
-  const inner = Array.from({ length: 5 }, (_, i) => {
-    const a = (i / 5) * 6.283
-    return part(2, sweep([0, 0.33, 0.66, 1].map((t) => V(Math.cos(a) * 0.2 * (1 + Math.sin(t * 5)), 0.6 - t * 2, Math.sin(a) * 0.2 * (1 + Math.sin(t * 5)))), (t) => 0.15 * (1 - t) + 0.03 + 0.04 * Math.sin(t * 14), 6))
-  })
-  const bell = part(0, withGrow(lathe([...bent([V(0, 1, 0), V(0.32, 0.96, 0), V(0.62, 0.82, 0), V(0.86, 0.56, 0), V(0.99, 0.22, 0), V(1, 0.02, 0)], 12).map((p) => [Math.max(0, p.x), p.y]), [0.93, 0.03], [0.84, 0.3], [0.6, 0.62], [0, 0.78]], 32), () => 0))
-  const geometry = mergeGeometries([bell, ...ring, ...inner])
-  const hit = new InstancedBufferAttribute(new Float32Array(count), 1)
-  geometry.setAttribute('aHit', hit)
-  const mesh = new InstancedMesh(geometry, gouache({
-    uniforms: { uBody: tones('jelly'), uInk: tones('anemone') },
-    vertexHead: `${PARTS} attribute float aHit;`,
+  const material = gouache({
+    side: FrontSide,
+    defines: { CARVED: '' },
+    fixed: { uBody: tones('jelly'), uPink: tones('anemone'), uViolet: tones('mauve'), uAmber: tones('peach') },
+    // aBeat: how hard it was just hit, and which one it is. vEye: where the lens is, as the jellyfish sees it.
+    vertexHead: /* glsl */ `${PARTS} attribute vec2 aBeat; varying float vId; varying vec3 vEye;
+      // Closes fast, opens slowly.
+      float shut(float t) { t = fract(t); return smoothstep(0.0, 0.26, t) * (1.0 - smoothstep(0.26, 1.0, t)); }`,
     move: /* glsl */ `
       vRaw = aPart;
-      float id = float(gl_InstanceID);
-      float beat = uTime * 1.7 + id * 2.1;
-      float squeeze = pow(sin(beat) * 0.5 + 0.5, 2.0);
-      float open = aPart == 0.0 ? 1.0 - clamp(p.y, 0.0, 1.0) : 1.0;
-      p.xz *= 1.0 - 0.24 * squeeze * open + 0.35 * aHit;
-      if (aPart == 0.0) p.y *= 1.0 + 0.14 * squeeze - 0.45 * aHit;
-      else {
-        p.x += sin(beat * 0.8 - aGrow * 4.5 + position.z * 2.0) * aGrow * 0.34;
-        p.z += cos(beat * 0.7 - aGrow * 4.0 + position.x * 2.0) * aGrow * 0.34;
-        p.y += squeeze * aGrow * 0.3;
+      vId = aBeat.y;
+      mat3 turn = mat3(instanceMatrix);
+      vEye = (cameraPosition - instanceMatrix[3].xyz) * turn / dot(turn[0], turn[0]);
+      float beat = uTime * 0.27 + aBeat.y * 0.334, hit = aBeat.x;
+      if (aPart < 0.5) {
+        float open = 1.0 - clamp(p.y, 0.0, 1.0), k = shut(beat - open * 0.1) * open * open;
+        p.xz *= 1.0 - 0.3 * k + 0.35 * hit * open;
+        p.y = p.y * (1.0 + 0.13 * shut(beat) - 0.45 * hit) - 0.12 * k;
+      } else {
+        float side = (aPart - floor(aPart + 0.5)) / 0.4, g = aGrow, way = position.x * 3.0 + position.z * 5.0 + aBeat.y;
+        if (aPart < 1.5) p.xz *= 1.0 + (0.35 * hit - 0.3 * shut(beat - 0.1)) * (1.0 - g);
+        // Waves run down them, and each beat pulls them up a little.
+        p.x += (sin(uTime * 1.1 - g * 5.0 + way) * 0.3 + sin(uTime * 0.7 - g * 11.0 + way * 2.0) * 0.1) * g;
+        p.z += (cos(uTime * 0.9 - g * 4.6 + way) * 0.3 + cos(uTime * 0.8 - g * 9.0 + way * 1.7) * 0.1) * g;
+        p.y += shut(beat - 0.1 - g * 0.3) * g * 0.35 - 0.12 * shut(beat - 0.1) * (1.0 - g);
+        vec3 to = vEye - p, across = cross(vec3(0.0, 1.0, 0.0), to);
+        across /= max(length(across), 0.01);
+        // A thread never gets thinner than a pixel, or it would flicker. Lace has a ruffled edge.
+        p += across * side * (aPart < 1.5 ? max(mix(0.022, 0.008, g), length(to) * 0.0007) * smoothstep(0.0, 0.06, g) : (0.05 + 0.2 * sin(3.1416 * pow(g, 0.55))) * (1.0 - 0.55 * g) * (1.0 + 0.32 * sin(g * 46.0 + side * 1.2 + way)));
+        n = normalize(to / length(to) + across * side * 0.9);
+      }`,
+    head: `${PART} ${SOFT} varying float vId; varying vec3 vEye;`,
+    paint: /* glsl */ `
+      vec3 eye = normalize(cameraPosition - vWorld), ink;
+      float facing = max(0.0, dot(N, eye)), gleam = max(0.0, dot(N, normalize(uSun + eye))), kind = fract(vId * 0.618), lit = 0.35 + 0.65 * uSunny;
+      float dark = max(uGlow * uGlow, smoothstep(-10.0, -26.0, vWorld.y)), across = (vRaw - vPart) / 0.4;
+      light += 0.12 + (noise(vObj * 3.0) - 0.5) * 0.14;
+      // The bell lets the sun through, so it is bright from below as well.
+      if (vPart == 0.0) light = max(light, 0.62 - 0.25 * vObj.y);
+      if (kind < 0.55) ink = soft3(uPink, light);
+      else if (kind < 0.8) ink = soft3(uViolet, light);
+      else ink = soft3(uAmber, light);
+      col = soft3(uBody, light - 0.1);
+      if (vPart == 0.0) {
+        float dome = step(dot(vObj, vObj), 0.8);
+        float a = atan(vObj.x, vObj.z) / 6.28318, r = length(vObj.xz), petal = abs(fract(a * 8.0) - 0.5) * 2.0;
+        float stripe = 1.0 - edge(0.16 + 0.5 * smoothstep(0.35, 1.0, r), petal + 0.14), vein = (1.0 - edge(0.06, abs(fract(a * 32.0) - 0.5))) * smoothstep(0.4, 0.8, r);
+        // The far wall is almost clear.
+        col = mix(col, waterColor(-eye) * 1.2, (0.25 + 0.4 * facing) * (1.0 - 0.75 * dome));
+        col = mix(col, ink, stripe * (0.62 + 0.3 * dome));
+        col = mix(col, uBody[2], vein * 0.35);
+        col = mix(col, ink, 1.0 - edge(0.05, vObj.y));
+        // The clover inside: found where the line of sight crosses its height.
+        vec3 d = normalize(vObj - vEye);
+        float far = clamp((0.46 - vObj.y) / (abs(d.y) < 0.05 ? 0.05 * sign(d.y + 0.001) : d.y), 0.0, 1.2);
+        vec2 q = vObj.xz + d.xz * far;
+        float leaf = mod(atan(q.y, q.x), 1.5708) - 0.7854, ring = abs(length(length(q) * vec2(cos(leaf), sin(leaf)) - vec2(0.34, 0.0)) - 0.17) + (noise(vec3(q * 14.0, vId)) - 0.5) * 0.05;
+        float clover = (1.0 - edge(0.045, ring)) * dome * (0.35 + 0.65 * facing);
+        col = mix(col, ink * vec3(1.05, 0.72, 0.8), clover * 0.85);
+        // What the glass in front would mirror: its normal is the one of the far wall, turned to the lens.
+        gleam = max(0.0, dot(reflect(-N, eye), normalize(uSun + eye)));
+        col += (pow(1.0 - facing, 3.0) * 0.3 + (pow(gleam, 60.0) * 0.8 + pow(gleam, 8.0) * 0.14) * (1.0 - dome)) * lit;
+        glow = mix(col, uPlankton, 0.4) * (0.08 + 0.3 * pow(1.0 - facing, 2.0)) * dark + ink * clover * (0.06 + 0.7 * dark);
+      } else if (vPart == 1.0) {
+        // Light runs down the threads at night and in the deep.
+        float run = fract(vGrow * 0.8 - uTime * 0.3 + vId * 0.37);
+        run = smoothstep(0.0, 0.06, run) * exp(-8.0 * run);
+        col = mix(ink, col, smoothstep(0.0, 0.3, vGrow)) * (0.88 + 0.12 * sin(vGrow * 130.0));
+        glow = mix(col, uPlankton, 0.5) * (0.12 + 0.9 * run) * dark;
+      } else {
+        float fold = sin(vGrow * 62.0 + across * 3.5 + vId) * 0.5 + 0.5;
+        col = mix(ink * mix(0.82, 1.06, fold), col, smoothstep(0.35, 1.0, abs(across)) * 0.75);
+        glow = mix(col, uPlankton, 0.3) * (0.1 + 0.28 * abs(across)) * dark;
       }
     `,
-    head: PART + 'uniform vec3 uBody[3], uInk[3];',
-    paint: /* glsl */ `
-      light += 0.1 + (noise(vObj * 3.0) - 0.5) * 0.14;
-      col = threeTones(uBody, light);
-      vec3 ink = threeTones(uInk, light);
-      if (vPart == 0.0) {
-        float a = atan(vObj.x, vObj.z), r = length(vObj.xz);
-        float petal = abs(fract(a / 6.28318 * 8.0) - 0.5) * 2.0;
-        col = mix(ink, col, edge(0.16 + 0.5 * smoothstep(0.35, 1.0, r), petal + 0.14));
-        col = mix(col, ink, 1.0 - edge(0.09, vObj.y));
-      } else if (vPart == 2.0) col = ink;
-      float dark = max(uGlow * uGlow, smoothstep(-10.0, -26.0, vWorld.y));
-      glow = mix(col, uPlankton, 0.35) * 0.34 * dark;
-    `,
-  }), count)
-  mesh.frustumCulled = false
-  mesh.name = 'jellies'
+  })
+  // One mesh with the full shape and one with the lighter one, for whoever is far away.
+  const meshes = [true, false].map((fine) => {
+    const geometry = jellyfish(fine)
+    geometry.setAttribute('aBeat', new InstancedBufferAttribute(new Float32Array(count * 2), 2))
+    return Object.assign(new InstancedMesh(geometry, material, count), { frustumCulled: false, name: 'jellies' })
+  })
   // Nor in front of the ship or of the ram on its bow.
   const list = [], ram = V(...RAM.at).applyMatrix4(ship.bow), hides = (x, y, z) => Math.hypot(x - SHIP.x, z - SHIP.z) < 21 || ram.distanceTo(V(x, y, z)) < 15
   for (let tries = 0; list.length < count - 7 && tries < 3000; tries++) {
@@ -730,15 +797,32 @@ function createJellies(count) {
     list.push({ home: out, pos: out.clone(), size: range(0.8, 1.2), drift: rand() * 6.28, shove: V(), hit: 0 })
     side = -side
   }
-  mesh.count = list.length
   const lamps = [...list], tide = shared.uTide.value
   const away = V(), m = new Matrix4(), q = new Quaternion(), e = new Euler(), scale = V()
   let clock = 0
+  // Only those the lens sees are drawn.
+  const draw = () => {
+    const used = [0, 0]
+    list.forEach((j, i) => {
+      const far = j.pos.distanceTo(view.at), w = clock * 0.24 + j.drift
+      if (far > 110 || !view.sees(j.pos.x, j.pos.y - j.size * 1.4, j.pos.z, j.size * 3.2)) return
+      const k = far > 30 ? 1 : 0, at = used[k]++
+      q.setFromEuler(e.set(Math.sin(w * 1.3) * 0.22, w, Math.cos(w) * 0.22))
+      meshes[k].setMatrixAt(at, m.compose(j.pos, q, scale.setScalar(j.size)))
+      meshes[k].geometry.attributes.aBeat.setXY(at, j.hit, i)
+    })
+    meshes.forEach((mesh, k) => {
+      mesh.visible = used[k] > 0
+      mesh.count = used[k]
+      mesh.geometry.attributes.aBeat.needsUpdate = mesh.instanceMatrix.needsUpdate = true
+    })
+  }
+  view.movers.push(draw)
   return {
-    mesh, list,
+    meshes, list,
     update(dt, swim, touched) {
       clock += dt
-      list.forEach((j, i) => {
+      list.forEach((j) => {
         const w = clock * 0.24 + j.drift
         j.shove.multiplyScalar(Math.exp(-0.9 * dt))
         j.hit *= Math.exp(-4.5 * dt)
@@ -757,10 +841,8 @@ function createJellies(count) {
           if (j.hit < 0.3) touched?.(j.pos)
           j.hit = 1
         }
-        hit.setX(i, j.hit)
-        q.setFromEuler(e.set(Math.sin(w * 1.3) * 0.22, w, Math.cos(w) * 0.22))
-        mesh.setMatrixAt(i, m.compose(j.pos, q, scale.setScalar(j.size)))
       })
+      draw()
       lamps.sort((a, b) => a.pos.distanceToSquared(swim.pos) - b.pos.distanceToSquared(swim.pos))
       const night = shared.uGlow.value ** 2
       shared.uJelly.value.forEach((v, i) => {
@@ -768,7 +850,6 @@ function createJellies(count) {
         // Out by the distance where another could take its place, so none pops.
         v.set(pos.x, pos.y - 0.5, pos.z, Math.max(night, smoothstep(-pos.y, 10, 22)) * (1 - smoothstep(pos.distanceTo(swim.pos), 16, Math.max(17, Math.min(34, lamps[4].pos.distanceTo(swim.pos))))))
       })
-      hit.needsUpdate = mesh.instanceMatrix.needsUpdate = true
     },
   }
 }
@@ -966,7 +1047,7 @@ export function createAnimals(say, touched) {
     createSchool({ count: 150, body: 'jelly', tip: 'lagoon', spread: 3.4, size: 0.85, side: 7, route: loop(2 * WIDE, 34 * WIDE, 15 * WIDE, 20 * WIDE, 0.1, 5.5) }),
     createSchool({ count: 60, body: 'coral', tip: 'foam', spread: 2.3, size: 0.62, side: -5.5, route: loop(-8 * WIDE, 66 * WIDE, 14 * WIDE, 14 * WIDE, -0.115, 4.5) }),
   ]
-  group.add(turtle.mesh, octopus.mesh, octopus.pearl, jelly.mesh, ray.mesh, whale.mesh, createResidents(385), crabs(), shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
+  group.add(turtle.mesh, octopus.mesh, octopus.pearl, ...jelly.meshes, ray.mesh, whale.mesh, createResidents(385), crabs(), shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
   return {
     group, schools, ray, whale, shoal, curious: curious.list, turtle: turtle.mesh, tourDone: turtle.done, jellies: jelly.list,
     // The sculptures weigh more than the rest and arrive after it, see src/sculpt.js.
