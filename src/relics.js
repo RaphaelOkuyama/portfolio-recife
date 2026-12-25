@@ -1,13 +1,12 @@
 // What turns over the tables of the three cabins, one thing for each project: a jewelled heart for the heart clinics, a machine of planets for
 // the trip from the Sun to Neptune, and the flat as a model that lives a whole day every half minute. They look toward -z.
-import { BoxGeometry, CatmullRomCurve3, CircleGeometry, ExtrudeGeometry, FrontSide, MathUtils, Mesh, Path, Quaternion, Shape, TorusGeometry } from 'three'
+import { BoxGeometry, CatmullRomCurve3, CircleGeometry, FrontSide, MathUtils, Mesh, Quaternion, TorusGeometry } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GILT, gouache, PART, PART_IN, SOFT, tones } from './gouache.js'
-import { ball, block, build, lathe, part, piece, sweep, V } from './shapes.js'
+import { ball, block, build, cog, curve, lathe, part, piece, sweep, V } from './shapes.js'
 
 const { lerp } = MathUtils
 const { PI, sin, cos } = Math
-const curve = (points, n) => new CatmullRomCurve3(points.map((p) => V(...p))).getPoints(n)
 const floats = (name, list) => `const float ${name}[${list.length}] = float[${list.length}](${list.map((v) => v.toFixed(4))});`
 const relic = (parts, paint) => new Mesh(mergeGeometries(parts), gouache({ side: FrontSide, defines: { CARVED: '' }, ...paint }))
 const LOOK = 'vec3 eye = normalize(cameraPosition - vWorld); float facing = max(0.0, dot(N, eye)), gleam = max(0.0, dot(N, normalize(uSun + eye)));'
@@ -108,14 +107,9 @@ const LAMP = 7, ENAMEL = 8, METAL = 9
 // No planet touches another when it overtakes it, and nor do the rings of Saturn.
 const ORBITS = [0.42, 0.555, 0.72, 0.875, 1.105, 1.5, 1.83, 2.02], SIZES = [0.05, 0.075, 0.08, 0.062, 0.16, 0.13, 0.095, 0.09], RINGS = [0.16, 0.225]
 const SPEEDS = [1.5, 1.05, 0.8, 0.62, 0.36, 0.25, 0.17, 0.12], START = [0, 2.2, 4.1, 1.1, 5.3, 3.2, 0.6, 2.7]
-const TURNS = [0.5, -0.75, -1.5], HUB = 0.565
-function gear(kind, teeth, r, high, x = 0) {
-  const shape = new Shape(), step = (2 * PI) / teeth
-  for (let k = 0; k < teeth; k++) [[0, r - 0.045], [0.28, r - 0.04], [0.38, r], [0.62, r], [0.72, r - 0.04]].forEach(([at, d], i) => shape[k || i ? 'lineTo' : 'moveTo'](cos((k + at) * step) * d, sin((k + at) * step) * d))
-  const holes = r > 0.2 ? 5 : 0
-  for (let k = 0; k < holes; k++) shape.holes.push(new Path().absarc(cos((k / holes) * 2 * PI) * r * 0.55, sin((k / holes) * 2 * PI) * r * 0.55, r * 0.2, 0, 2 * PI, true))
-  return piece(kind, new ExtrudeGeometry(shape, { depth: 0.036, bevelEnabled: false, curveSegments: 5 }).rotateX(PI / 2).translate(x, high, 0))
-}
+// The small gear turns as much faster as it has fewer teeth.
+const TURNS = [0.5, -0.75, (-0.5 * 32) / 11], HUB = 0.53
+const gear = (kind, teeth, r, high, x = 0) => piece(kind, cog(teeth, r, r - 0.045, 0.036, r > 0.2 ? 5 : 0).rotateX(PI / 2).translate(x, high, 0))
 export function createPlanets() {
   const arms = ORBITS.flatMap((r, i) => {
     const y = -0.24 - i * 0.05
