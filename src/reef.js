@@ -212,23 +212,35 @@ const ruffle = (n, tall, open, waves) => () => mergeGeometries(Array.from({ leng
   })
   return build(pos, grow, index).setAttribute('aMark', new Float32BufferAttribute(mark, 2))
 }))
-// Sea whips: rods that wind a little on their way up, with open polyps all around them. aMark: where on its polyp a point is.
+// Open polyps, each a cup with three sides out of which the shader cuts eight arms. list: the foot of each one, the way it looks and its
+// aGrow. aMark: where on its polyp a point is, 0 on everything else.
+function polyps(list, reach, wide) {
+  const pos = [], grow = [], mark = [], index = []
+  for (const [foot, way, t] of list) {
+    const side = V(way.z + 0.01, 0, -way.x).normalize(), up = way.clone().cross(side).normalize(), q = grow.length
+    pos.push(...foot.clone().addScaledVector(way, reach * 0.25).toArray()); mark.push(0, 0)
+    for (let j = 1; j < 4; j++) {
+      const c = Math.cos(j * 2.0944), s = Math.sin(j * 2.0944)
+      pos.push(...foot.clone().addScaledVector(way, reach).addScaledVector(side, c * wide).addScaledVector(up, s * wide).toArray()); mark.push(c, s)
+    }
+    grow.push(t, t, t, t); index.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 3, q + 1)
+  }
+  // Seen from behind as well, so what carries them can stay a shape drawn from the front alone.
+  return build(pos, grow, index).setAttribute('aMark', new Float32BufferAttribute(mark, 2)).setIndex([...index, ...[...index].reverse()])
+}
+const bare = (g) => g.setAttribute('aMark', new Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2))
+// A body with its polyps. The first group is the body, all that coarse keeps.
+const flowered = (parts, ...open) => mergeGeometries([mergeGeometries(parts.map(bare)), polyps(...open)], true)
+// Sea whips: rods that wind a little on their way up, with polyps all around them.
 function whips() {
-  const pos = [], grow = [], index = []
+  const open = []
   const rods = Array.from({ length: 9 }, (_, i) => {
     const a = i * 2.4, h = range(1.6, 3.2), d = range(0.35, 0.9)
     const at = (t) => V(Math.cos(a) * d * t ** 1.6 + Math.sin(t * 6 + i) * 0.07 * t, h * t - 0.15, Math.sin(a) * d * t ** 1.6 + Math.cos(t * 5 + i * 2) * 0.07 * t)
-    for (let k = 0; k < h * 16; k++) {
-      // A cup with three sides, out of which the shader cuts eight arms.
-      const t = 0.1 + (0.9 * k) / (h * 16), out = V(Math.cos(k * 2.4), 0.3, Math.sin(k * 2.4)), side = V(-out.z, 0, out.x), foot = at(t), q = pos.length / 3
-      pos.push(...foot.clone().addScaledVector(out, 0.025).toArray())
-      for (let j = 0; j < 3; j++) pos.push(...foot.clone().addScaledVector(out, 0.1).addScaledVector(side, Math.cos(j * 2.0944) * 0.085).add(V(0, Math.sin(j * 2.0944) * 0.085, 0)).toArray())
-      grow.push(...Array(4).fill(t * 0.9)); index.push(q, q + 1, q + 2, q, q + 2, q + 3, q, q + 3, q + 1)
-    }
+    for (let k = 0; k < h * 16; k++) { const t = 0.1 + (0.9 * k) / (h * 16); open.push([at(t), V(Math.cos(k * 2.4), 0.3, Math.sin(k * 2.4)), t * 0.9]) }
     return sweep(Array.from({ length: 9 }, (_, k) => at(k / 8)), (t) => 0.05 * (1 - 0.35 * t), 6, 0, 1, 2)
   })
-  const g = mergeGeometries([...rods, build(pos, grow, index)]), n = g.attributes.position.count, first = n - grow.length
-  return g.setAttribute('aMark', new Float32BufferAttribute(Array.from({ length: n }, (_, i) => { const j = i < first ? 0 : (i - first) % 4; return j ? [Math.cos(j * 2.0944), Math.sin(j * 2.0944)] : [0, 0] }).flat(), 2))
+  return flowered(rods, open, 0.1, 0.085)
 }
 // Christmas tree worms: out of each tube two little trees of feathers wound in a spiral, which duck when the fish comes near.
 // aMark: how many turns up its tree a point is, and how far out.
@@ -273,8 +285,15 @@ const urchin = () => mergeGeometries([
     const y = 1 - (i / 46) * 1.25, a = i * 2.4, k = Math.sqrt(1 - y * y), dir = new Vector3(Math.cos(a) * k, y, Math.sin(a) * k)
     return sweep([dir.clone().multiplyScalar(0.2), dir.clone().multiplyScalar(range(0.5, 0.72))].map((p) => p.setY(p.y + 0.16)), (t) => 0.026 * (1.1 - t), 3)
   }),
+  // Short ones between them.
+  ...Array.from({ length: 60 }, (_, i) => {
+    const y = 0.97 - (i / 60) * 1.3, a = i * 2.4 + 1.2, k = Math.sqrt(1 - y * y), at = (r) => V(Math.cos(a) * k * r, y * r + 0.16, Math.sin(a) * k * r)
+    return sweep([at(0.2), at(0.36 + 0.05 * Math.sin(i * 1.7))], (t) => 0.015 * (1.1 - t), 3)
+  }),
 ])
 
+// Cuts eight arms out of each cup that polyps made.
+const OPEN = 'float open = length(vMark); if (open > 0.1 && open > 0.28 + 0.22 * abs(cos(atan(vMark.y, vMark.x) * 4.0))) discard;'
 // Paint. kin: tones that some colonies of the species wear instead, and how many. thin: how much sun shines through.
 // tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece. deep: glows by day too, down where the sun does not reach.
 // Small cups all over a stony surface, as painted wants them: a raised ring around a pit.
@@ -317,8 +336,15 @@ export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'ti
 
 // Soft coral: a pale trunk whose branches end in clouds of polyps.
 function cloud() {
-  const parts = [], puff = (at, r) => parts.push(withGrow(mergeVertices(new IcosahedronGeometry(r, 1).translate(at.x, at.y, at.z).deleteAttribute('normal').deleteAttribute('uv')), () => 1))
-  parts.push(sweep([V(0, -0.2, 0), V(0.04, 0.5, 0), V(0, 1.1, 0.03)], (t) => 0.17 - t * 0.09, 7, 0, 0.4))
+  const parts = [], open = []
+  const puff = (at, r) => {
+    parts.push(withGrow(mergeVertices(new IcosahedronGeometry(r, 1).translate(at.x, at.y, at.z).deleteAttribute('normal').deleteAttribute('uv')), () => 1))
+    for (let k = 0; k < 15; k++) {
+      const y = 1 - (k + 0.5) / 8.5, s = Math.sqrt(1 - y * y), way = V(Math.cos(k * 2.4 + r * 90) * s, y, Math.sin(k * 2.4 + r * 90) * s)
+      open.push([at.clone().addScaledVector(way, r * 0.92), way, 1])
+    }
+  }
+  parts.push(sweep([V(0, -0.2, 0), V(0.03, 0.15, 0), V(0.04, 0.5, 0), V(0.02, 0.8, 0.02), V(0, 1.1, 0.03)], (t) => 0.17 - t * 0.09, 9, 0, 0.4))
   for (let i = 0; i < 9; i++) {
     const a = i * 2.4, y = 0.45 + i * 0.085, d = 0.62 - i * 0.045
     const tip = V(Math.cos(a) * d, y + 0.34, Math.sin(a) * d)
@@ -327,7 +353,7 @@ function cloud() {
   }
   puff(V(0, 1.3, 0), 0.22)
   for (const g of parts) g.computeVertexNormals()
-  return mergeGeometries(parts)
+  return flowered(parts, open, 0.055, 0.12)
 }
 // Pillar coral: blunt fingers of uneven height.
 const pillars = () => mergeGeometries(Array.from({ length: 8 }, (_, i) => {
@@ -436,8 +462,8 @@ const KINDS = {
     extra: `float rough = noise(vObj * 5.0 + vSeed * 9.0) - 0.5, band = abs(fract(vGrow * 4.4 + rough * 0.5) - 0.5);
       light -= 0.16 * (1.0 - edge(0.09, band)) + (gl_FrontFacing ? 0.13 : 0.2);
       tip = edge(0.968, vGrow + rough * 0.03);` }) },
-  whips: { leafy: true, far: 0.2, make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', kin: ['ruby', 0.4], flex: 0.55, tipAt: 0.93, cups: '0.45',
-    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;', extra: 'float open = length(vMark); if (open > 0.1 && open > 0.28 + 0.22 * abs(cos(atan(vMark.y, vMark.x) * 4.0))) discard; tip = max(tip, edge(0.12, open));' }) },
+  whips: { far: 0.2, make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', kin: ['ruby', 0.4], flex: 0.55, tipAt: 0.93, cups: '0.45',
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;', extra: `${OPEN} tip = max(max(tip, edge(0.12, open)), (1.0 - near) * 0.3);` }) },
   worms: { leafy: true, far: (g) => flat(g, RINGS, [0, 3, 6, 9, 12, 15, 18, 21, 24, 28, 32], RINGS * 30), make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', { lit: '#7FE8FF', kin: ['azure', 0.5], thin: 0.3, cups: '0.45',
     vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', head: 'varying vec2 vMark;',
     move: `vMark = aMark; float shy = 1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish));
@@ -464,9 +490,16 @@ const KINDS = {
       tip = max(1.0 - edge(0.024 * slim + 0.004, ridge), 1.0 - edge(0.015 * slim + 0.003, side));
       tip = max(tip, (1.0 - edge(0.3, N.y)) * edge(0.14, abs(fract(vMark.x * 24.0) - 0.5)));`,
   }) },
-  urchin: { far: 0.16, make: urchin, n: 60, patch: [3, 1.6], ship: 4, size: [0.7, 1.4], paint: () => painted('wine', 'coral', { lit: '#4F8BFF', tipAt: 0.97 }) },
+  urchin: { far: 0.16, make: urchin, n: 60, patch: [3, 1.6], ship: 4, size: [0.7, 1.4], paint: () => painted('wine', 'coral', { lit: '#4F8BFF', kin: ['whale', 0.4], cups: '0.45',
+    // Half of them wear bands on their spines. On the shell, five double rows of dots.
+    extra: `float row = abs(abs(fract(atan(vObj.x, vObj.z) * 0.79577) - 0.5) - 0.13);
+      tip = vGrow < 0.01 ? (1.0 - edge(0.035, row)) * edge(0.2, abs(fract(vObj.y * 17.0) - 0.5)) : max(step(0.97, vGrow), step(0.5, fract(vSeed * 7.0)) * (1.0 - edge(0.18, abs(fract(vGrow * 3.6) - 0.5))));` }) },
   // New species go last: the ones above keep their places.
-  cloud: { far: 0.22, make: cloud, n: 110, patch: [3, 2.2], ship: 8, size: [0.7, 1.35], paint: () => painted('anemone', 'ruby', { lit: '#FF7FC0', flex: 0.35, tipAt: 2, extra: 'light += (noise(vObj * 16.0) - 0.62) * 0.75 * step(0.7, vGrow);', kin: ['peach', 0.45] }) },
+  cloud: { far: 0.22, make: cloud, n: 110, patch: [3, 2.2], ship: 8, size: [0.7, 1.35], paint: () => painted('anemone', 'foam', { lit: '#FF7FC0', flex: 0.35, tipAt: 2, kin: ['peach', 0.45],
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;',
+    // Needles of lime shine through the skin of the trunk.
+    cups: 'vGrow < 0.65 ? 0.45 + 0.3 * step(0.68, noise(vObj * vec3(44.0, 9.0, 44.0))) : 0.45',
+    extra: `${OPEN} tip = edge(0.13, open); light -= near * 0.24 * step(0.7, vGrow) * (1.0 - tip); tip = max(tip, (1.0 - near) * 0.35 * step(0.7, vGrow));` }) },
   pillars: { far: 0.24, make: pillars, n: 60, patch: [2, 3], size: [0.8, 1.7], solid: [0.8, 0.6], paint: () => painted('lagoon', 'foam', { lit: '#5FE0FF', kin: ['lime', 0.45], tipAt: 0.97, head: CUPS, cups: 'cups(vObj * 10.0)' }) },
   rubble: { far: 0.09, make: rubble, n: 420, patch: [5, 4.5], sandy: true, light: true, size: [0.7, 1.7], paint: () => painted('sand', 'foam', { lit: '#3C6F8C', kin: ['anemone', 0.3], tipAt: 2 }) },
   lantern: { far: 0.17, make: lantern, n: 0, deep: 120, patch: [4, 2.4], size: [0.8, 1.6], paint: () => painted('whale', 'jelly', { lit: '#58E6FF', kin: ['wine', 0.3], deep: true, flex: 0.3, tipAt: 0.8 }) },
@@ -515,7 +548,7 @@ export function coarse(g, cell) {
     if (mark) { s[5] += mark.getX(i); s[6] += mark.getY(i) }
     return ids.get(key)
   })
-  for (let i = 0; i < g.index.count; i += 3) {
+  for (let i = 0; i < (g.groups[0] ?? g.index).count; i += 3) {
     const [a, b, c] = [0, 1, 2].map((k) => at[g.index.getX(i + k)])
     if (a !== b && b !== c && c !== a) index.push(a, b, c)
   }
