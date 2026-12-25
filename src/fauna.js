@@ -176,43 +176,75 @@ const squid = () => mergeGeometries([
   ...both((s) => part(2, sweep([V(s * 0.03, -0.02, 0.38), V(s * 0.05, -0.035, 0.6), V(s * 0.035, -0.03, 0.8), V(s * 0.05, -0.025, 0.9), V(s * 0.06, -0.02, 0.97)], (t) => (t < 0.6 ? 0.009 : 0.009 + 0.017 * Math.sin((t - 0.5) * 5.6)), 5))),
   part(5, ball(0.4, 0, 0, 0.5, 1, 0.8, 1, 10)),
 ]).rotateY(Math.PI)
+// Seahorse: a crown, a snout like a trumpet, a belly in rings, a fan on the back and a tail that curls round whatever it holds.
 const seahorse = () => {
-  const spine = [[0.62, 0.2], [0.68, 0.06], [0.6, -0.03], [0.46, -0.02], [0.3, 0.06], [0.14, 0.04], [0.02, -0.05], [-0.06, -0.02], [-0.06, 0.07], [0, 0.08], [0.01, 0.03]]
+  const spine = [[0.645, 0.13], [0.685, 0.065], [0.655, -0.01], [0.56, -0.035], [0.45, -0.005], [0.32, 0.045], [0.18, 0.035], [0.05, -0.025], [-0.06, -0.035], [-0.125, 0.02], [-0.11, 0.09], [-0.045, 0.1], [-0.02, 0.05], [-0.055, 0.035]]
+  const spike = (y, z, dy, dz, r = 0.016) => part(4, sweep([V(0, y, z), V(0, y + dy, z + dz)], (t) => r * (1.05 - t), 5))
   return mergeGeometries([
-    part(0, sweep(smooth(spine.map(([y, z]) => V(0, y, z)), 26), (t) => (t < 0.12 ? 0.05 : t < 0.5 ? 0.05 + 0.06 * Math.sin(((t - 0.12) / 0.38) * Math.PI) : 0.055 * (1.1 - t)), 9)),
-    part(0, sweep([V(0, 0.66, 0.1), V(0, 0.62, 0.22), V(0, 0.6, 0.29)], (t) => 0.045 - 0.018 * Math.sin(t * 3), 7)),
-    ...Array.from({ length: 5 }, (_, i) => part(4, sweep([V(0, 0.7 - i * 0.02, 0.06 - i * 0.03), V(0, 0.8 - i * 0.05, 0.05 - i * 0.05)], (t) => 0.018 * (1.05 - t), 4))),
-    fin([[0, 0.34, -0.02], [0, 0.44, -0.12], [0, 0.34, -0.15], [0, 0.26, -0.08]]), ...eyes(0.045, 0.66, 0.12, 0.022),
+    part(0, sweep(smooth(spine.map(([y, z]) => V(0, y, z)), 38), (t) => (t < 0.16 ? 0.05 - 0.014 * (t / 0.16) ** 2 : t < 0.56 ? 0.036 + 0.075 * Math.sin(((t - 0.16) / 0.4) * Math.PI) ** 1.2 : 0.036 * (1.1 - (t - 0.56) / 0.44)), 10)),
+    part(4, sweep([V(0, 0.655, 0.12), V(0, 0.63, 0.2), V(0, 0.61, 0.27), V(0, 0.606, 0.285)], (t) => [0.036, 0.021, 0.026, 0.016][Math.round(t * 3)], 8)),
+    ...[[0.725, 0.075, 0.075, 0.012], [0.725, 0.045, 0.085, -0.02], [0.71, 0.015, 0.07, -0.045]].map((k) => spike(...k)), ...[[0.63, -0.045], [0.55, -0.07], [0.46, -0.068]].map(([y, z]) => spike(y, z, 0.012, -0.045, 0.014)),
+    fin([[0, 0.31, -0.045], ...Array.from({ length: 8 }, (_, i) => { const a = 1.25 - i * 0.33; return [0, 0.33 + Math.sin(a) * 0.12, -0.05 - Math.cos(a) * 0.13] })]),
+    ...both((s) => fin([[s * 0.036, 0.6, 0.02], [s * 0.05, 0.63, -0.035], [s * 0.055, 0.6, -0.055], [s * 0.05, 0.565, -0.03]])), ...eyes(0.041, 0.672, 0.105, 0.021),
   ])
 }
 // Small things of the floor.
-const slug = () => mergeGeometries([
-  part(0, ball(0.2, 0, 0.09, 0, 0.75, 0.5, 2.2, 14)),
-  ...both((s) => part(4, leaf([...Array(9)].flatMap((_, i) => { const z = 0.36 - i * 0.09, w = Math.sin(((i + 1) / 10) * 3.14); return [s * 0.1 * w, 0.12, z, s * (0.13 + 0.12 * w), 0.05 + (i % 2) * 0.07, z] }), [...Array(18)].map((_, i) => i % 2), [...Array(8)].flatMap((_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2])))),
-  ...both((s) => part(4, sweep([V(s * 0.06, 0.14, 0.3), V(s * 0.09, 0.3, 0.36)], (t) => 0.022 + 0.012 * t, 5))),
-  ...Array.from({ length: 7 }, (_, i) => { const a = (i / 7) * 6.283; return part(4, sweep([V(0, 0.16, -0.26), V(Math.cos(a) * 0.08, 0.28, -0.26 + Math.sin(a) * 0.08), V(Math.cos(a) * 0.14, 0.34, -0.26 + Math.sin(a) * 0.14)], (t) => 0.02 - 0.012 * t, 4)) }),
-])
+// Sea slug: a cloak with a ruffled hem, two horns to smell with, and gills that open like a flower on its back.
+const slug = () => {
+  const N = 48, hem = [], grow = [], index = []
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2, x = Math.sin(a), z = Math.cos(a), k = 1 + 0.05 * Math.sin(a * 12)
+    hem.push(x * 0.115, 0.1, z * 0.37, x * 0.215 * k, 0.045 + 0.026 * Math.sin(a * 12 + 1), z * 0.475 * k)
+    grow.push(0, 1)
+    if (i < N) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
+  }
+  return mergeGeometries([
+    trunk([[0.44, 0.07, 0.004, 0.004, 0.004], [0.42, 0.07, 0.05, 0.03, 0.05], [0.34, 0.07, 0.105, 0.085, 0.07], [0.15, 0.07, 0.135, 0.12, 0.07], [-0.1, 0.07, 0.13, 0.115, 0.07], [-0.3, 0.07, 0.085, 0.07, 0.065], [-0.46, 0.06, 0.03, 0.025, 0.04], [-0.54, 0.045, 0.003, 0.003, 0.003]], 12, 14),
+    part(4, leaf(hem, grow, index)),
+    ...both((s) => part(4, sweep([V(s * 0.05, 0.13, 0.31), V(s * 0.062, 0.2, 0.335), V(s * 0.072, 0.265, 0.35), V(s * 0.078, 0.31, 0.352)], (t) => [0.014, 0.022, 0.026, 0.004][Math.round(t * 3)], 6))),
+    ...Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * 6.283, c = Math.cos(a), s = Math.sin(a), at = (r, y, w) => [c * r - s * w, y, -0.24 + s * r + c * w]; return part(4, leaf([at(0.012, 0.16, 0), at(0.05, 0.24, 0.022), at(0.05, 0.24, -0.022), at(0.105, 0.29, 0.018), at(0.105, 0.29, -0.018), at(0.14, 0.285, 0)].flat(), [0, 0.5, 0.5, 0.8, 0.8, 1], [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4])) }),
+  ])
+}
+// Sea cucumber: round at both ends, with a ring of feelers that sweep the sand into its mouth.
 const cucumber = () => mergeGeometries([
-  part(0, sweep(smooth([V(0, 0.1, 0.5), V(0.02, 0.13, 0.3), V(0.05, 0.13, 0), V(0, 0.13, -0.3), V(-0.04, 0.1, -0.5)]), (t) => 0.02 + 0.12 * Math.sin(Math.PI * (0.06 + t * 0.88)) ** 0.5, 11)),
-  ...Array.from({ length: 26 }, (_, i) => { const z = 0.42 - (i % 13) * 0.07, a = (i > 12 ? 0.6 : -0.6) + (i % 2) * 0.35; return part(4, sweep([V(Math.sin(a) * 0.11, 0.13 + Math.cos(a) * 0.11, z), V(Math.sin(a) * 0.18, 0.13 + Math.cos(a) * 0.18, z)], (t) => 0.025 * (1.05 - t), 4)) }),
+  trunk([[0.5, 0.1, 0.004, 0.004, 0.004], [0.49, 0.1, 0.045, 0.04, 0.04], [0.45, 0.105, 0.085, 0.075, 0.07], [0.36, 0.11, 0.118, 0.11, 0.09], [0.15, 0.115, 0.136, 0.128, 0.1], [-0.1, 0.115, 0.134, 0.126, 0.1], [-0.34, 0.11, 0.115, 0.108, 0.09], [-0.46, 0.105, 0.075, 0.07, 0.065], [-0.5, 0.1, 0.035, 0.03, 0.03], [-0.505, 0.1, 0.004, 0.004, 0.004]], 12, 18),
+  ...Array.from({ length: 9 }, (_, i) => { const a = (i / 9) * 6.283, c = Math.cos(a), s = Math.sin(a); return part(4, sweep([V(c * 0.025, 0.1 + s * 0.02, 0.48), V(c * 0.06, 0.1 + s * 0.05, 0.55), V(c * 0.1, 0.08 + s * 0.06, 0.575)], (t) => 0.011 + 0.008 * t, 4)) }),
+  ...Array.from({ length: 30 }, (_, i) => { const z = 0.41 - (i % 10) * 0.09 - (i % 3) * 0.02, a = (Math.floor(i / 10) - 1) * 0.85 + (i % 2) * 0.3 - 0.15, k = Math.sqrt(1 - (z / 0.53) ** 4); return part(4, sweep([0.92, 1.1, 1.35].map((r) => V(Math.sin(a) * 0.13 * k * r, 0.112 + Math.cos(a) * 0.125 * k * r, z)), (t) => 0.026 * (1.04 - t), 5)) }),
 ])
-const claw = (s, x, y, z, r) => [part(1, sweep([V(s * x * 0.4, y, z * 0.4), V(s * x, y + 0.03, z * 0.8)], () => r * 0.45, 5)), part(1, ball(r, s * x, y + 0.03, z, 0.75, 0.6, 1.4, 8))]
+// The arm, the palm, and two fingers that do not quite meet.
+const claw = (s, x, y, z, r) => [
+  part(1, sweep([V(s * x * 0.35, y, z * 0.35), V(s * x * 1.15, y + r * 0.6, z * 0.6), V(s * x, y + r * 0.3, z - r * 0.9)], (t) => r * (0.3 + 0.16 * t), 6)), part(1, ball(r, s * x, y + r * 0.3, z, 0.82, 0.6, 1.3, 9)),
+  ...[1, -1].map((k) => part(1, sweep([V(s * x + k * r * 0.34, y + r * 0.3, z + r * 0.75), V(s * x + k * r * 0.72, y + r * 0.34, z + r * 1.55), V(s * x + k * r * 0.14, y + r * 0.3, z + r * 2.4)], (t) => r * 0.44 * (1.06 - t), 6))),
+]
 const legs = (zs, wide, y) => zs.flatMap((z) => both((s) => part(2, sweep([V(s * 0.05, y, z), V(s * wide * 0.65, y + 0.06, z * 1.2), V(s * wide, 0, z * 1.4)], (t) => 0.018 - 0.01 * t, 4))))
+// The shell it borrowed winds round its own axis, each turn smaller than the one before.
 const hermit = () => mergeGeometries([
-  part(4, sweep(smooth([V(0, 0.17, 0.02), V(0.02, 0.23, -0.12), V(0.1, 0.23, -0.22), V(0.16, 0.17, -0.27), V(0.14, 0.12, -0.28)], 14), (t) => 0.155 * (1.04 - t) ** 0.8, 14)),
-  part(0, ball(0.09, 0, 0.12, 0.18, 1, 0.8, 1.2, 9)), ...both((s) => claw(s, 0.13, 0.08, 0.32, s > 0 ? 0.075 : 0.05)).flat(), ...legs([0.1, 0.18], 0.27, 0.1), ...both((s) => part(3, ball(0.024, s * 0.045, 0.24, 0.26, 1, 1, 1, 6))),
+  part(4, sweep(Array.from({ length: 34 }, (_, i) => { const k = i / 33, a = -0.6 + k * 14.5, r = 0.115 * (1 - k) ** 1.15; return V(Math.sin(a) * r * 0.9, 0.2 + k * 0.16 + Math.cos(a) * r, -0.03 - k * 0.3) }), (t) => 0.004 + 0.135 * (1 - t) ** 1.15, 9)),
+  part(0, ball(0.09, 0, 0.12, 0.16, 1, 0.8, 1.2, 9)), ...both((s) => claw(s, 0.13, 0.08, 0.32, s > 0 ? 0.075 : 0.05)).flat(), ...legs([0.1, 0.18], 0.27, 0.1), ...both((s) => part(3, ball(0.024, s * 0.045, 0.24, 0.26, 1, 1, 1, 6))),
 ])
+// Lobster: a shield, six plates that slide over each other, a fan for a tail, one claw to crush and one to cut.
 const lobster = () => mergeGeometries([
-  part(0, sweep([V(0, 0.12, 0.3), V(0, 0.13, 0.12), V(0, 0.13, 0), V(0, 0.11, -0.2), V(0, 0.07, -0.4)], (t) => 0.03 + 0.075 * Math.sin(Math.PI * (0.12 + t * 0.7)), 9)),
-  ...[-0.3, 0, 0.3].map((a) => part(1, ball(0.07, Math.sin(a) * 0.1, 0.06, -0.47, 0.7, 0.2, 1.2, 7))), ...both((s) => claw(s, 0.2, 0.09, 0.5, 0.085)).flat(), ...legs([0.14, 0.05, -0.04], 0.26, 0.11),
-  ...both((s) => part(2, sweep([V(s * 0.03, 0.16, 0.3), V(s * 0.14, 0.3, 0.55), V(s * 0.3, 0.26, 0.85)], (t) => 0.009 - 0.005 * t, 4))), ...both((s) => part(3, ball(0.02, s * 0.045, 0.18, 0.29, 1, 1, 1, 6))),
+  trunk([[0.37, 0.165, 0.003, 0.004, 0.004], [0.33, 0.158, 0.018, 0.016, 0.014], [0.27, 0.142, 0.052, 0.045, 0.04], [0.18, 0.135, 0.078, 0.07, 0.06], [0.07, 0.13, 0.086, 0.078, 0.065], [-0.01, 0.128, 0.076, 0.066, 0.056], [-0.03, 0.126, 0.05, 0.04, 0.036]], 14, 12),
+  trunk(Array.from({ length: 13 }, (_, i) => { const k = i / 12, r = (0.074 - 0.03 * k) * (i % 2 ? 0.84 : 1); return [-0.01 - k * 0.4 + (i % 2 ? 0 : 0.012), 0.124 - 0.062 * k * k, r, r * 0.86, r * 0.7] }), 12, 12),
+  ...[-0.95, -0.48, 0, 0.48, 0.95].map((a) => fin([[Math.sin(a) * 0.02, 0.06, -0.39], ...Array.from({ length: 6 }, (_, i) => { const b = a + (i / 5 - 0.5) * 0.52, r = 0.115 + 0.032 * Math.sin((i / 5) * Math.PI); return [Math.sin(b) * r, 0.052 - 0.02 * Math.abs(Math.sin(a)), -0.39 - Math.cos(b) * r] })])),
+  ...claw(1, 0.19, 0.09, 0.47, 0.088), ...claw(-1, 0.18, 0.09, 0.48, 0.07), ...legs([0.17, 0.1, 0.03, -0.04], 0.27, 0.1),
+  ...both((s) => part(4, sweep(smooth([V(s * 0.03, 0.16, 0.31), V(s * 0.1, 0.26, 0.45), V(s * 0.24, 0.33, 0.6), V(s * 0.46, 0.3, 0.72)], 7), (t) => 0.011 - 0.009 * t, 4))), ...both((s) => part(4, sweep([V(s * 0.015, 0.165, 0.33), V(s * 0.04, 0.21, 0.45), V(s * 0.075, 0.2, 0.54)], (t) => 0.007 - 0.005 * t, 3))),
+  ...both((s) => part(0, sweep([V(s * 0.03, 0.17, 0.27), V(s * 0.05, 0.192, 0.3)], () => 0.012, 5))), ...both((s) => part(3, ball(0.021, s * 0.053, 0.198, 0.307, 1, 1, 1, 8))),
 ])
-const moray = () => mergeGeometries([
-  part(0, sweep(smooth([V(0, -0.25, -0.5), V(0, 0, -0.25), V(0, 0.12, 0), V(0, 0.15, 0.25), V(0, 0.15, 0.42), V(0, 0.15, 0.5)], 20), (t) => (t > 0.98 ? 0.03 : 0.075 + 0.02 * Math.sin(t * 6)), 11)),
-  part(4, sweep([V(0, 0.12, 0.2), V(0, 0.085, 0.36), V(0, 0.065, 0.47)], (t) => 0.055 - 0.015 * t, 8)), ...eyes(0.06, 0.19, 0.4, 0.018),
-])
+// Moray: a thick neck out of its hole, one long fin from the nape on, and a mouth full of teeth that never quite closes.
+const moray = () => {
+  const nape = [[0.32, 0.225], [0.2, 0.235], [0.06, 0.215], [-0.08, 0.155], [-0.22, 0.06], [-0.36, -0.03], [-0.5, -0.15]]
+  const along = (z) => { const i = Math.max(1, nape.findIndex(([a]) => a <= z)), [a, y0] = nape[i - 1], [b, y1] = nape[i]; return lerp(y0, y1, (a - z) / (a - b)) - 0.012 }
+  return mergeGeometries([
+    trunk([[0.5, 0.158, 0.004, 0.005, 0.005], [0.49, 0.158, 0.025, 0.02, 0.012], [0.45, 0.16, 0.036, 0.03, 0.017], [0.38, 0.162, 0.048, 0.046, 0.026], [0.3, 0.155, 0.062, 0.072, 0.06], [0.2, 0.145, 0.074, 0.09, 0.09], [0.08, 0.125, 0.079, 0.094, 0.1], [-0.06, 0.07, 0.079, 0.098, 0.106], [-0.2, -0.02, 0.079, 0.108, 0.11], [-0.35, -0.13, 0.076, 0.115, 0.115], [-0.5, -0.26, 0.07, 0.11, 0.11]], 14, 24),
+    trunk([[0.468, 0.086, 0.004, 0.004, 0.004], [0.458, 0.088, 0.021, 0.008, 0.012], [0.41, 0.098, 0.033, 0.01, 0.02], [0.33, 0.114, 0.045, 0.014, 0.034], [0.24, 0.125, 0.056, 0.03, 0.055]], 12, 10),
+    crest(0.32, -0.49, along, (u) => 0.06 * Math.sin(Math.min(1, u * 4 + 0.12) * Math.PI / 2), 14),
+    ...both((s) => [0.475, 0.445, 0.41, 0.375, 0.34].flatMap((z, i) => [[0.148, -0.034, 0], [0.104, 0.028, -0.012]].map(([y, h, back]) => part(4, sweep([V(s * (0.017 + i * 0.0055), y, z + back), V(s * (0.016 + i * 0.0055), y + h, z + back - 0.004)], (t) => 0.0055 * (1.05 - t), 3))))).flat(),
+    ...eyes(0.034, 0.183, 0.425, 0.013),
+  ])
+}
 // Garden eels: a bed of them sways over the sand and sinks when the visitor comes.
-const eel = () => part(0, sweep([V(0, -0.1, 0), V(0, 0.3, 0.02), V(0, 0.6, 0), V(0, 0.82, 0.04), V(0, 0.9, 0.14)], (t) => 0.036 * (1.12 - t * 0.35), 7))
+const eel = () => part(0, sweep(smooth([V(0, -0.1, 0), V(0, 0.3, 0.02), V(0, 0.6, 0), V(0, 0.79, 0.02), V(0, 0.875, 0.08), V(0, 0.885, 0.17), V(0, 0.87, 0.225)], 13), (t) => (t > 0.99 ? 0.004 : t > 0.9 ? 0.026 : 0.034 + 0.005 * Math.sin(t * 7)), 8))
 const cleaner = () => mergeGeometries([
   part(0, sweep([V(0, 0.16, 0.24), V(0, 0.18, 0.08), V(0, 0.17, -0.1), V(0, 0.06, -0.24)], (t) => 0.02 + 0.045 * Math.sin(Math.PI * (0.1 + t * 0.8)), 7)), part(1, ball(0.06, 0, 0.04, -0.3, 1, 0.25, 1, 6)),
   ...both((s) => part(4, sweep([V(s * 0.02, 0.18, 0.24), V(s * 0.16, 0.36, 0.36), V(s * 0.34, 0.34, 0.6)], (t) => 0.009 - 0.004 * t, 4))), ...legs([0.12, 0.04, -0.04], 0.12, 0.13), ...both((s) => part(3, ball(0.02, s * 0.035, 0.2, 0.21, 1, 1, 1, 6))),
@@ -342,6 +374,37 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
       col = mix(col, b, edge(0.62, wave + blur * 0.7) * 0.8);
       col = mix(c, col, edge(0.26 + 0.12 * wave, noise(q * vec3(36.0, 36.0, 28.0))));
       if (kind == 1.0) col = mix(col, c, edge(0.86, vGrow));
+    } else if (uSkin == 20) { // moray: dark patches that fit together like a giraffe's, wine inside the mouth
+      vec2 g = vec2(q.z + q.y * 0.5, atan(q.x, q.y - 0.12) * 0.1) * 15.0 + (vec2(noise(q * 13.0), noise(q * 13.0 + 7.0)) - 0.5) * 1.1;
+      g.x += 0.5 * mod(floor(g.y), 2.0);
+      vec2 f = abs(fract(g) - 0.5);
+      col = mix(a, b, edge(0.36, max(f.x, f.y)));
+      if (kind == 1.0) col = mix(col, b, edge(0.7, vGrow));
+      col = mix(col, vec3(0.5, 0.1, 0.17) * (0.5 + 0.6 * light), step(0.29, q.z) * step(abs(q.y - 0.13), 0.03) * edge(0.3, q.y > 0.13 ? -N.y : N.y));
+      if (kind == 4.0) col = c;
+    } else if (uSkin == 21) { // lobster: deep blue freckled with cream, coral at the joints, the feelers and the tips of the claws
+      col = mix(c, a, edge(0.27, noise(q * 34.0)));
+      if (kind == 0.0 && q.z < 0.0) col = mix(b, col, edge(0.1, fract((-q.z - 0.004) * 15.0)));
+      if (kind == 1.0) col = mix(b, col, smoothstep(0.02, 0.05, min(abs(abs(q.x) - 0.13) + step(0.4, q.z), 0.62 - q.z)));
+      if (kind == 2.0 || kind == 4.0) col = mix(a, b, edge(kind == 4.0 ? 0.0 : 0.24, abs(q.x)));
+    } else if (uSkin == 22) { // seahorse: rings of plate, each with a pale rim, freckles on the cheeks
+      float ring = abs(fract(vGrow * 30.0) - 0.5);
+      col = mix(mix(a, c, 0.3), a, edge(-0.02, 0.075 - q.z + q.y * 0.02));
+      if (kind == 0.0) col = mix(col, mix(col, c, 0.6), 1.0 - edge(0.13, ring));
+      if (kind == 0.0) col = mix(b, col, max(edge(0.42, noise(q * 26.0)), 1.0 - edge(0.17, ring)));
+      if (kind == 1.0) col = mix(a, b, 1.0 - edge(0.15, abs(fract(vGrow * 4.0) - 0.5)));
+    } else if (uSkin == 23) { // hermit crab: a cream shell with a brown ribbon wound round it, a coral crab with pale knuckles
+      if (kind == 4.0) col = mix(mix(uA[1], uA[2], 0.5) * (0.5 + 0.5 * light), c, edge(0.13, abs(noise(vec3(vGrow * 9.0, q.yz * 5.0)) - 0.42 + 0.05 * sin(vGrow * 90.0))));
+      else col = mix(c, b, edge(0.3, noise(q * 30.0)));
+    } else if (uSkin == 24) { // garden eel: orange and white, with a big dark eye
+      float eye = length(vec3(abs(q.x) - 0.028, q.y - 0.893, q.z - 0.165));
+      col = mix(a, b, edge(0.24, abs(fract(q.y * 7.0 + q.z * 5.0 + noise(q * 9.0) * 0.4) - 0.5)));
+      col = mix(vec3(0.02, 0.01, 0.04), mix(a, col, edge(0.03, eye)), edge(0.019, eye));
+    } else if (uSkin == 25) { // sea slug: four dresses, each with its lines along the back and its own hem
+      float own = fract(vSeed * 17.0), tone = 0.42 + 0.58 * clamp(floor(light * 3.0 + 0.4) / 3.0, 0.0, 1.0), line = abs(fract(abs(q.x + (noise(q * 9.0 + vSeed * 7.0) - 0.5) * 0.08) * 13.0) - 0.5);
+      vec3 cloth = own < 0.3 ? vec3(0.97, 0.96, 1.0) : own < 0.55 ? vec3(0.15, 0.36, 0.86) : own < 0.8 ? vec3(0.56, 0.26, 0.68) : vec3(1.0, 0.78, 0.22);
+      vec3 trim = own < 0.3 ? uB[1] : own < 0.55 ? vec3(1.0, 0.82, 0.2) : own < 0.8 ? vec3(1.0, 0.62, 0.3) : vec3(0.2, 0.13, 0.34);
+      col = mix(trim, cloth, kind == 4.0 ? 1.0 - edge(0.62, vGrow) : edge(0.13, line)) * tone;
     } else if (uSkin == 2) { // blue tang: a dark sweep on the side, a bright tail
       float sweep1 = length((q.yz - vec2(0.03, -0.02)) * vec2(1.7, 0.8));
       if (kind == 0.0) col = mix(c, a, edge(0.03, abs(sweep1 - 0.17) - 0.035));
@@ -352,7 +415,7 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
       if (kind == 1.0) col = mix(a, c, edge(0.7, vGrow));
     } else if (uSkin == 4) { // lionfish: many stripes
       col = mix(b, a, edge(0.5, fract((kind == 1.0 ? vGrow * 1.2 : q.z * 1.6) * 5.0 + noise(q * 9.0) * 0.6)));
-    } else if (uSkin == 5) { // mandarin and slugs: winding ribbons
+    } else if (uSkin == 5) { // mandarin: winding ribbons
       float maze = abs(noise(q * 13.0 + vSeed * 7.0) - 0.5);
       col = mix(b, col, edge(0.075, maze));
       if (kind == 1.0 || kind == 4.0) col = mix(b, c, edge(0.6, vGrow));
@@ -417,7 +480,7 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
     // At night: a row of lights along the flank, the edges of the fins and every ornament. The hunters and the dolphins stay dark.
     else if (uGlow > 0.7 && uSkin != 8 && uSkin != 16 && (uSkin < 11 || uSkin > 13) && kind != 3.0) {
       float dots = 1.0 - edge(0.3, length(vec2(fract(q.z * 13.0) - 0.5, (q.y + 0.03) * 13.0)));
-      float where = kind == 0.0 ? dots : kind == 1.0 ? edge(0.8, vGrow) * 0.5 : kind == 4.0 ? 0.6 : 0.0;
+      float where = kind == 0.0 ? dots : kind == 1.0 ? edge(0.8, vGrow) * 0.5 : kind == 4.0 && uSkin != 23 ? 0.6 : 0.0;
       glow = alive(mix(uPlankton, b, 0.45), vWorld) * where;
     }
   `,
@@ -478,13 +541,13 @@ const SPECIES = {
   hammerhead: { make: hammerhead, n: 3, size: [6.4, 7.6], home: patrol([[34, 96, 15], [-32, 118, 14], [30, 128, 16]], 7, 2.2), reach: 140, look: { colors: ['stone', 'whale', 'foam'], skin: 11, beat: 2.8, bend: 0.16, fins: 0, shy: 5 } },
   eagle: { make: stingray, n: 5, size: [2.8, 3.6], home: patrol([[8, 20, 12], [-24, 60, 10], [20, 82, 12], [-10, 104, 11], [0, 134, 14]], 1.6, 1.7), reach: 120, look: { colors: ['whale', 'whale', 'foam'], skin: 7, flat: 2, beat: 2.4, bend: 0.32, shy: 3 } },
   squid: { make: squid, n: 14, size: [0.9, 1.3], home: overRock([3.6, 5], [2.4, 4], 1.1, 7), look: { colors: ['anemone', 'peach', 'ruby'], skin: 19, beat: 4, flat: 4, shy: 3.4 } },
-  seahorse: { make: seahorse, n: 24, size: [0.7, 1], home: onFloor([0.6, 1.2], [0, 0, 0], 0.2), look: { colors: ['peach', 'coral'], skin: 9, way: 1, beat: 1.4, bend: 0.05, shy: 1.4 } },
-  slugs: { make: slug, n: 46, size: [0.5, 0.95], home: onFloor([0.2, 1.1], [0.3, 1, 0]), look: { colors: ['jelly', 'coral', 'foam'], skin: 5, way: 2, beat: 2, bend: 0.5 } },
+  seahorse: { make: seahorse, n: 24, size: [0.7, 1], home: onFloor([0.6, 1.2], [0, 0, 0], 0.2), look: { colors: ['yellow', 'coral', 'foam'], skin: 22, way: 1, beat: 1.4, bend: 0.05, shy: 1.4 } },
+  slugs: { make: slug, n: 46, size: [0.5, 0.95], home: onFloor([0.2, 1.1], [0.3, 1, 0]), look: { colors: ['jelly', 'coral', 'foam'], skin: 25, way: 2, beat: 2, bend: 0.5 } },
   cucumber: { make: cucumber, n: 22, size: [0.9, 1.5], home: onFloor([1.1, 1.7], [0.4, 0.6, 0]), look: { colors: ['wine', 'coral'], skin: 10, way: 2, beat: 1.2, bend: 0.5 } },
-  hermit: { make: hermit, n: 34, size: [0.8, 1.3], home: onFloor([1.1, 1.8], [1.2, 1.6, 0]), look: { colors: ['coral', 'peach'], skin: 9, way: 2, beat: 5, bend: 0.12 } },
-  lobster: { make: lobster, n: 14, size: [1.2, 1.7], home: den, look: { colors: ['ruby', 'coral'], skin: 10, way: 1, beat: 1.2, bend: 0.03, shy: 2.6 } },
-  moray: { make: moray, n: 12, size: [1.7, 2.4], home: (i) => { const d = den(i + 14); d.pos.y += 0.35; return d }, look: { colors: ['moss', 'peach'], skin: 10, way: 1, beat: 1.5, bend: 0.12, shy: 2.6 } },
-  eels: { make: eel, n: 90, size: [0.8, 1.3], home: bed(18), look: { colors: ['foam', 'shell'], skin: 9, way: 1, beat: 1.8, bend: 0.16, shy: 4 } },
+  hermit: { make: hermit, n: 34, size: [0.8, 1.3], home: onFloor([1.1, 1.8], [1.2, 1.6, 0]), look: { colors: ['shell', 'coral', 'foam'], skin: 23, way: 2, beat: 5, bend: 0.12 } },
+  lobster: { make: lobster, n: 14, size: [1.2, 1.7], home: den, look: { colors: ['whale', 'coral', 'foam'], skin: 21, way: 1, beat: 1.2, bend: 0.03, shy: 2.6 } },
+  moray: { make: moray, n: 12, size: [1.7, 2.4], home: (i) => { const d = den(i + 14); d.pos.y += 0.35; return d }, look: { colors: ['shell', 'lime', 'foam'], skin: 20, way: 1, beat: 1.5, bend: 0.12, shy: 2.6 } },
+  eels: { make: eel, n: 90, size: [0.8, 1.3], home: bed(18), look: { colors: ['foam', 'peach'], skin: 24, way: 1, beat: 1.8, bend: 0.16, shy: 4 } },
   cleaners: { make: cleaner, n: 40, size: [0.6, 0.9], home: onFloor([0.1, 0.8], [0.15, 2, 0]), look: { colors: ['ruby', 'foam'], skin: 3, way: 2, beat: 6, bend: 0.3 } },
 }
 
