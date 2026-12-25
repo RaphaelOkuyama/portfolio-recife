@@ -3,7 +3,7 @@
 import { CatmullRomCurve3, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, QuadraticBezierCurve3, Quaternion, SphereGeometry, TorusGeometry, Vector3, Vector4 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { FISHY, gouache, shared, tones } from './gouache.js'
-import { ball, both, build, lathe, leaf, part, sweep, V, withGrow } from './shapes.js'
+import { ball, both, build, leaf, part, sweep, V, withGrow } from './shapes.js'
 import { angleDiff } from './swim.js'
 import { thin } from './reef.js'
 import { DEN, floor, mounds, pathX, random, STATION, SURFACE, tour, WIDE } from './world.js'
@@ -82,21 +82,24 @@ const lion = () => {
     ...both((s) => Array.from({ length: 9 }, (_, i) => ray(s * 0.08, -0.03, 0.18, s * (0.42 - i * 0.022), 0.24 - i * 0.055, -0.04 - i * 0.045))).flat(),
   ])
 }
+// Puffer: a ball with a beak in front, a thin tail behind, and round fins that do all the rowing.
 const puffer = () => mergeGeometries([
-  part(0, ball(0.3, 0, 0, 0.08, 0.95, 0.95, 1.1, 16)), part(0, sweep([V(0, 0, -0.18), V(0, 0, -0.42)], (t) => 0.13 - 0.08 * t, 8)),
-  fin([[0, 0, -0.38], [0, 0.11, -0.58], [0, 0, -0.6], [0, -0.11, -0.58]]),
-  ...both((s) => fin([[s * 0.27, 0, 0.12], [s * 0.45, 0.1, 0.02], [s * 0.47, -0.04, 0], [s * 0.36, -0.1, 0.06]])),
+  trunk([[0.475, 0.012, 0.012, 0.008, 0.008], [0.462, 0.012, 0.05, 0.034, 0.034], [0.43, 0.01, 0.078, 0.066, 0.066], [0.36, 0.004, 0.17, 0.165, 0.17], [0.24, 0, 0.25, 0.25, 0.265], [0.08, 0, 0.285, 0.285, 0.305], [-0.08, 0, 0.25, 0.25, 0.265], [-0.22, 0.01, 0.155, 0.155, 0.155], [-0.33, 0.016, 0.075, 0.08, 0.076], [-0.42, 0.02, 0.03, 0.055, 0.055]], 18, 26),
+  fan(0.12, -0.06),
+  crest(-0.2, -0.33, (z) => 0.1 + (z + 0.2) * 0.4, (u) => 0.13 * Math.sin((0.2 + u * 0.75) * Math.PI) ** 0.7, 6), crest(-0.2, -0.33, (z) => -0.08 - (z + 0.2) * 0.4, (u) => -0.12 * Math.sin((0.2 + u * 0.75) * Math.PI) ** 0.7, 6),
+  ...both((s) => fin([[s * 0.255, -0.03, 0.18], ...Array.from({ length: 9 }, (_, i) => { const a = 1.15 - i * 0.29; return [s * (0.27 + Math.cos(a) * 0.13), -0.03 + Math.sin(a) * 0.17, 0.17 - Math.cos(a) * 0.17] })])),
   ...Array.from({ length: 60 }, (_, i) => {
     const y = 1 - (i + 0.5) / 30, a = i * 2.4, k = Math.sqrt(1 - y * y), d = V(Math.cos(a) * k * 0.95, y * 0.95, Math.sin(a) * k * 1.1)
     return part(4, sweep([d.clone().multiplyScalar(0.28), d.clone().multiplyScalar(0.36)].map((p) => p.add(V(0, 0, 0.08))), (t) => 0.018 * (1.05 - t), 3))
   }),
   ...eyes(0.22, 0.12, 0.27, 0.06),
 ])
+// Sunfish: all head, two blades for oars, and a scalloped frill where others have a tail.
 const sunfish = () => mergeGeometries([
-  part(0, ball(0.42, 0, 0, 0, 0.3, 1, 1.05, 20)),
-  ...[1, -1].map((s) => fin([[0, s * 0.3, -0.12], [0, s * 0.34, -0.28], [0, s * 0.86, -0.34], [0, s * 0.84, -0.24]])),
-  fin([[0, 0, -0.32], [0, 0.32, -0.36], [0, 0.16, -0.5], [0, -0.16, -0.5], [0, -0.32, -0.36]]),
-  ...both((s) => fin([[s * 0.12, 0, 0.08], [s * 0.2, 0.09, -0.04], [s * 0.2, -0.02, -0.08]])), ...eyes(0.105, 0.08, 0.28, 0.035),
+  trunk([[0.5, 0.03, 0.006, 0.01, 0.01], [0.485, 0.03, 0.03, 0.045, 0.045], [0.45, 0.03, 0.05, 0.1, 0.1], [0.38, 0.03, 0.082, 0.215, 0.215], [0.26, 0.015, 0.112, 0.335, 0.335], [0.1, 0, 0.128, 0.415, 0.415], [-0.06, 0, 0.114, 0.42, 0.42], [-0.2, 0, 0.076, 0.385, 0.385], [-0.31, 0, 0.034, 0.335, 0.335], [-0.36, 0, 0.012, 0.31, 0.31]], 24, 26),
+  ...[1, -1].map((s) => blade([[0, s * 0.33, -0.08], [0, s * 0.62, -0.13], [0, s * 0.92, -0.36], [0, s * 0.58, -0.35], [0, s * 0.27, -0.34]], SIDE, 0.022)),
+  fin([[0, 0, -0.3], ...Array.from({ length: 29 }, (_, i) => { const k = i / 14 - 1; return [0, -k * 0.34, -0.36 - 0.1 * Math.sqrt(1 - k * k * 0.92) - 0.022 * Math.abs(Math.cos(k * 11))] })]),
+  ...both((s) => fin([[s * 0.118, -0.01, 0.1], ...Array.from({ length: 8 }, (_, i) => { const a = 1.3 - i * 0.33; return [s * (0.13 + 0.05 * Math.cos(a)), -0.01 + Math.sin(a) * 0.085, 0.09 - Math.cos(a) * 0.15] })])), ...eyes(0.092, 0.085, 0.33, 0.032),
 ])
 const flying = () => mergeGeometries([
   fish({ tall: 0.09, wide: 0.8, tail: 0.17, top: 0.05, low: 0.03, side: 0, eye: 0.03 }),
@@ -164,11 +167,13 @@ const stingray = () => {
   }
   return mergeGeometries([part(0, build(pos, new Float32Array(pos.length / 3), index)), part(4, sweep([V(0, 0.02, -0.34), V(0, 0.02, -0.8), V(0, 0, -1.3)], (t) => 0.022 - 0.018 * t, 5)), ...eyes(0.09, 0.07, 0.24, 0.022)])
 }
+// Squid, mantle first: a collar round the neck, wide soft fins, eight curled arms and two long ones with a paddle at the end.
 const squid = () => mergeGeometries([
-  part(0, lathe([[0, -0.45], [0.07, -0.34], [0.13, -0.1], [0.12, 0.14], [0.08, 0.2], [0, 0.2]], 14).rotateX(Math.PI / 2)),
-  part(0, ball(0.09, 0, 0, 0.24, 1, 0.9, 1, 10)), ...eyes(0.09, 0.02, 0.24, 0.032),
-  ...both((s) => fin([[s * 0.05, 0, -0.42], [s * 0.2, 0, -0.32], [s * 0.18, 0, -0.18], [s * 0.1, 0, -0.14]])),
-  ...Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * 6.283, x = Math.cos(a), y = Math.sin(a); return part(2, sweep([V(x * 0.05, y * 0.05, 0.3), V(x * 0.08, y * 0.08, 0.46), V(x * 0.05, y * 0.05, 0.64)], (t) => 0.02 - 0.015 * t, 5)) }),
+  trunk([[0.21, 0, 0.1, 0.1, 0.1], [0.19, 0, 0.122, 0.12, 0.12], [0.08, 0, 0.132, 0.13, 0.13], [-0.08, 0, 0.124, 0.122, 0.122], [-0.23, 0, 0.093, 0.092, 0.092], [-0.36, 0, 0.052, 0.052, 0.052], [-0.44, 0, 0.018, 0.018, 0.018], [-0.47, 0, 0.002, 0.002, 0.002]], 14, 15),
+  trunk([[0.4, 0, 0.044, 0.04, 0.04], [0.34, 0, 0.072, 0.06, 0.06], [0.27, 0, 0.096, 0.074, 0.074], [0.21, 0, 0.082, 0.072, 0.072], [0.15, 0, 0.06, 0.06, 0.06]], 12, 6), ...eyes(0.084, 0.012, 0.27, 0.036),
+  ...both((s) => blade([[s * 0.012, 0, -0.455], [s * 0.2, 0, -0.44], [s * 0.255, 0, -0.27], [s * 0.2, 0, -0.14], [s * 0.1, 0, -0.1]], UP, 0.007)),
+  ...Array.from({ length: 8 }, (_, i) => { const a = ((i + 0.5) / 8) * 6.283, x = Math.cos(a), y = Math.sin(a), k = 1 + 0.2 * Math.sin(i * 2.6); return part(2, sweep([V(x * 0.03, y * 0.03, 0.37), V(x * 0.062, y * 0.06, 0.45), V(x * 0.075 * k, y * 0.074 * k, 0.54), V(x * 0.06 * k, y * 0.06, 0.62 * k), V(x * 0.09 * k, y * 0.085, 0.67 * k)], (t) => 0.021 - 0.017 * t, 5)) }),
+  ...both((s) => part(2, sweep([V(s * 0.03, -0.02, 0.38), V(s * 0.05, -0.035, 0.6), V(s * 0.035, -0.03, 0.8), V(s * 0.05, -0.025, 0.9), V(s * 0.06, -0.02, 0.97)], (t) => (t < 0.6 ? 0.009 : 0.009 + 0.017 * Math.sin((t - 0.5) * 5.6)), 5))),
   part(5, ball(0.4, 0, 0, 0.5, 1, 0.8, 1, 10)),
 ]).rotateY(Math.PI)
 const seahorse = () => {
@@ -317,6 +322,26 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
       col = mix(b, col, clamp(edge(0.2, bar + brush * 4.0) + 1.0 - step(0.004, q.y) + step(0.24, q.z), 0.0, 1.0));
       if (kind == 1.0) col = mix(mix(a, b, 0.35), b, edge(0.62, vGrow));
       col *= 1.0 - 0.6 * (1.0 - edge(0.005, jaw)) * step(0.375, q.z) * (1.0 - step(0.5, kind));
+    } else if (uSkin == 17) { // puffer: a sandy back with dark freckles, a white belly, pale spines, a beak
+      float brush = noise(q * 8.0) - 0.5, ray = abs(fract(atan(q.y + 0.03, 0.18 - q.z) * 4.0) - 0.5);
+      col = mix(c, mix(uA[0] * (0.35 + 0.35 * light), mix(a, b, 0.25), edge(0.43, noise(q * 19.0))), edge(-0.03, q.y + brush * 0.13));
+      if (kind == 1.0) col = mix(b * 0.72, b, edge(0.13, ray));
+      if (kind == 4.0) col = mix(c, b, edge(0.02, q.y) * 0.5);
+      float bite = length(vec2(q.x, (q.y - 0.012) * 1.35));
+      col = mix(col, mix(b * 0.8, c, edge(0.0, 0.047 - bite)) * (0.3 + 0.7 * edge(0.005, abs(q.y - 0.012 + q.x * q.x * 5.0))), step(0.42, q.z) * (1.0 - edge(0.062, bite)));
+    } else if (uSkin == 18) { // sunfish: slate above, silver below, mottled where they meet
+      float brush = noise(q * vec3(4.0, 5.0, 5.0)) - 0.5, fine = noise(q * 17.0), low = q.y + brush * 0.6 + 0.04, lip = length(vec2(q.y - 0.03, q.x));
+      vec3 back = mix(a, b, 0.5);
+      col = mix(c, mix(back, mix(a, c, 0.5), edge(0.6, fine) * (1.0 - edge(0.2, low))), edge(-0.05, low));
+      col = mix(col, mix(col, back, 0.6), edge(0.63, fine) * (1.0 - edge(-0.05, low)));
+      col = mix(col, mix(vec3(0.02, 0.02, 0.05), mix(c, col, edge(0.05, lip)), edge(0.021, lip)), step(0.42, q.z));
+      if (kind == 1.0) col = mix(back, b, edge(0.5, vGrow + brush * 0.3));
+    } else if (uSkin == 19) { // squid: colour runs along the body in waves, and the freckles open where it passes
+      float wave = sin(q.z * 7.0 - uTime * 1.6 + vSeed * 30.0) * 0.5 + 0.5, blur = noise(q * 7.0) - 0.5;
+      col = mix(mix(a, vec3(1.0, 0.93, 0.9) * (0.6 + 0.4 * light), 0.55), a, edge(-0.045, q.y + blur * 0.06));
+      col = mix(col, b, edge(0.62, wave + blur * 0.7) * 0.8);
+      col = mix(c, col, edge(0.26 + 0.12 * wave, noise(q * vec3(36.0, 36.0, 28.0))));
+      if (kind == 1.0) col = mix(col, c, edge(0.86, vGrow));
     } else if (uSkin == 2) { // blue tang: a dark sweep on the side, a bright tail
       float sweep1 = length((q.yz - vec2(0.03, -0.02)) * vec2(1.7, 0.8));
       if (kind == 0.0) col = mix(c, a, edge(0.03, abs(sweep1 - 0.17) - 0.035));
@@ -380,7 +405,7 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
       col = mix(col, kind == 0.0 ? b : a, edge(0.66, noise(q * 17.0)));
     }
     // Those that swim with the tail are the ones with scales and a snout to put a mouth on.
-    ${flat || way || skin === 8 || (skin > 10 && skin < 14) || skin === 16 ? '' : 'vec3 said = mouth(col, q); if (kind == 0.0) col = said; if (kind < 1.5) col = fishy(col, q, N, kind, vWorld);'}
+    ${flat || way || [8, 11, 12, 13, 16, 17].includes(skin) ? '' : 'vec3 said = mouth(col, q); if (kind == 0.0) col = said; if (kind < 1.5) col = fishy(col, q, N, kind, vWorld);'}
     if (kind == 3.0) {
       vec3 eye = normalize(cameraPosition - vWorld);
       float into = dot(N, eye);
@@ -390,7 +415,7 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
     }
     if (kind == 5.0) col = vec3(0.03, 0.02, 0.08);
     // At night: a row of lights along the flank, the edges of the fins and every ornament. The hunters and the dolphins stay dark.
-    else if (uGlow > 0.7 && uSkin != 8 && (uSkin < 11 || uSkin == 14 || uSkin == 15) && kind != 3.0) {
+    else if (uGlow > 0.7 && uSkin != 8 && uSkin != 16 && (uSkin < 11 || uSkin > 13) && kind != 3.0) {
       float dots = 1.0 - edge(0.3, length(vec2(fract(q.z * 13.0) - 0.5, (q.y + 0.03) * 13.0)));
       float where = kind == 0.0 ? dots : kind == 1.0 ? edge(0.8, vGrow) * 0.5 : kind == 4.0 ? 0.6 : 0.0;
       glow = alive(mix(uPlankton, b, 0.45), vWorld) * where;
@@ -444,15 +469,15 @@ const SPECIES = {
   lionfish: { make: lion, n: 9, size: [1.3, 1.8], home: overRock([1, 1.8], [0.8, 1.8], 0.28), look: { colors: ['foam', 'wine'], skin: 4, beat: 2, bend: 0.04, fins: 0.4, shy: 1.4 } },
   mandarin: { make: () => fish({ tall: 0.14, wide: 0.8, nose: 0.3, tail: 0.13, top: 0.18, low: 0.05, side: 0.2, fork: 0.03 }), n: 22, size: [0.4, 0.55], home: overRock([0.7, 1], [0.4, 0.9], 0.3), look: { sink: 0.3, colors: ['azure', 'coral', 'lagoon'], skin: 5, beat: 6, shy: 1 } },
   parrot: { make: () => fish({ tall: 0.2, wide: 0.55, nose: 0.3, tail: 0.17, top: 0.06, low: 0.05, fork: 0.03 }), n: 14, size: [1.5, 2.1], home: overRock([1.6, 2.6], [2.4, 4.4], 1.3), look: { sink: 0.7, colors: ['lagoon', 'anemone'], skin: 6, beat: 7, shy: 2.6 } },
-  puffer: { make: puffer, n: 10, size: [0.8, 1.2], home: overRock([1.2, 2], [0.8, 2], 0.4), look: { sink: 0.4, colors: ['shell', 'peach', 'foam'], skin: 7, beat: 8, bend: 0.03, fins: 0.7, shy: 1.5 } },
-  sunfish: { make: sunfish, n: 2, size: [4.6, 5.4], home: patrol([[34, 26, 10], [-40, 108, 8]], 9, 0.8), reach: 130, look: { colors: ['jelly', 'whale'], skin: 10, beat: 2, flat: 3, bend: 0.4, shy: 4 } },
+  puffer: { make: puffer, n: 10, size: [0.8, 1.2], home: overRock([1.2, 2], [0.8, 2], 0.4), look: { sink: 0.4, colors: ['shell', 'peach', 'foam'], skin: 17, beat: 8, bend: 0.03, fins: 0.7, shy: 1.5 } },
+  sunfish: { make: sunfish, n: 2, size: [4.6, 5.4], home: patrol([[34, 26, 10], [-40, 108, 8]], 9, 0.8), reach: 130, look: { colors: ['jelly', 'whale'], skin: 18, beat: 2, flat: 3, bend: 0.4, shy: 4 } },
   flying: { make: flying, n: 14, size: [0.9, 1.3], home: () => { const z = range(6, 150) * WIDE; return { pos: V(pathX(z) + range(-24, 24), SURFACE, z), path: [range(16, 26), 0, 0, rand()] } }, radius: 15, reach: 130, look: { colors: ['whale', 'jelly', 'foam'], skin: 8, way: 3, beat: 20, bend: 0.12, fins: 0 } },
   napoleon: { make: () => fish({ tall: 0.25, wide: 0.5, nose: 0.34, brow: 0.32, tail: 0.18, top: 0.07, low: 0.07, fork: -0.03, eye: 0.03 }), n: 3, size: [3.2, 4], home: patrol([[-14, 34, 9], [20, 66, 9], [-18, 78, 8]], 2.6, 1), reach: 120, look: { sink: 0.9, colors: ['lagoon', 'moss'], skin: 6, beat: 3, shy: 3.4 } },
   barracuda: { make: barracuda, n: 8, size: [2.4, 3.1], home: overRock([4.6, 6], [5, 8], 0.8, 4), look: { colors: ['jelly', 'whale', 'foam'], skin: 16, beat: 4, bend: 0.06, shy: 3 } },
   blacktip: { make: shark, n: 4, size: [5, 6.2], home: patrol([[4, 48, 24], [-6, 84, 20], [18, 30, 17], [-20, 52, 16]], 3.4, 2.4), reach: 130, look: { colors: ['stone', 'ink', 'foam'], skin: 11, beat: 3.4, bend: 0.16, fins: 0, shy: 5 } },
   hammerhead: { make: hammerhead, n: 3, size: [6.4, 7.6], home: patrol([[34, 96, 15], [-32, 118, 14], [30, 128, 16]], 7, 2.2), reach: 140, look: { colors: ['stone', 'whale', 'foam'], skin: 11, beat: 2.8, bend: 0.16, fins: 0, shy: 5 } },
   eagle: { make: stingray, n: 5, size: [2.8, 3.6], home: patrol([[8, 20, 12], [-24, 60, 10], [20, 82, 12], [-10, 104, 11], [0, 134, 14]], 1.6, 1.7), reach: 120, look: { colors: ['whale', 'whale', 'foam'], skin: 7, flat: 2, beat: 2.4, bend: 0.32, shy: 3 } },
-  squid: { make: squid, n: 14, size: [0.9, 1.3], home: overRock([3.6, 5], [2.4, 4], 1.1, 7), look: { colors: ['anemone', 'peach', 'ruby'], skin: 10, beat: 4, flat: 4, shy: 3.4 } },
+  squid: { make: squid, n: 14, size: [0.9, 1.3], home: overRock([3.6, 5], [2.4, 4], 1.1, 7), look: { colors: ['anemone', 'peach', 'ruby'], skin: 19, beat: 4, flat: 4, shy: 3.4 } },
   seahorse: { make: seahorse, n: 24, size: [0.7, 1], home: onFloor([0.6, 1.2], [0, 0, 0], 0.2), look: { colors: ['peach', 'coral'], skin: 9, way: 1, beat: 1.4, bend: 0.05, shy: 1.4 } },
   slugs: { make: slug, n: 46, size: [0.5, 0.95], home: onFloor([0.2, 1.1], [0.3, 1, 0]), look: { colors: ['jelly', 'coral', 'foam'], skin: 5, way: 2, beat: 2, bend: 0.5 } },
   cucumber: { make: cucumber, n: 22, size: [0.9, 1.5], home: onFloor([1.1, 1.7], [0.4, 0.6, 0]), look: { colors: ['wine', 'coral'], skin: 10, way: 2, beat: 1.2, bend: 0.5 } },
