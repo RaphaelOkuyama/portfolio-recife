@@ -196,17 +196,22 @@ function bush() {
   for (let i = 0; i < 7; i++) blade(range(-0.2, 0.2), -0.1, range(-0.2, 0.2), range(-0.5, 0.5), rand() * 6.28, range(0.34, 0.5), 0)
   return build(pos, grow, index)
 }
-// Ruffled leaves around a centre: sea lettuce when soft, cabbage coral when stiff.
+// Ruffled leaves around a centre, the inner ones rolled like scrolls: sea lettuce when soft, cabbage coral when stiff.
+// aMark: how far across its leaf a point is and how far up, in units of length.
 const ruffle = (n, tall, open, waves) => () => mergeGeometries(Array.from({ length: n }, (_, i) => {
-  const pos = [], grow = [], index = [], A = 24, R = 6, turn = i * 2.4, lean = open * (0.4 + (i / n) * 0.9), wide = range(0.8, 1.2)
-  for (let r = 0; r <= R; r++) for (let a = 0; a <= A; a++) {
-    const t = r / R, k = (a / A - 0.5) * 2
-    const x = k * wide * t * (1 - 0.25 * k * k * t), out = t * lean + 0.1 + Math.sin((a / A) * 9 * waves + i) * 0.15 * t * t
-    pos.push(x * Math.cos(turn) - out * Math.sin(turn), tall * t * (1 - 0.28 * k * k) - 0.08, x * Math.sin(turn) + out * Math.cos(turn))
-    grow.push(t)
-    if (r < R && a < A) { const q = r * (A + 1) + a, w = q + A + 1; index.push(q, w, q + 1, q + 1, w, w + 1) }
-  }
-  return build(pos, grow, index)
+  const pos = [], grow = [], mark = [], index = [], A = 32, turn = i * 2.4, lean = open * (0.4 + (i / n) * 0.9), wide = range(0.8, 1.2)
+  // The last ring is the lip: it rolls outward, so the edge has a thickness.
+  const rings = [0, 0.3, 0.55, 0.77, 0.92, 1, 0.985]
+  rings.forEach((t, r) => {
+    for (let a = 0; a <= A; a++) {
+      const k = (a / A - 0.5) * 2, long = t * Math.sqrt(1 - 0.75 * k * k), across = k * wide * Math.max(t, 0.3), way = turn + across / (0.35 + lean * long)
+      const out = 0.1 + lean * long ** 0.85 + Math.sin(k * 4.5 * waves + i) * 0.15 * t * t + Math.sin(k * 7 * waves + i * 3) * 0.06 * t ** 4 + (r > 5 ? 0.04 : 0)
+      pos.push(Math.cos(way) * out, tall * long ** 1.3 - 0.08, Math.sin(way) * out)
+      grow.push(r > 5 ? 1 : t); mark.push(across, long * Math.hypot(lean, tall))
+      if (r < rings.length - 1 && a < A) { const q = r * (A + 1) + a, w = q + A + 1; index.push(q, q + 1, w, q + 1, w + 1, w) }
+    }
+  })
+  return build(pos, grow, index).setAttribute('aMark', new Float32BufferAttribute(mark, 2))
 }))
 function whips() {
   return mergeGeometries(Array.from({ length: 9 }, (_, i) => {
@@ -248,7 +253,7 @@ const urchin = () => mergeGeometries([
 
 // Paint. kin: tones that some colonies of the species wear instead, and how many. thin: how much sun shines through.
 // tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece. deep: glows by day too, down where the sun does not reach.
-export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'tip', flex = 0, extra = '', tipAt = 0.55, vertexHead = '', head = '', move = '', deep = false }) => gouache({
+export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'tip', flex = 0, extra = '', tipAt = 0.55, cups = 'noise(vObj * 21.0 + vSeed * 9.0)', vertexHead = '', head = '', move = '', deep = false }) => gouache({
   flex, vertexHead, head, move, defines: { DODGES: '' },
   fixed: { uBody: tones(body), uKin: tones(kin[0]), uTip: tones(tip), uLit: { value: new Color(lit) } },
   paint: /* glsl */ `
@@ -257,7 +262,7 @@ export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'ti
     float near = smoothstep(24.0, 9.0, distance(cameraPosition, vWorld));
     // Cups of the polyps, or veins on what is soft.
     if (near > 0.0) {
-      float cup = noise(vObj * 21.0 + vSeed * 9.0);
+      float cup = ${cups};
       light += near * (0.17 * edge(0.64, cup) - 0.10 * (1.0 - edge(0.26, cup)));
     }
     float tip = edge(${tipAt.toFixed(2)}, vGrow + (noise(vWorld * 5.0) - 0.5) * 0.22);
@@ -375,8 +380,22 @@ const KINDS = {
   }) },
   grass: { leafy: true, far: (g) => flat(g, 6, [0, 3, 5]), make: () => clump(9, 0.5, () => ribbon(range(0.6, 1.4), 0.05, 5, 0.08)), n: 1500, light: true, size: [0.8, 1.6], paint: () => painted('moss', 'moss', { lit: '#5FE8A0', kin: ['lime', 0.3], thin: 0.35, where: 'edge(0.8, vGrow) * 0.6', flex: 0.35 }) },
   bush: { leafy: true, make: bush, n: 230, patch: [7, 2.2], ship: 16, light: true, size: [0.8, 1.7], paint: () => painted('ruby', 'coral', { lit: '#FF6A78', thin: 0.4, where: 'tip * 0.6', flex: 0.5, tipAt: 0.8 }) },
-  lettuce: { leafy: true, far: 0.22, make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'lime', { lit: '#8CFF9A', thin: 0.35, where: 'edge(0.9, vGrow)', flex: 0.3 }) },
-  cabbage: { leafy: true, far: 0.24, make: ruffle(9, 0.8, 1.1, 1.4), n: 70, patch: [3, 2.6], ship: 4, size: [0.9, 1.9], solid: [0.4, 0.7], paint: () => painted('peach', 'foam', { lit: '#5AC8FF', kin: ['lagoon', 0.45], thin: 0.25, tipAt: 0.9 }) },
+  lettuce: { leafy: true, far: 0.22, make: ruffle(6, 0.75, 0.55, 2.3), n: 190, patch: [6, 1.8], ship: 16, light: true, size: [0.6, 1.3], paint: () => painted('lime', 'foam', { lit: '#8CFF9A', thin: 0.25, where: 'edge(0.9, vGrow)', flex: 0.3, cups: '0.45',
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;',
+    // Wrinkles that spread from the foot, and a thin edge full of light.
+    extra: 'light += near * 0.17 * vGrow * sin(vMark.x / max(vGrow, 0.2) * 24.0 + noise(vObj * 4.0) * 4.0) + 0.45 * (vGrow - 0.85); tip = 0.6 * edge(0.965, vGrow);' }) },
+  cabbage: { leafy: true, far: 0.24, make: ruffle(9, 0.8, 1.2, 1.4), n: 70, patch: [3, 2.6], ship: 4, size: [0.9, 1.9], solid: [0.4, 0.7], paint: () => painted('peach', 'foam', { lit: '#5AC8FF', kin: ['lagoon', 0.45], thin: 0.25,
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: /* glsl */ `varying vec2 vMark;
+    // Polyps in rows, only on the inner side of a leaf: a raised ring around a pit.
+    float polyps(vec2 at) {
+      at.x += 0.5 * mod(floor(at.y), 2.0);
+      float r = length(fract(at) - 0.5);
+      return mix(smoothstep(0.08, 0.24, r), 0.45, smoothstep(0.3, 0.38, r));
+    }`, cups: 'gl_FrontFacing ? polyps(vMark * 9.0) : 0.45',
+    // Bands of growth, and a pale edge where it still grows.
+    extra: `float rough = noise(vObj * 5.0 + vSeed * 9.0) - 0.5, band = abs(fract(vGrow * 4.4 + rough * 0.5) - 0.5);
+      light -= 0.16 * (1.0 - edge(0.09, band)) + (gl_FrontFacing ? 0.13 : 0.2);
+      tip = edge(0.968, vGrow + rough * 0.03);` }) },
   whips: { leafy: true, far: 0.2, make: whips, n: 84, patch: [4, 2.4], ship: 7, size: [0.7, 1.3], paint: () => painted('coral', 'peach', { lit: '#FF9A6B', kin: ['ruby', 0.4], flex: 0.55, tipAt: 0.93 }) },
   worms: { far: 0.17, make: worms, n: 120, patch: [5, 1.5], ship: 6, light: true, size: [0.8, 1.5], paint: () => painted('ruby', 'foam', { lit: '#7FE8FF',
     move: 'p.y -= aGrow * 0.42 * (1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish))); p.xz = mix(p.xz, p.xz * 0.75, 1.0 - smoothstep(1.8, 3.6, distance(instanceMatrix[3].xyz, uFish)));',
