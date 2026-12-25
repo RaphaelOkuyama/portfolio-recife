@@ -1,6 +1,6 @@
 import {
   Box3, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, FrontSide, Frustum, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, LatheGeometry,
-  MathUtils, Matrix4, Mesh, PlaneGeometry, QuadraticBezierCurve3, Quaternion, Sphere, SphereGeometry, TorusGeometry, Vector2, Vector3,
+  MathUtils, Matrix4, Mesh, PlaneGeometry, QuadraticBezierCurve3, Quaternion, Sphere, TorusGeometry, Vector2, Vector3,
 } from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BED, bed, cover, FOOT, publish, SAND, stamp, survey, TURF } from './bed.js'
@@ -101,16 +101,16 @@ function shelf(low, wide, turn, fingers) {
 }
 // Two storeys, the upper one off centre.
 const table = (near = true) => mergeGeometries([shelf(0, 1, 0, near ? 84 : 0), shelf(0.62, 0.56, 2, near ? 28 : 0).translate(0.5, 0, -0.35)])
+// Bubble anemone: every arm swells into a bulb below its tip.
 function anemone() {
-  const parts = [lathe([[0.62, -0.25], [0.5, 0.1], [0.58, 0.3], [0.45, 0.36], [0, 0.34]], 18)]
-  parts[0] = withGrow(parts[0], () => 0)
+  const parts = [withGrow(lathe([[0.62, -0.25], [0.5, 0.1], [0.58, 0.3], [0.45, 0.36], [0, 0.34]], 18), () => 0)], along = [0, 0.28, 0.54, 0.72, 0.84, 0.94], wide = [0.062, 0.056, 0.05, 0.058, 0.08, 0.07]
   for (let i = 0; i < 52; i++) {
     const k = Math.sqrt((i + 0.5) / 52), a = i * 2.39996
     const out = new Vector3(Math.cos(a), 0, Math.sin(a))
     const h = range(0.75, 1.1) * lerp(1.1, 0.8, k)
-    const path = [0, 0.25, 0.5, 0.75, 0.94].map((t) =>
-      out.clone().multiplyScalar(0.5 * k + t * t * k * 0.62).setY(0.3 + h * (t - 0.32 * k * t * t)))
-    parts.push(sweep(path, (t) => 0.055 + 0.028 * smoothstep(t, 0.7, 1), 6, 0, 1, 2))
+    const path = along.map((t) =>
+      out.clone().multiplyScalar(0.5 * k + t * t * k * 0.62).add(V(-out.z, 0, out.x).multiplyScalar(0.07 * t * Math.sin(t * 4 + i * 1.7))).setY(0.3 + h * (t - 0.32 * k * t * t)))
+    parts.push(sweep(path, (t) => wide[Math.round(t * 5)], 8, 0, 1, 2))
   }
   return mergeGeometries(parts)
 }
@@ -295,7 +295,7 @@ const urchin = () => mergeGeometries([
 // Cuts eight arms out of each cup that polyps made.
 const OPEN = 'float open = length(vMark); if (open > 0.1 && open > 0.28 + 0.22 * abs(cos(atan(vMark.y, vMark.x) * 4.0))) discard;'
 // Paint. kin: tones that some colonies of the species wear instead, and how many. thin: how much sun shines through.
-// tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece. deep: glows by day too, down where the sun does not reach.
+// tone: how the three tones meet, 'soft3' for flesh. tip: tone the piece blends to as it grows. lit: colour it gives off at night, and where on the piece. deep: glows by day too, down where the sun does not reach.
 // Small cups all over a stony surface, as painted wants them: a raised ring around a pit.
 const CUPS = /* glsl */ `
   float cups(vec3 at) {
@@ -303,7 +303,7 @@ const CUPS = /* glsl */ `
     float r = length(at - c - 0.35 - 0.3 * j);
     return mix(smoothstep(0.07, 0.2, r), 0.45, smoothstep(0.26, 0.34, r));
   }`
-export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'tip', flex = 0, extra = '', tipAt = 0.55, cups = 'noise(vObj * 21.0 + vSeed * 9.0)', vertexHead = '', head = '', move = '', deep = false }) => gouache({
+export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'tip', flex = 0, extra = '', tipAt = 0.55, cups = 'noise(vObj * 21.0 + vSeed * 9.0)', vertexHead = '', head = '', move = '', deep = false, tone = 'threeTones' }) => gouache({
   flex, vertexHead, head, move, defines: { DODGES: '' },
   fixed: { uBody: tones(body), uKin: tones(kin[0]), uTip: tones(tip), uLit: { value: new Color(lit) } },
   paint: /* glsl */ `
@@ -322,13 +322,13 @@ export const painted = (body, tip, { lit, kin = [body, 0], thin = 0, where = 'ti
     light -= 0.2 * (1.0 - smoothstep(0.0, 0.45, vGrow));
     ${thin ? `light += ${thin.toFixed(2)} * uSunny * max(0.0, dot(normalize(vWorld - cameraPosition), uSun) + 0.35) * vGrow;` : ''}
     ${extra}
-    vec3 base = ${kin[1] ? `fract(vSeed * 13.7) < ${kin[1].toFixed(2)} ? threeTones(uKin, light) : ` : ''}threeTones(uBody, light);
+    vec3 base = ${kin[1] ? `fract(vSeed * 13.7) < ${kin[1].toFixed(2)} ? ${tone}(uKin, light) : ` : ''}${tone}(uBody, light);
     // No two colonies mix the paint quite the same.
     base *= 1.0 + (fract(vSeed * 29.3) - 0.5) * vec3(0.16, 0.10, -0.12);
     // Cool and deep at the foot, warm toward the light; and each corner of the bay leans to a hue of its own.
     base *= mix(vec3(0.80, 0.82, 1.04), vec3(1.10, 1.04, 0.95), smoothstep(0.0, 0.8, vGrow));
     base *= 1.0 + sin(vWorld.x * 0.09 + 2.0 * sin(vWorld.z * 0.05)) * vec3(0.10, -0.03, -0.08);
-    col = mix(base, threeTones(uTip, light), tip);
+    col = mix(base, ${tone}(uTip, light), tip);
     glow = ${deep ? 'uLit * (0.6 + 0.4 * sin(uTime * 0.8 + vSeed * 40.0 + vGrow * 3.0)) * smoothstep(-20.0, -29.0, vWorld.y)' : 'alive(uLit, vWorld)'} * max(${where}, 0.09);
     ${body === 'moss' ? '' : 'glow = max(glow, sparks(vObj * 6.0, vWorld));'}
   `,
@@ -369,11 +369,20 @@ const rubble = () => mergeGeometries(Array.from({ length: 7 }, (_, i) => {
 }).map((g) => (g.computeVertexNormals(), g)))
 
 // The deep past the ship. Lantern coral: thin stalks that carry lights.
+// The stems bow under ribbed bells that hang from them on threads. How high and how wide the rings of a bell are, from the top down.
+// aMark: 1 at the top of a bell to 2 at its lip, and 0 on its ribs to 1 between them.
+const BELL = [[0.95, 0], [0.86, 0.34], [0.52, 0.74], [0.05, 0.86], [-0.45, 0.8], [-0.85, 1], [-0.98, 0.92], [-1, 0]]
 const lantern = () => mergeGeometries(Array.from({ length: 6 }, (_, i) => {
-  const a = i * 2.4, h = among(1.3, 3), d = among(0.3, 0.8), at = (t) => V(Math.cos(a) * d * t ** 1.5, h * t - 0.15, Math.sin(a) * d * t ** 1.5)
+  const a = i * 2.4, h = among(1.3, 3), d = among(0.3, 0.8), at = (t) => V(Math.cos(a) * d * 1.25 * t ** 1.5, h * (t - 0.22 * t ** 5) - 0.15, Math.sin(a) * d * 1.25 * t ** 1.5)
   return mergeGeometries([
-    sweep([0, 0.35, 0.7, 1].map(at), (t) => 0.045 - t * 0.015, 5, 0, 0.5),
-    ...[0.5, 0.68, 0.85, 1].map((t, k) => { const p = at(t), r = 0.07 + 0.05 * t, s = k % 2 ? 0.1 : -0.1; return withGrow(new SphereGeometry(r, 9, 6).scale(1, 1.35, 1).translate(p.x + (t < 1 ? s : 0), p.y, p.z + (t < 1 ? s * 0.6 : 0)), () => 1) }),
+    bare(sweep([0, 0.2, 0.4, 0.6, 0.8, 1].map(at), (t) => 0.05 - t * 0.03, 6, 0, 0.5)),
+    ...[0.4, 0.55, 0.7, 0.85, 1].flatMap((t, k) => {
+      // All of it sways with the spot of the stem it hangs from.
+      const from = at(t), r = 0.15 - 0.055 * t, s = k % 2 ? 0.09 : -0.09, to = from.clone().add(V(-Math.sin(a) * s, -0.06 - r * 0.95, Math.cos(a) * s))
+      const bell = sweep(BELL.map(([y]) => V(to.x, to.y + y * r, to.z)), (n) => BELL[Math.round(n * 7)][1] * r, 10, t / 2, t / 2)
+      bell.setAttribute('aMark', new Float32BufferAttribute(BELL.flatMap((_, n) => Array.from({ length: 10 }, (_, j) => [1 + n / 7, j % 2])).flat(), 2))
+      return [bell, bare(sweep([from, to.clone().add(V(0, r * 0.9, 0))], () => 0.012, 4, t / 2, t / 2))]
+    }),
   ])
 }))
 // Giant tube worms, white tubes with a red plume that draws back when someone comes near, crowded around the warm chimneys.
@@ -420,7 +429,11 @@ const KINDS = {
     float gap = abs(fract(way * (out1 > 0.72 ? 4.0 : out1 > 0.36 ? 2.0 : 1.0)) - 0.5), ring = abs(fract(out1 * 4.2 + rough * 0.3) - 0.5);
     light += 0.36 * edge(0.19, gap) - 0.58 - 0.2 * (1.0 - edge(0.1, ring)) + 0.3 * smoothstep(0.86, 0.95, vGrow);
     tip = max(edge(0.945, out1 + rough * 0.05), edge(0.97, vGrow));` }) },
-  anemone: { far: 0.2, make: anemone, n: 70, ship: 5, size: [0.8, 1.6], paint: () => painted('anemone', 'foam', { lit: '#6BFFD0', kin: ['lagoon', 0.35], tipAt: 0.96, flex: 0.45, cups: '0.45 - 0.45 * step(0.62, fract(vGrow * 9.0)) * step(0.05, vGrow) * step(vGrow, 0.85)' }) },
+  anemone: { far: (g) => share(g, [...g.index.array.slice(0, -52 * 336), ...Array.from({ length: 52 }, (_, i) => halved(g.attributes.position.count - (52 - i) * 64, 8, [0, 2, 5, 7])).flat()]), near: 16, make: anemone, n: 70, ship: 5, size: [0.8, 1.6], paint: () => painted('anemone', 'foam', { lit: '#6BFFD0', kin: ['lagoon', 0.35], tipAt: 2, flex: 0.45, cups: '0.45', head: SOFT, tone: 'soft3',
+    // Clear flesh: light gathers along the edges and in the bulb, with a pale ring below the tip.
+    extra: `float rim = 1.0 - max(0.0, dot(N, normalize(cameraPosition - vWorld))), arm = smoothstep(0.02, 0.1, vGrow);
+      light += arm * (0.35 * rim * rim - 0.1 + 0.16 * smoothstep(0.55, 0.8, vGrow));
+      tip = arm * max(0.8 * (1.0 - smoothstep(0.012, 0.035, abs(vGrow - 0.79))), 0.4 * smoothstep(0.86, 1.0, vGrow) + 0.3 * rim * smoothstep(0.4, 0.8, vGrow));` }) },
   fan: { leafy: true, make: fan, n: 74, ship: 6, size: [0.8, 1.7], paint: () => painted('wine', 'coral', { lit: '#FF6F86', kin: ['ruby', 0.45], thin: 0.4, where: 'max(tip, (1.0 - edge(0.07, veins)) * 0.5)', tipAt: 0.95, flex: 0.3, extra: /* glsl */ `
     vec2 q = vObj.xy;
     float r = length(q * vec2(1.0, 0.95)), a = atan(q.x, q.y + 0.12);
@@ -502,7 +515,10 @@ const KINDS = {
     extra: `${OPEN} tip = edge(0.13, open); light -= near * 0.24 * step(0.7, vGrow) * (1.0 - tip); tip = max(tip, (1.0 - near) * 0.35 * step(0.7, vGrow));` }) },
   pillars: { far: 0.24, make: pillars, n: 60, patch: [2, 3], size: [0.8, 1.7], solid: [0.8, 0.6], paint: () => painted('lagoon', 'foam', { lit: '#5FE0FF', kin: ['lime', 0.45], tipAt: 0.97, head: CUPS, cups: 'cups(vObj * 10.0)' }) },
   rubble: { far: 0.09, make: rubble, n: 420, patch: [5, 4.5], sandy: true, light: true, size: [0.7, 1.7], paint: () => painted('sand', 'foam', { lit: '#3C6F8C', kin: ['anemone', 0.3], tipAt: 2 }) },
-  lantern: { far: 0.17, make: lantern, n: 0, deep: 120, patch: [4, 2.4], size: [0.8, 1.6], paint: () => painted('whale', 'jelly', { lit: '#58E6FF', kin: ['wine', 0.3], deep: true, flex: 0.3, tipAt: 0.8 }) },
+  lantern: { far: (g) => share(g, Array.from({ length: 6 }, (_, i) => [halved(i * 476, 6, [0, 2, 5]), ...[0, 1, 2, 3, 4].map((k) => halved(i * 476 + 36 + k * 88, 10, [0, 2, 5, 7]))]).flat(2)), near: 18, make: lantern, n: 0, deep: 120, patch: [4, 2.4], size: [0.8, 1.6], paint: () => painted('whale', 'jelly', { lit: '#58E6FF', kin: ['wine', 0.3], deep: true, flex: 0.3, tipAt: 2,
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;', cups: '0.45', where: 'tip * lamp',
+    // The light sits low in the bell and shines between the ribs.
+    extra: 'tip = step(0.9, vMark.x); float between = smoothstep(0.1, 0.55, vMark.y), lamp = mix(0.12, 0.25 + 0.6 * smoothstep(1.1, 1.8, vMark.x), between); light = mix(light, 0.3 + 0.45 * between, tip);' }) },
   tubes: { leafy: true, far: 0.16, make: tubes, n: 0, deep: 64, patch: [5, 2.6], warm: true, size: [0.7, 1.35], paint: () => painted('foam', 'ruby', { lit: '#FF3B52', deep: true, flex: 0.12, tipAt: 0.7, cups: '0.45', where: 'tip * (0.15 + 2.2 * max(0.0, vGrow - 0.8))',
     vertexHead: 'attribute vec2 aMark;',
     move: `float shy = step(0.7, aGrow) * (1.0 - smoothstep(1.7, 3.4, distance(instanceMatrix[3].xyz, uFish)));
@@ -595,15 +611,21 @@ export function lighten(o) {
   o.userData.shapes = [g, lighter.get(g)]
 }
 
+// Another shape of the same points.
+const share = (g, index) => { const light = new BufferGeometry(); Object.assign(light.attributes, g.attributes); return light.setIndex(index) }
+// Of a sweep whose points begin at this one, these of its rings and every other side, beginning with the second.
+const halved = (at, sides, rings) => rings.slice(1).flatMap((ring, k) => Array.from({ length: sides / 2 }, (_, j) => {
+  const a = at + rings[k] * sides + j * 2 + 1, b = at + rings[k] * sides + ((j * 2 + 3) % sides), up = (ring - rings[k]) * sides
+  return [a, b, a + up, b, b + up, a + up]
+}).flat())
 // Blades from afar: no fold down the middle, and bent only at these of their rings. end: where the blades end and something else begins.
 function flat(g, rings, kept, end = g.attributes.position.count) {
-  const index = [], light = new BufferGeometry()
+  const index = []
   for (let at = 0; at < end; at += rings * 3) for (let i = 1; i < kept.length; i++) {
     const a = at + kept[i - 1] * 3, b = at + kept[i] * 3
     index.push(a, a + 2, b, a + 2, b + 2, b)
   }
-  Object.assign(light.attributes, g.attributes)
-  return light.setIndex(index)
+  return share(g, index)
 }
 
 // Draws only the plants in sight. Far ones use a lighter shape and shrink into the fog instead of popping.

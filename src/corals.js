@@ -116,17 +116,17 @@ const sun = (light) => colony((sheet, triangle) => {
 
 // Torch coral (Euphyllia glabrescens): long arms that stream in the water, each with a light at its end.
 const torch = (light) => colony((sheet) => {
-  const rings = light ? [0, 0.55, 0.92] : [0, 0.32, 0.64, 0.92]
+  const rings = light ? [0, 0.55, 0.92] : [0, 0.18, 0.38, 0.58, 0.77, 0.92]
   for (let h = 0; h < 5; h++) {
     const a = h * 1.2566, head = h ? V(Math.cos(a) * 0.34, some(0.2, 0.34), Math.sin(a) * 0.34) : V(0, 0.45, 0)
     limb(sheet, [V(head.x * 0.4, -0.15, head.z * 0.4), head.clone().setY(head.y - 0.06), head.clone().setY(head.y + 0.05)], [0.13, 0.17, 0], light ? 6 : 8, (t, u) => [0, round(u), t])
     for (let k = 0; k < 16; k++) {
       const way = dome(k, 16, 1.3).applyAxisAngle(V(0, 1, 0), h), long = some(0.8, 1.2), curl = some(-0.22, 0.22), rise = some(0.3, 0.55)
       const at = (t) => head.clone().addScaledVector(way, long * (0.08 + t * (1 - 0.3 * t))).add(V(curl * t * t + head.x * 0.45 * t, rise * t * t * (1.15 - way.y), -curl * Math.sin(t * 2.6) * 0.6 + head.z * 0.45 * t))
-      limb(sheet, rings.map(at), rings.map((t) => 0.05 - 0.02 * t), light ? 3 : 4, (t, u, j) => [0.1 + rings[j], 0, 2 + rings[j]])
+      limb(sheet, rings.map(at), rings.map((t) => 0.05 - 0.02 * t), light ? 3 : 5, (t, u, j) => [0.1 + rings[j], 0, 2 + rings[j]])
       // The lamp moves as one, so it stays round.
       const along = at(0.98).sub(at(0.9)).normalize()
-      drop(sheet, at(0.92).addScaledVector(along, 0.045), along, light ? 0.08 : 0.07, light ? 4 : 6, light ? 2 : 3, Math.PI, 1.1, (v) => [1, 0, 3.2 + 0.8 * (1 - v)])
+      drop(sheet, at(0.92).addScaledVector(along, 0.045), along, light ? 0.08 : 0.07, light ? 4 : 10, light ? 2 : 4, Math.PI, 1.15, (v) => [1, 0, 3.2 + 0.8 * (1 - v)])
     }
   }
 })
@@ -171,18 +171,19 @@ const mushroom = () => colony((sheet) => disc(sheet, 72, [0, 0.12, 0.34, 0.6, 0.
 
 // Hammer coral (Euphyllia ancora): short arms that end in crescents, crowded over every branch.
 const hammer = (light) => colony((sheet) => {
-  const bend = light ? [-1, -0.33, 0.33, 1] : [-1, -0.5, 0, 0.5, 1]
+  // Near, both ends are round.
+  const bend = light ? [-1, -0.33, 0.33, 1] : [-1.13, -1.05, -0.72, -0.25, 0.25, 0.72, 1.05, 1.13]
   for (let h = 0; h < 4; h++) {
     const a = h * 2.1 + 0.4, head = h ? V(Math.cos(a) * 0.52, some(0.2, 0.34), Math.sin(a) * 0.52) : V(0, 0.42, 0)
     limb(sheet, [V(head.x * 0.5, -0.15, head.z * 0.5), head.clone().setY(head.y - 0.02), head.clone().setY(head.y + 0.16)], [0.14, 0.24, 0.04], light ? 6 : 8, (t, u) => [0, round(u), t])
     for (let k = 0; k < 18; k++) {
       const way = dome(k, 18, 1.6), long = some(0.36, 0.46), root = head.clone().addScaledVector(way, 0.14), end = head.clone().addScaledVector(way, long).add(V(0, 0.04, 0))
       const [x, z] = square(way), turn = some(0, TAU), r = some(0.085, 0.115)
-      limb(sheet, [root, end], [0.05, 0.04], light ? 3 : 4, (t) => [0.2 + 0.6 * t, 0, t])
+      limb(sheet, [root, end], [0.05, 0.04], light ? 3 : 5, (t) => [0.2 + 0.6 * t, 0, t])
       limb(sheet, bend.map((s) => {
         const b = turn + s * 1.75
         return end.clone().addScaledVector(x, (Math.cos(b) - Math.cos(turn) * 0.8) * r).addScaledVector(z, (Math.sin(b) - Math.sin(turn) * 0.8) * r).addScaledVector(way, 0.02 - 0.035 * s * s)
-      }), bend.map((s) => 0.052 - 0.024 * s ** 4), light ? 3 : 5, (t) => [1, round(t), 2])
+      }), bend.map((s) => (light ? 0.052 - 0.024 * s ** 4 : Math.abs(s) > 1.1 ? 0 : 0.054 - 0.016 * s ** 4)), light ? 3 : 6, (t) => [1, round(t), 2])
     }
   }
 })
@@ -320,8 +321,8 @@ const paint = /* glsl */ `
     // Clear arms, so the light comes through their edges, and a lamp at the end of each.
     float far = clamp((v - 2.0) / 0.9, 0.0, 1.0), end = smoothstep(2.96, 3.1, v);
     col = silk(body, light + 0.32 * far - 0.12) * mix(0.6, 1.05, far) + body[2] * 0.22 * rim * far;
-    col = mix(col, silk(uTip, light + 0.22) + uTip[1] * 0.12 * rim, end);
-    lamp = end + 0.1 * far;
+    col = mix(col, silk(uTip, light * 1.1 - 0.12) + uTip[2] * 0.3 * rim * rim + 0.3 * edge(0.97, dot(N, normalize(uSun + eye))), end);
+    lamp = end * (0.18 + 0.6 * rim) + 0.1 * far;
   } else if (uWho == 2) {
     // Fine ribs from the mouth to the hem, a bright heart and a pale hem.
     float a = atan(vObj.z, vObj.x), rib = abs(fract(a * 14.0 + grain * 0.5) - 0.5), heart = 1.0 - smoothstep(0.1, 0.3, v + grain * 0.12), hem = smoothstep(0.55, 0.72, v) * (1.0 - smoothstep(0.8, 0.95, v));
