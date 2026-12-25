@@ -111,11 +111,22 @@ export const FISHY = /* glsl */ `
     g.x += 0.5 * mod(floor(g.y), 2.0);
     float scale = edge(0.40, length((fract(g) - vec2(0.62, 0.5)) * vec2(0.8, 1.0))) * step(q.z, 0.2);
     float gill = 1.0 - edge(0.009, abs(length((q.zy - vec2(0.36, 0.0)) * vec2(1.0, 0.8)) - 0.17) + step(0.24, q.z));
-    float ray = q.z < -0.3 ? atan(q.y, -0.2 - q.z) * 5.5 : (q.z + abs(q.y) * 0.45) * 22.0;
+    // Rays fan out from the root of the tail and of the side fins, and stand side by side along the back.
+    float ray = q.z < -0.3 ? atan(q.y, -0.2 - q.z) * 5.5 : abs(q.x) > 0.056 ? atan(q.y + 0.03, 0.18 - q.z) * 5.5 : (q.z + abs(q.y) * 0.45) * 22.0;
     ray = 1.0 - edge(0.13, abs(fract(ray) - 0.5));
     c *= 1.0 - near * mix(max(scale * 0.13, gill * 0.3), ray * 0.24, fin);
     float turned = 1.0 - abs(dot(N, eye / d));
     return c + near * (1.0 - fin) * edge(0.5, turned + N.y * 0.25) * (0.05 + 0.05 * cos(vec3(3.0, 0.6, 0.0) + q.z * 7.0));
+  }
+  // A small mouth on the snout, and an eye painted on the skin of those too small to have one of their own.
+  vec3 mouth(vec3 c, vec3 q) {
+    float s = 0.5 - q.z, line = edge(0.0045, abs(q.y + 0.008 + s * 0.75 - s * s * 9.0));
+    return c * (1.0 - 0.65 * (1.0 - line) * step(s, 0.06));
+  }
+  vec3 eyed(vec3 c, vec3 q) {
+    float d = length(q.zy - vec2(0.33, 0.045));
+    c = mix(vec3(0.012, 0.006, 0.035), mix(vec3(1.0, 0.98, 0.92), c, edge(0.052, d)), edge(0.036, d));
+    return mix(vec3(1.0), c, edge(0.012, length(q.zy - vec2(0.343, 0.06))));
   }
 `
 
