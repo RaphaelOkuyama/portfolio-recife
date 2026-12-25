@@ -7,7 +7,7 @@ import { FISHY, gouache, night, shared, SOFT, tones } from './gouache.js'
 import { ball, both, build, lathe, leaf, part, sweep, V } from './shapes.js'
 import { EYES, LIFT, OUTLINE, PEARL, RAM, SCUTES } from './anatomy.js'
 import { t } from './lang.js'
-import { COAT, shrimp } from './fauna.js'
+import { claw, COAT, shrimp } from './fauna.js'
 import { afar, thin, view } from './reef.js'
 import { angleDiff } from './swim.js'
 import { cave, DEN, floor, mounds, outer, pathX, random, ship, SHIP, SURFACE, tour, WIDE } from './world.js'
@@ -294,14 +294,23 @@ function createResidents(count) {
 }
 
 // Crabs at the foot of the rocks and shrimps between the corals. Both live in the shader and answer to the visitor.
-function crab() {
+// A crab has a wide shield with teeth along the front of its edge, one pincer larger than the other, and four pairs of jointed legs. plain: from afar.
+function crab(plain) {
+  const sides = plain ? 10 : 40, pos = [], index = []
+  const rings = plain ? [[0.02, 0.37], [0.7, 0.34], [1, 0.24], [0.02, 0.13]] : [[0.02, 0.376], [0.34, 0.374], [0.64, 0.35], [0.87, 0.302], [1, 0.24], [0.9, 0.19], [0.5, 0.14], [0.02, 0.13]]
+  rings.forEach(([k, y], i) => {
+    for (let j = 0; j < sides; j++) {
+      const a = (j / sides) * Math.PI * 2, f = Math.cos(a), s = Math.sin(a), q = i * sides + j, w = i * sides + ((j + 1) % sides)
+      const r = k * (k === 1 && j % 2 && f > -0.3 && f < 0.93 ? 1.1 : 1)
+      pos.push(s * r * (0.4 + 0.07 * f), y, f * r * 0.27)
+      if (i < rings.length - 1) index.push(q, w, q + sides, w, w + sides, q + sides)
+    }
+  })
   return mergeGeometries([
-    part(0, ball(0.3, 0, 0.24, 0, 1.3, 0.6, 0.9, 12)),
-    ...both((s) => part(3, ball(0.055, s * 0.12, 0.5, 0.2, 1, 1, 1, 6))),
-    ...both((s) => part(0, sweep([V(s * 0.12, 0.34, 0.18), V(s * 0.12, 0.48, 0.2)], () => 0.02, 4))),
-    ...both((s) => part(1, sweep([V(s * 0.3, 0.24, 0.12), V(s * 0.52, 0.28, 0.3), V(s * 0.46, 0.3, 0.44)], () => 0.05, 5))),
-    ...both((s) => part(1, ball(0.13, s * 0.4, 0.32, 0.55, 0.8, 0.7, 1.3, 8))),
-    ...[-0.18, -0.02, 0.13].flatMap((z) => both((s) => part(2, sweep([V(s * 0.3, 0.22, z), V(s * 0.58, 0.34, z * 1.8), V(s * 0.74, 0, z * 2.2)], (t) => 0.045 - 0.03 * t, 4)))),
+    part(0, build(pos, new Float32Array(pos.length / 3), index)),
+    ...both((s) => part(3, ball(0.042, s * 0.11, 0.46, 0.25, 1, 1, 1, plain ? 4 : 9))), ...both((s) => part(0, sweep([V(s * 0.09, 0.33, 0.19), V(s * 0.11, 0.45, 0.25)], () => 0.02, plain ? 3 : 6))),
+    ...both((s) => (plain ? [part(1, sweep([V(s * 0.28, 0.24, 0.14), V(s * 0.5, 0.31, 0.32), V(s * 0.44, 0.31, 0.5)], () => 0.05, 3)), part(1, ball(0.13, s * 0.37, 0.31, 0.62, 0.8, 0.6, 1.6, 6))] : claw(s, 0.52, 0.27, 0.45, s > 0 ? 0.135 : 0.105).map((g) => g.rotateY(-s * 0.32)))).flat(),
+    ...[-0.21, -0.09, 0.03, 0.14].flatMap((z) => both((s) => part(2, sweep([V(s * 0.27, 0.2, z), V(s * 0.43, 0.33, z * 1.6), V(s * 0.6, 0.37, z * 2.1), V(s * 0.72, 0.18, z * 2.5), V(s * 0.79, 0, z * 2.7)], (t) => [0.038, 0.05, 0.034, 0.036, 0.005][t * 4], plain ? 3 : 6)))),
   ])
 }
 const CREEP = /* glsl */ `
@@ -314,7 +323,7 @@ function createCritters(name, [geometry, plain], count, { move, paint, size, rin
     uniforms: { uBody: tones(tone), uPale: tones('foam') },
     vertexHead: PARTS, move: CREEP + move,
     head: `${PART} uniform vec3 uBody[3], uPale[3]; ${head}`,
-    paint: `light += 0.08 + web * 0.2; col = threeTones(uBody, light); ${paint} if (vPart == 3.0) col = vec3(0.012, 0.006, 0.035);`,
+    paint: `light += 0.08 + web * 0.2; col = threeTones(uBody, light); ${paint} if (vPart == 3.0) col = mix(vec3(0.012, 0.006, 0.035), vec3(0.9), step(0.92, dot(N, vec3(0.28, 0.86, 0.42))));`,
   }), count), { name })
   const m = new Matrix4(), q = new Quaternion(), up = V(), UP = V(0, 1, 0)
   for (let i = 0; i < count; i++) {
@@ -335,7 +344,7 @@ function createCritters(name, [geometry, plain], count, { move, paint, size, rin
   thin(mesh, 2, 45, null, true, far && { far, near: 9 })
   return far ? [mesh, far] : [mesh]
 }
-const crabs = () => createCritters('crabs', [crab()], 90, {
+const crabs = () => createCritters('crabs', [crab(), crab(true)], 90, {
   tone: 'coral', size: [0.5, 0.95], ring: [0.9, 1.3],
   // Sidesteps in short runs; raises the claws when watched from close.
   move: /* glsl */ `
@@ -345,7 +354,18 @@ const crabs = () => createCritters('crabs', [crab()], 90, {
     if (aPart == 1.0) p += vec3(0.0, 0.38, -0.12) * close * smoothstep(0.1, 0.5, position.z) * (1.0 + 0.15 * sin(uTime * 9.0));
     p.x += sin(step1 * 2.4) * 0.6;
   `,
-  paint: 'col = mix(col, threeTones(uPale, light), max(1.0 - edge(0.15, vObj.y), vPart == 0.0 ? edge(0.7, noise(vObj * 13.0)) : 0.0) * step(vPart, 1.0));',
+  // One in three is blue. Grooves across the shield, a freckled edge, pale belly, knuckles and tips of the pincers.
+  paint: /* glsl */ `
+    if (fract(vSeed * 17.0) < 0.34) col = col.bgr;
+    vec3 pale = threeTones(uPale, light);
+    if (vPart == 0.0) {
+      float groove = min(abs(abs(vObj.x) - 0.08 - 1.6 * vObj.z * vObj.z) + step(0.16, abs(vObj.z)), abs(vObj.z + 0.03 - vObj.x * vObj.x * 0.9) + step(0.27, abs(vObj.x)));
+      col = mix(col * 0.66, col, edge(0.006, groove));
+      col = mix(col, pale, max(edge(0.72 - 0.16 * smoothstep(0.35, 0.26, vObj.y), noise(vObj * 24.0)), 1.0 - edge(0.2, vObj.y)));
+    }
+    if (vPart == 1.0) col = mix(col, pale, max(edge(0.7, vObj.z), edge(0.68, noise(vObj * 24.0))));
+    if (vPart == 2.0) col = mix(pale, col, edge(0.1, abs(fract(vGrow * 2.0 + 0.5) - 0.5)));
+  `,
 })
 const shrimps = () => createCritters('shrimps', [shrimp(), shrimp(true)], 130, {
   tone: 'ruby', size: [0.6, 1.1], ring: [0.15, 0.95],

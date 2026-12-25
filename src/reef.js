@@ -247,16 +247,15 @@ const crust = () => mergeGeometries(Array.from({ length: 11 }, (_, i) => {
   g.setAttribute('aMark', new Float32BufferAttribute(Array.from({ length: p.count * 2 }, (_, j) => (j % 2 ? p.getZ(j >> 1) : p.getX(j >> 1)) / r), 2))
   return withGrow(g.rotateZ(-0.35 * Math.cos(a) * d).rotateX(0.35 * Math.sin(a) * d).translate(Math.cos(a) * d, 0.02, Math.sin(a) * d), (x, y) => MathUtils.clamp(y / r, 0, 1))
 }))
+// Starfish: five plump arms, each bent its own way. aMark: how far along its arm a point is, and how far from the ridge.
 function starfish() {
-  const pos = [0, 0.16, 0], grow = [0], index = []
-  for (let i = 0; i < 20; i++) {
-    const a = (i / 20) * 6.2832, far = [1, 0.62, 0.36, 0.62][i % 4]
-    pos.push(Math.cos(a) * far * 0.5, 0.1, Math.sin(a) * far * 0.5, Math.cos(a) * far * 0.6, -0.02, Math.sin(a) * far * 0.6)
-    grow.push(0.5, 1)
-    const q = 1 + i * 2, w = 1 + ((i + 1) % 20) * 2
-    index.push(0, w, q, q, w, q + 1, w, w + 1, q + 1)
-  }
-  return build(pos, grow, index)
+  const mark = [], arms = Array.from({ length: 5 }, (_, i) => {
+    const bend = (x) => 0.32 * Math.sin(i * 2.4 + 1) * x * x
+    const g = sweep([-0.04, 0.1, 0.2, 0.3, 0.4, 0.49, 0.56].map((x) => V(x, 0.07 + (i % 2) * 0.4 * x ** 3, bend(x))), (t) => 0.16 - 0.1 * t, 12, 0.5, 1, 3), p = g.attributes.position
+    for (let v = 0; v < p.count; v++) mark.push(p.getX(v), p.getZ(v) - bend(p.getX(v)))
+    return g.scale(1, 0.62, 1).rotateY((i / 5) * Math.PI * 2)
+  })
+  return mergeGeometries(arms).setAttribute('aMark', new Float32BufferAttribute(mark, 2))
 }
 const urchin = () => mergeGeometries([
   withGrow(mergeVertices(new IcosahedronGeometry(0.24, 2).translate(0, 0.16, 0)), () => 0),
@@ -443,7 +442,14 @@ const KINDS = {
       light += 0.06 - disc * (0.2 * edge(0.3, abs(fract(way * 9.0) - 0.5)) * (1.0 - edge(0.7, out1)) + 0.5 * (1.0 - edge(0.14, out1)));
       tip = fringe;`,
   }) },
-  starfish: { make: starfish, n: 46, patch: [2, 4], ship: 4, size: [0.8, 1.5], paint: () => painted('coral', 'peach', { lit: '#5FB4FF', extra: 'tip = 1.0 - edge(0.07, abs(length(fract(vObj.xz * 5.0) - 0.5) - 0.02) * 0.6 + vGrow * 0.05);' }) },
+  starfish: { far: 0.11, make: starfish, n: 46, patch: [2, 4], ship: 4, size: [0.8, 1.5], paint: () => painted('coral', 'peach', { lit: '#5FB4FF', kin: ['azure', 0.35], cups: '0.45',
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;',
+    // Knobs along the ridge, smaller ones on both sides, and a hem of plates.
+    extra: `float slim = 1.0 - vMark.x, off = abs(vMark.y);
+      float ridge = length(vec2(fract(vMark.x * 14.0) - 0.5, off * 14.0)) / 14.0, side = length(vec2(fract(vMark.x * 18.0) - 0.5, (off - 0.085 * slim) * 18.0)) / 18.0;
+      tip = max(1.0 - edge(0.024 * slim + 0.004, ridge), 1.0 - edge(0.015 * slim + 0.003, side));
+      tip = max(tip, (1.0 - edge(0.3, N.y)) * edge(0.14, abs(fract(vMark.x * 24.0) - 0.5)));`,
+  }) },
   urchin: { far: 0.16, make: urchin, n: 60, patch: [3, 1.6], ship: 4, size: [0.7, 1.4], paint: () => painted('wine', 'coral', { lit: '#4F8BFF', tipAt: 0.97 }) },
   // New species go last: the ones above keep their places.
   cloud: { far: 0.22, make: cloud, n: 110, patch: [3, 2.2], ship: 8, size: [0.7, 1.35], paint: () => painted('anemone', 'ruby', { lit: '#FF7FC0', flex: 0.35, tipAt: 2, extra: 'light += (noise(vObj * 16.0) - 0.62) * 0.75 * step(0.7, vGrow);', kin: ['peach', 0.45] }) },
