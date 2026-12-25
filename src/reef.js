@@ -167,12 +167,17 @@ function kelp() {
 }
 const clump = (n, spread, make) => mergeGeometries(Array.from({ length: n }, (_, i) =>
   make(i).rotateY(rand() * 6.28).translate(range(-spread, spread), -0.1, range(-spread, spread))))
+// Sea fan: a sheet that opens from its foot and bends like a sail. The paint cuts its branches out. aMark: the angle, and how far from the foot.
 const fan = () => {
-  const g = new PlaneGeometry(2.6, 2.4, 10, 10).translate(0, 1.15, 0)
-  const p = g.attributes.position
-  for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 1.6) * 0.16 * p.getY(i))
-  g.computeVertexNormals()
-  return withGrow(g, (x, y) => MathUtils.clamp(y / 2.3, 0, 1))
+  const pos = [], grow = [], mark = [], index = [], W = 14, H = 6
+  for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) {
+    const a = (i / W - 0.5) * 2.5, r = 0.03 + (j / H) * (2.4 - 0.78 * Math.abs(a)), x = Math.sin(a) * r, y = Math.cos(a) * r - 0.08, q = grow.length
+    pos.push(x, y, Math.sin(x * 1.6) * 0.16 * y)
+    grow.push(MathUtils.clamp(y / 2.3, 0, 1))
+    mark.push(a, r)
+    if (i < W && j < H) index.push(q, q + W + 1, q + 1, q + 1, q + W + 1, q + W + 2)
+  }
+  return build(pos, grow, index).setAttribute('aMark', new Float32BufferAttribute(mark, 2))
 }
 
 // Red algae: flat fronds that keep forking, each blade leaving the way the one before it was going. Five rings to a blade, so flat can
@@ -434,15 +439,21 @@ const KINDS = {
     extra: `float rim = 1.0 - max(0.0, dot(N, normalize(cameraPosition - vWorld))), arm = smoothstep(0.02, 0.1, vGrow);
       light += arm * (0.35 * rim * rim - 0.1 + 0.16 * smoothstep(0.55, 0.8, vGrow));
       tip = arm * max(0.8 * (1.0 - smoothstep(0.012, 0.035, abs(vGrow - 0.79))), 0.4 * smoothstep(0.86, 1.0, vGrow) + 0.3 * rim * smoothstep(0.4, 0.8, vGrow));` }) },
-  fan: { leafy: true, make: fan, n: 74, ship: 6, size: [0.8, 1.7], paint: () => painted('wine', 'coral', { lit: '#FF6F86', kin: ['ruby', 0.45], thin: 0.4, where: 'max(tip, (1.0 - edge(0.07, veins)) * 0.5)', tipAt: 0.95, flex: 0.3, extra: /* glsl */ `
-    vec2 q = vObj.xy;
-    float r = length(q * vec2(1.0, 0.95)), a = atan(q.x, q.y + 0.12);
-    float rim = 1.95 + 0.3 * noise(vec3(a * 3.5, vSeed * 40.0, 0.0)) - abs(a) * 0.45;
-    float wobble = (noise(vec3(q * 3.0, vSeed * 9.0)) - 0.5) * 0.9;
-    float veins = abs(fract(a * 4.5 * (r > 0.9 ? 2.0 : 1.0) + wobble) - 0.5);
-    float mesh = abs(fract(r * 6.0 + wobble * 2.0) - 0.5);
-    if (r > rim || (veins > 0.17 && mesh > 0.12)) discard;
-    tip = edge(rim - 0.14, r);` }) },
+  fan: { leafy: true, make: fan, n: 74, ship: 6, size: [0.8, 1.7], paint: () => painted('wine', 'coral', { lit: '#FF6F86', kin: ['ruby', 0.45], thin: 0.4, where: 'max(tip, core * 0.5)', cups: '0.45', flex: 0.3,
+    vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', move: 'vMark = aMark;', head: 'varying vec2 vMark;', extra: /* glsl */ `
+    float r = vMark.y, px = fwidth(r), level = log2(max(r, 0.25) * 4.0), many = 3.3 * exp2(floor(level));
+    // Each time a branch is twice as far out it forks: one line in the middle of a cell parts into two, which are the middles of the next.
+    float cell = many * (vMark.x + (noise(vec3(vObj.xy * 1.7, vSeed * 9.0)) - 0.5) * 0.2 * smoothstep(0.1, 0.7, r)), u = fract(cell) - 0.5, fork = 0.25 * smoothstep(0.0, 0.7, fract(level));
+    float off = abs(abs(u) - fork) * r / many, own = hash(vec3(floor(cell), sign(u), 3.0 + floor(level)));
+    float wide = mix(0.034, 0.012, smoothstep(0.1, 1.3, r)) * (1.0 + 0.3 * near * sin(r * 80.0 + own * 6.0));
+    // Bars from branch to branch, every gap at heights of its own.
+    float gap = abs(u) < fork ? floor(cell) : floor(cell + 0.5) + 0.5, bar = abs(fract(r * 7.0 + hash(vec3(gap, 7.0, floor(level)))) - 0.5) / 7.0;
+    float rim = (2.4 - 0.78 * abs(vMark.x)) * (0.78 + 0.2 * noise(vec3(vMark.x * 2.2, vSeed * 40.0, 0.0))) - 0.18 * own;
+    // Never thinner than a point on the screen, or it would flicker from afar.
+    if (r > rim || (off > max(wide, px * 0.6) && (bar > max(0.009, px * 0.45) || r > rim - 0.14))) discard;
+    float core = 1.0 - min(1.0, off / wide);
+    light += 0.2 * core - 0.06;
+    tip = smoothstep(rim - 0.3, rim - 0.05, r);` }) },
   kelp: { leafy: true, far: (g) => flat(g, 9, [0, 4, 8], g.attributes.aMark.array.indexOf(2) >> 1), make: kelp, n: 108, size: [0.7, 1.3], paint: () => painted('kelp', 'lime', {
     lit: '#46D890', kin: ['moss', 0.3], thin: 0.45, flex: 1.5, cups: '0.45', vertexHead: 'attribute vec2 aMark; varying vec2 vMark;', head: 'varying vec2 vMark;',
     // The leaves flutter, the ends more than the roots.

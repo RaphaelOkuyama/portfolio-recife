@@ -123,7 +123,8 @@ test('daylight blends without jumps, midnight included', () => {
   assert.ok(skyAt(12).sun > skyAt(23).sun)
 })
 
-const wreck = createWreck()
+// The reef of the visitor: made once, in the order of main.js. A second one would throw other dice and stand among the corals of the first.
+const wreck = createWreck(), secrets = createSecrets(), deep = createDeep(), reef = createReef()
 const follow = (s, points, seconds = 20) => {
   for (const p of points) {
     const input = { dir: new Vector3(), speed: SPEED.slow }
@@ -172,7 +173,6 @@ test('every place has its text, is within reach, and the three keys can be taken
 })
 
 test('the turtle route is clear of rock and its lines come in order', () => {
-  createReef()
   const solid = world.colliders.filter((c) => !c.small || c.ship)
   for (const p of tour.line) {
     assert.ok(p.y > floor(p.x, p.z) + 1.5, `floor at ${p.toArray()}`)
@@ -182,7 +182,7 @@ test('the turtle route is clear of rock and its lines come in order', () => {
 })
 
 test('fauna: everyone lives above the sand, under the surface and inside the bay', () => {
-  const m = new Matrix4(), at = new Vector3(), fauna = createFauna(createReef())
+  const m = new Matrix4(), at = new Vector3(), fauna = createFauna(reef)
   for (const mesh of fauna.group.children) {
     if (!mesh.isMesh || mesh === fauna.dolphins.mesh || mesh === fauna.whaleshark.mesh) continue
     const path = mesh.geometry.attributes.aPath.array
@@ -204,7 +204,7 @@ test('fauna: everyone lives above the sand, under the surface and inside the bay
 })
 
 test('fauna: the dolphins jump whenever the fish does, then go back under', () => {
-  const m = new Matrix4(), fauna = createFauna(createReef()), { mesh } = fauna.dolphins
+  const m = new Matrix4(), fauna = createFauna(reef), { mesh } = fauna.dolphins
   const s = createSwim(new Vector3(0, SURFACE + 0.1, 40)), top = [0, 0, 0, 0], splashes = [0, 0, 0, 0]
   s.leap = 2
   s.vel.set(0, 9, 5)
@@ -245,16 +245,6 @@ test('animals: the turtle leads, the school opens, jellyfish push without trappi
   s.vel.set(-6, 0, 0)
   animals.update(1 / 60, s, lens(s))
   assert.ok(s.vel.x > 0 && s.vel.length() < SPEED.fast)
-  // Only those the lens sees are drawn, and the far ones with their lighter shape.
-  const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 400), drawn = () => { const n = []; animals.group.traverse((o) => { if (o.name === 'jellies') n.push(o.visible ? o.count : 0) }); return n }
-  camera.position.copy(j.pos).add(new Vector3(0, 0, -6))
-  camera.lookAt(j.pos)
-  cullPlants(camera, 1)
-  const [close, far] = drawn()
-  assert.ok(close > 0 && close + far < animals.jellies.length, `${close} close and ${far} far of ${animals.jellies.length}`)
-  camera.lookAt(camera.position.x, 500, camera.position.z + 1)
-  cullPlants(camera, 1)
-  assert.equal(drawn()[1], 0)
 })
 
 test('quality steps down only as far as a slow device needs', () => {
@@ -365,8 +355,6 @@ test('the wall behind the rim holds the fish instead of lifting it, and the way 
 })
 
 test('whoever leaves the bay is brought back to open water, from any side and more than once', () => {
-  createReef()
-  createDeep()
   const big = world.colliders.filter((c) => !c.small)
   const none = () => {}, dusk = { style: {} }, went = new Set()
   for (const calm of [false, true]) for (let a = 0; a < 6.28; a += 0.21) {
@@ -450,7 +438,7 @@ test('secrets: off the route, inside the bay, and the characters lie clear on op
   assert.ok(Math.max(...heights) - Math.min(...heights) < 2.5)
   // The oyster opens for whoever comes near.
   applyDaylight(12)
-  const secrets = createSecrets(), lid = secrets.group.children[0].children[1], s = createSwim(new Vector3(0, 0, 0))
+  const lid = secrets.group.children[0].children[1], s = createSwim(new Vector3(0, 0, 0))
   const settle = () => { for (let i = 0; i < 60 * 5; i++) secrets.update(1 / 60, s); return lid.rotation.x }
   const shut = settle()
   s.pos.set(SECRETS.pearl[0] - 5, -28, SECRETS.pearl[1])
@@ -484,7 +472,6 @@ test('the page with every project arrives with its words written, in both langua
 })
 
 test('the picture of the floor agrees with the ground and knows what stands on it', () => {
-  createReef()
   const read = (x, z) => cover.subarray(((z - SAND.z0) * (SAND.x * 2 + 1) + x + SAND.x) * 4).subarray(0, 4)
   for (const m of [...mounds, ...outer]) {
     const x = Math.round(m.x), z = Math.round(m.z), [height, rock] = read(x, z)
@@ -495,7 +482,6 @@ test('the picture of the floor agrees with the ground and knows what stands on i
 })
 
 test('no coral stands on another', () => {
-  const reef = createReef()
   // Seen from above, each one marks the squares of 15 cm that its own points cover. One square between two neighbours is only their border.
   const m = new Matrix4(), p = new Vector3(), covered = new Map(), shared = new Map()
   let id = 0
@@ -530,7 +516,6 @@ test('no coral stands on another', () => {
 })
 
 test('distant corals keep their size with far fewer triangles', () => {
-  const reef = createReef()
   for (const [name, cell] of [['staghorn', 0.2], ['anemone', 0.2], ['pillars', 0.24]]) {
     const g = reef.getObjectByName(name).geometry, light = coarse(g, cell)
     light.computeBoundingSphere()
@@ -540,7 +525,7 @@ test('distant corals keep their size with far fewer triangles', () => {
 })
 
 test('what is heavy has a lighter shape from afar, of the same size, with every paint apart and thin lines whole', () => {
-  const g = createDeep().getObjectByName('temple').geometry, light = sparse(g, 0.11, 3)
+  const g = deep.getObjectByName('temple').geometry, light = sparse(g, 0.11, 3)
   const paints = ({ index, attributes: { aPart } }) => {
     const found = {}
     for (let i = 0; i < index.count; i += 3) {
@@ -559,7 +544,7 @@ test('what is heavy has a lighter shape from afar, of the same size, with every 
 
 test('every sculpture that arrives is whole and has its place, and the octopus lies on its rock', () => {
   const arrive = (file) => Object.fromEntries(pieces(new Uint8Array(gunzipSync(readFileSync(`src/${file}.bin`))))), waiting = new Set()
-  for (const group of [createWreck().group, createDeep()]) group.traverse((o) => waiting.add(o.name))
+  for (const group of [wreck.group, deep]) group.traverse((o) => waiting.add(o.name))
   const carvings = arrive('carvings'), herd = arrive('animals')
   for (const [name, { index, attributes }] of Object.entries({ ...sculpt, ...carvings, ...herd })) assert.ok(index.count > 0 && index.array.every((i) => i < attributes.position.count), name)
   for (const name of ['ram', 'stern', 'pediment', 'throne', 'skull']) assert.ok(carvings[name] && waiting.has(name), name)
@@ -573,7 +558,7 @@ test('every sculpture that arrives is whole and has its place, and the octopus l
 })
 
 test('the twelve corals grow from the start of the path to the ship, clear of what there is to read', () => {
-  const { places } = createWreck(), m = new Matrix4(), reef = createReef()
+  const { places } = wreck, m = new Matrix4()
   for (const [name, { size }] of Object.entries(CORALS)) {
     const mesh = reef.getObjectByName(name), light = reef.getObjectByName(`${name}, far`).geometry
     const spots = Array.from({ length: mesh.count }, (_, i) => { mesh.getMatrixAt(i, m); return [new Vector3().setFromMatrixPosition(m), m.getMaxScaleOnAxis()] })
@@ -588,7 +573,7 @@ test('the twelve corals grow from the start of the path to the ship, clear of wh
 })
 
 test('shapes drawn from the front alone have no piece turned inside out', () => {
-  const closed = createReef().children.filter((o) => o.isMesh && o.material.side === FrontSide && !o.name.endsWith('far'))
+  const closed = reef.children.filter((o) => o.isMesh && o.material.side === FrontSide && !o.name.endsWith('far'))
   assert.ok(closed.length > 20)
   for (const { name, geometry: { index: { array: index }, attributes: { position } } } of closed) {
     // Points joined by triangles make a piece. What it wraps, seen from its middle, is below zero when its faces look inward.
@@ -605,10 +590,8 @@ test('shapes drawn from the front alone have no piece turned inside out', () => 
   }
 })
 
-// Last, because each reef takes its dice from where the one before it stopped.
 test('one can swim under the back of the whale, and nothing grows through its bones', () => {
-  const reef = createReef(), m = new Matrix4(), at = new Vector3()
-  createDeep()
+  const m = new Matrix4(), at = new Vector3()
   for (let x = -3; x <= 3; x += 0.5) {
     at.set(BONES[0] + x, floor(BONES[0] + x, BONES[1]) + 1.3, BONES[1])
     for (const { c, r } of world.colliders) assert.ok(at.distanceTo(c) > r + 0.55, `bone at ${x}`)
@@ -620,4 +603,19 @@ test('one can swim under the back of the whale, and nothing grows through its bo
       assert.ok(Math.abs(at.x - BONES[0] - 1) > 11 || Math.abs(at.z - BONES[1]) > 2.5, `${o.name} at ${at.toArray()}`)
     }
   })
+})
+
+// Last, because from here on the reef only holds what this lens sees.
+test('animals: only the jellyfish the lens sees are drawn, and the far ones with their lighter shape', () => {
+  const animals = createAnimals(() => {}), j = animals.jellies[0], s = createSwim(new Vector3(0, -3.5, 0))
+  animals.update(1 / 60, s, lens(s))
+  const camera = new PerspectiveCamera(55, 16 / 9, 0.1, 400), drawn = () => { const n = []; animals.group.traverse((o) => { if (o.name === 'jellies') n.push(o.visible ? o.count : 0) }); return n }
+  camera.position.copy(j.pos).add(new Vector3(0, 0, -6))
+  camera.lookAt(j.pos)
+  cullPlants(camera, 1)
+  const [close, far] = drawn()
+  assert.ok(close > 0 && close + far < animals.jellies.length, `${close} close and ${far} far of ${animals.jellies.length}`)
+  camera.lookAt(camera.position.x, 500, camera.position.z + 1)
+  cullPlants(camera, 1)
+  assert.equal(drawn()[1], 0)
 })
