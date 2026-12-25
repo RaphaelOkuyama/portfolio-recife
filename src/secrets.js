@@ -1,12 +1,12 @@
 // Three things nobody is told about: a pearl, a statue and two characters written in coral. No counter, no prize.
-import { Color, FrontSide, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Object3D, Quaternion } from 'three'
+import { BufferGeometry, Color, Float32BufferAttribute, FrontSide, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Object3D, Quaternion } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { gouache, MARBLE, shared, SOFT, tones } from './gouache.js'
-import { thin } from './reef.js'
-import { ball, build, part, sweep, V, withGrow } from './shapes.js'
+import { afar, thin } from './reef.js'
+import { ball, build, part, sweep, V } from './shapes.js'
 import { colliders, floor, random, SECRETS } from './world.js'
 
-const { clamp, smoothstep } = MathUtils
+const { smoothstep } = MathUtils
 const rand = random(59)
 const range = (a, b) => a + rand() * (b - a)
 const onFloor = ([x, z], up = 0) => V(x, floor(x, z) + up, z)
@@ -132,18 +132,64 @@ export const writing = () => STROKES.flatMap((strokes, i) => strokes.flatMap((li
     SECRETS.okuyama[1] - 5.9 + (a[1] + ((b[1] - a[1]) * j) / n) * 1.18,
   ])
 })))
+// Corals with blossoms like those of a cherry tree: five notched petals around a golden heart, on a short stem. aGrow: 0 to 0.3 on the
+// stem, up to 1 along a petal, 2 on the heart. aMark: the middle of its own blossom, so the petals can fold up around it.
+// Gives the shape and a lighter one of the same points: petals of three triangles, half a stem and a flat heart.
+function blossoms() {
+  const pos = [], grow = [], mark = [], index = [], less = [], light = new BufferGeometry()
+  for (const [x, z, high, r, turn] of [[-0.05, -0.02, 0.5, 0.41, 0], [0.3, 0.2, 0.33, 0.33, 1], [-0.12, 0.34, 0.27, 0.3, 2]]) {
+    const put = (a, d, y, g) => { pos.push(x + Math.cos(a) * d, y, z + Math.sin(a) * d); grow.push(g); mark.push(x, z); return pos.length / 3 - 1 }
+    for (let i = 0; i <= 5; i++) {
+      const a = (i / 5) * Math.PI * 2, low = put(a, 0.055, -0.1, 0), top = put(a, 0.04, high, 0.3)
+      if (i) index.push(low - 2, top - 2, low, top - 2, top, low)
+      if (i === 1 || i === 3) less.push(low - 2, top - 2, low, top - 2, top, low)
+    }
+    for (let k = 0; k < 5; k++) {
+      const a = turn + k * 1.2566, y = high + 0.02
+      const root = put(a, r * 0.08, y, 0.35), left = put(a - 0.56, r * 0.6, y + r * 0.2, 0.7), mid = put(a, r * 0.58, y + r * 0.08, 0.62), right = put(a + 0.56, r * 0.6, y + r * 0.2, 0.7)
+      const one = put(a - 0.3, r, y + r * 0.24, 1), notch = put(a, r * 0.86, y + r * 0.17, 0.92), other = put(a + 0.3, r, y + r * 0.24, 1)
+      index.push(root, mid, left, root, right, mid, left, notch, one, left, mid, notch, mid, other, notch, mid, right, other)
+      less.push(root, one, left, root, other, one, root, right, other)
+    }
+    const peak = put(0, 0, high + r * 0.34, 2)
+    for (let i = 0; i <= 6; i++) { const at = put((i / 6) * Math.PI * 2, r * 0.17, high + r * 0.12, 2); if (i) index.push(peak, at, at - 1) }
+    less.push(peak + 1, peak + 5, peak + 3)
+  }
+  const g = build(pos, grow, index).setAttribute('aMark', new Float32BufferAttribute(mark, 2))
+  Object.assign(light.attributes, g.attributes)
+  return [g, light.setIndex(less)]
+}
 function createWriting() {
-  const knobs = mergeGeometries([[0, 0, 0.3], [0.24, 0.1, 0.2], [-0.2, 0.17, 0.22], [0.02, -0.25, 0.21]].map(([x, z, r]) =>
-    withGrow(ball(r, x, r * 0.6, z, 1, 1.25, 1, 7), (_, y) => clamp(y / (r * 1.8), 0, 1))))
-  const at = writing()
-  const mesh = new InstancedMesh(knobs, gouache({
-    uniforms: { uBody: tones('coral'), uTip: tones('peach'), uLit: { value: new Color('#5FF0D0') } },
-    head: 'uniform vec3 uBody[3], uTip[3], uLit;',
+  const at = writing(), [whole, light] = blossoms()
+  const mesh = new InstancedMesh(whole, gouache({
+    fixed: { uBody: tones('anemone'), uTip: tones('foam'), uStem: tones('wine'), uHeart: tones('yellow'), uLit: { value: new Color('#FF9CC8') } },
+    head: `varying vec2 vFrom; ${SOFT}`,
+    vertexHead: 'attribute vec2 aMark; varying vec2 vFrom;',
+    // Half shut from afar, wide open around whoever swims over them. Petals turn about the root they share.
+    move: /* glsl */ `
+      vec2 from = vFrom = p.xz - aMark;
+      float reach = max(0.001, length(from)), shut = 0.75 * smoothstep(5.0, 13.0, distance(instanceMatrix[3].xyz, uFish) + 1.5 * sin(instanceMatrix[3].x * 5.0)) + 0.07 * sin(uTime * 1.1 + instanceMatrix[3].x * 2.0);
+      from /= reach;
+      p.y += reach * sin(shut);
+      p.xz = aMark + from * reach * cos(shut);
+      float along = dot(n.xz, from);
+      n = vec3(n.xz + from * (along * cos(shut) - n.y * sin(shut) - along), along * sin(shut) + n.y * cos(shut)).xzy;`,
     paint: /* glsl */ `
-      light += (vSeed - 0.5) * 0.12 + 0.08;
-      float tip = edge(0.62, vGrow + (noise(vWorld * 5.0) - 0.5) * 0.2);
-      col = mix(threeTones(uBody, light), threeTones(uTip, light), tip);
-      glow = uLit * tip * (0.5 + 0.4 * NIGHT) * (0.75 + 0.25 * sin(uTime * 0.7 + vWorld.x * 0.3));
+      float heart = step(1.5, vGrow), petal = step(0.34, vGrow) - heart;
+      float near = smoothstep(16.0, 6.0, distance(cameraPosition, vWorld)) * petal, kin = fract(vSeed * 7.0), gold = 0.0;
+      light += (vSeed - 0.5) * 0.12 + 0.02 + 0.2 * (vGrow - 0.6) * petal;
+      // Six veins to a petal, and around the heart ten threads that end in a grain of gold.
+      if (near > 0.0) {
+        float turn = atan(vFrom.y, vFrom.x), vein = abs(fract(turn * 4.7746) - 0.5), thread = abs(fract(turn * 1.5915) - 0.5);
+        light -= 0.09 * near * (1.0 - smoothstep(0.06, 0.2, vein));
+        gold = near * (1.0 - smoothstep(0.03, 0.08, mix(max(0.0, thread - 0.05), thread, step(vGrow, 0.5)))) * step(vGrow, 0.545);
+      }
+      // Deep rose at the root of a petal, almost white along its edge.
+      col = mix(soft3(uBody, light), soft3(uTip, light), smoothstep(0.55 + 0.2 * kin, 1.05, vGrow) * 0.9);
+      col = mix(col, soft3(uStem, light + 0.15), 0.75 * (1.0 - smoothstep(0.38, 0.62, vGrow)));
+      col = mix(soft3(uStem, light), col, petal);
+      col = mix(col, soft3(uHeart, light + 0.25), max(heart, gold));
+      glow = (uLit * petal * vGrow * vGrow * 0.6 + uHeart[1] * max(heart, gold) * 0.8) * (0.46 + 0.46 * NIGHT) * (0.75 + 0.25 * sin(uTime * 0.7 + vWorld.x * 0.3));
     `,
   }), at.length)
   const m = new Matrix4(), q = new Quaternion(), UP = V(0, 1, 0)
@@ -153,13 +199,14 @@ function createWriting() {
   })
   mesh.frustumCulled = false
   mesh.name = 'okuyama'
-  thin(mesh, 0.8, 110, null, false)
-  return mesh
+  const far = afar(mesh, light)
+  thin(mesh, 0.8, 110, null, false, { far, near: 16 })
+  return [mesh, far]
 }
 
 // arm: brings the shapes of sculpt.bin. Without them the face of the statue is missing and the rest works.
 export function createSecrets() {
   const group = new Group(), oyster = createOyster(), writing = createWriting(), statue = createStatue()
-  group.add(oyster.group, writing, statue.group)
+  group.add(oyster.group, ...writing, statue.group)
   return { group, update: oyster.update, arm: (sculpt) => statue.face.add(new Mesh(sculpt.head, marble(true))) }
 }
