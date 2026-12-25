@@ -1,6 +1,6 @@
 // Every other animal of the reef. One shader paints and moves them all, so a new species costs one draw call
 // and nothing per frame on the processor. aPart: 0 body, 1 fins, 2 legs or arms, 3 eye, 4 second colour, 5 ink.
-import { CatmullRomCurve3, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, TorusGeometry, Vector3, Vector4 } from 'three'
+import { CatmullRomCurve3, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, QuadraticBezierCurve3, Quaternion, TorusGeometry, Vector3, Vector4 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { FISHY, gouache, shared, tones } from './gouache.js'
 import { ball, both, build, lathe, leaf, part, sweep, V, withGrow } from './shapes.js'
@@ -9,6 +9,7 @@ import { thin } from './reef.js'
 import { DEN, floor, mounds, pathX, random, STATION, SURFACE, tour, WIDE } from './world.js'
 
 const { clamp, lerp } = MathUtils
+const UP = V(0, 1, 0), SIDE = V(1, 0, 0)
 const rand = random(97)
 const range = (a, b) => a + rand() * (b - a)
 
@@ -62,26 +63,68 @@ const flying = () => mergeGeometries([
   fish({ tall: 0.09, wide: 0.8, tail: 0.17, top: 0.05, low: 0.03, side: 0, eye: 0.03 }),
   ...both((s) => fin([[s * 0.06, 0.02, 0.2], [s * 0.4, 0.07, 0.16], [s * 0.62, 0.06, 0], [s * 0.36, 0.03, -0.06], [s * 0.1, 0.02, 0]])),
 ])
-// Sharks. head: 'point', 'hammer' or 'wide'.
-const shark = (head) => {
-  const big = head === 'wide' ? 0.135 : 0.1
-  const path = Array.from({ length: 13 }, (_, i) => V(0, 0, 0.5 - (i / 12) * 0.9))
-  const trunk = part(0, sweep(path, (t) => Math.max(0.014, big * Math.sin(Math.PI * Math.min(1, (t + (head === 'wide' ? 0.22 : 0.1)) * 0.88)) ** 0.8), 14, 0, 0.3).scale(1.1, 0.92, 1))
+// The big ones. A trunk drawn ring by ring from nose to tail: where along it, its middle, half its width, how far up and how far down.
+function trunk(rings, sides = 18, steps = 30) {
+  const wide = new CatmullRomCurve3(rings.map(([z, y, w]) => V(w, y, z))), tall = new CatmullRomCurve3(rings.map(([, , , up, low]) => V(up, low, 0))), pos = [], index = []
+  for (let i = 0; i <= steps; i++) {
+    const at = wide.getPoint(i / steps), { x: up, y: low } = tall.getPoint(i / steps)
+    for (let j = 0; j < sides; j++) {
+      const a = (j / sides) * Math.PI * 2, k = Math.cos(a), q = i * sides + j, w = i * sides + ((j + 1) % sides)
+      pos.push(Math.sin(a) * Math.max(0.002, at.x), at.y + k * Math.max(0.002, k > 0 ? up : low), at.z)
+      if (i < steps) index.push(q, w, q + sides, w, w + sides, q + sides)
+    }
+  }
+  return part(0, build(pos, new Float32Array(pos.length / 3), index))
+}
+// A fin with a round front edge and a thin back one: root in front, bend of the front edge, tip, bend of the back edge, root behind. out: the way it is thick.
+function blade(points, out, thick = 0.011) {
+  const [a, b, tip, c, d] = points.map((p) => V(...p)), lead = new QuadraticBezierCurve3(a, b, tip), trail = new QuadraticBezierCurve3(d, c, tip), U = 4, N = 6
+  const turned = d.clone().sub(a).cross(tip.clone().sub(a)).dot(out)
+  return part(1, mergeGeometries([1, -1].map((s) => {
+    const pos = [], grow = [], index = []
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= U; j++) {
+      const v = i / N, u = j / U, q = i * (U + 1) + j, w = q + U + 1
+      pos.push(...lead.getPoint(v).lerp(trail.getPoint(v), u).addScaledVector(out, s * thick * Math.sin(Math.PI * u ** 0.6) * (1 - v * v)).toArray())
+      grow.push(v)
+      if (i < N && j < U) index.push(...(turned * s > 0 ? [q, q + 1, w, w, q + 1, w + 1] : [q, w, q + 1, w, w + 1, q + 1]))
+    }
+    return build(pos, grow, index)
+  })))
+}
+// Pectorals, back fin, the small second one, the two under the belly, the one before the tail, and the tail with its long upper half.
+const sharkFins = ({ w, up, low, long = 0.2 }) => [
+  ...both((s) => blade([[s * w * 0.8, -0.03, 0.22], [s * (w + long * 0.62), -0.05, 0.19], [s * (w + long), -0.1, 0.02], [s * (w + long * 0.35), -0.055, 0.08], [s * w * 0.75, -0.035, 0.1]], UP, 0.014)),
+  blade([[0, up * 0.85, 0.12], [0, up + 0.07, 0.07], [0, up + 0.135, -0.055], [0, up + 0.035, -0.02], [0, up * 0.85, -0.05]], SIDE),
+  blade([[0, 0.045, -0.225], [0, 0.075, -0.25], [0, 0.088, -0.31], [0, 0.055, -0.285], [0, 0.036, -0.3]], SIDE, 0.006),
+  ...both((s) => blade([[s * 0.028, -low * 0.62, -0.12], [s * 0.06, -low * 0.9, -0.14], [s * 0.075, -low - 0.03, -0.21], [s * 0.045, -low * 0.8, -0.19], [s * 0.02, -low * 0.5, -0.2]], UP, 0.005)),
+  blade([[0, -0.022, -0.25], [0, -0.055, -0.275], [0, -0.07, -0.33], [0, -0.035, -0.305], [0, -0.016, -0.32]], SIDE, 0.005),
+  blade([[0, 0.012, -0.37], [0, 0.09, -0.44], [0, 0.205, -0.6], [0, 0.055, -0.5], [0, 0.012, -0.46]], SIDE, 0.008),
+  blade([[0, 0.03, -0.38], [0, -0.05, -0.41], [0, -0.105, -0.5], [0, -0.01, -0.46], [0, 0.035, -0.47]], SIDE, 0.008),
+]
+const TAPER = [[-0.16, 0.008, 0.06, 0.062, 0.05], [-0.28, 0.012, 0.036, 0.04, 0.034], [-0.37, 0.018, 0.021, 0.025, 0.022], [-0.43, 0.024, 0.011, 0.018, 0.016], [-0.46, 0.028, 0.002, 0.004, 0.004]]
+const shark = () => mergeGeometries([
+  trunk([[0.5, 0, 0.002, 0.002, 0.002], [0.49, 0.001, 0.024, 0.015, 0.011], [0.455, 0.005, 0.047, 0.03, 0.022], [0.4, 0.01, 0.064, 0.047, 0.036], [0.31, 0.012, 0.077, 0.066, 0.052], [0.2, 0.012, 0.088, 0.084, 0.066], [0.08, 0.01, 0.091, 0.094, 0.072], [-0.04, 0.008, 0.083, 0.086, 0.066], ...TAPER]),
+  ...sharkFins({ w: 0.088, up: 0.1, low: 0.055 }), ...eyes(0.0625, 0.016, 0.4, 0.0115),
+])
+// Its head is a wing from eye to eye, bent back at the ends and wavy in front.
+const hammerhead = () => {
+  const wing = trunk([1, 0.97, 0.85, 0.5, 0, -0.5, -0.85, -0.97, -1].map((k) => { const r = Math.max(0.002, 1 - k ** 8) ** 0.5; return [k * 0.172, 0.004, 0.046 * r, 0.019 * r, 0.019 * r] }), 12, 20).rotateY(Math.PI / 2), p = wing.attributes.position
+  for (let i = 0; i < p.count; i++) { const k = p.getX(i) / 0.172; p.setZ(i, p.getZ(i) + 0.455 - 0.045 * k * k + 0.006 * Math.cos(k * 9.4)) }
   return mergeGeometries([
-    trunk,
-    fin([[0, 0, -0.35], [0, 0.2, -0.56], [0, 0.17, -0.58], [0, 0.03, -0.44], [0, -0.1, -0.5]]),
-    fin([[0, big * 0.7, 0.08], [0, big + 0.13, -0.05], [0, big + 0.11, -0.08], [0, big * 0.8, -0.06]]),
-    fin([[0, 0.04, -0.24], [0, 0.085, -0.31], [0, 0.03, -0.31]]),
-    ...both((s) => fin([[s * big * 0.8, -0.03, 0.2], [s * (big + 0.18), -0.09, 0.03], [s * (big + 0.16), -0.09, 0], [s * big * 0.8, -0.04, 0.07]])),
-    ...(head === 'hammer' ? [part(0, ball(0.16, 0, 0, 0.47, 1.05, 0.2, 0.32, 14)), ...eyes(0.165, 0, 0.47, 0.018)] : eyes(big * (head === 'wide' ? 0.95 : 0.7), 0.01, 0.38, 0.014)),
+    trunk([[0.475, 0, 0.03, 0.006, 0.006], [0.46, 0.001, 0.05, 0.018, 0.015], [0.42, 0.004, 0.05, 0.028, 0.024], [0.36, 0.009, 0.053, 0.044, 0.038], [0.28, 0.012, 0.068, 0.064, 0.052], [0.18, 0.012, 0.082, 0.084, 0.066], [0.06, 0.01, 0.086, 0.094, 0.072], [-0.05, 0.008, 0.079, 0.084, 0.064], ...TAPER]),
+    wing, ...sharkFins({ w: 0.082, up: 0.105, low: 0.055, long: 0.17 }), ...eyes(0.17, 0.003, 0.415, 0.0125),
   ])
 }
+// The biggest fish there is: a flat head as wide as its shoulders, with the mouth right at the front.
+const whaleShark = () => mergeGeometries([
+  trunk([[0.506, 0, 0.05, 0.004, 0.004], [0.498, 0, 0.092, 0.02, 0.018], [0.465, 0.003, 0.113, 0.042, 0.036], [0.39, 0.008, 0.126, 0.064, 0.056], [0.26, 0.01, 0.133, 0.092, 0.08], [0.1, 0.01, 0.128, 0.112, 0.09], [-0.05, 0.01, 0.106, 0.1, 0.08], [-0.18, 0.012, 0.074, 0.072, 0.058], [-0.29, 0.016, 0.044, 0.045, 0.036], [-0.38, 0.02, 0.022, 0.028, 0.022], [-0.43, 0.024, 0.011, 0.018, 0.016], [-0.46, 0.028, 0.002, 0.004, 0.004]], 24, 34),
+  ...sharkFins({ w: 0.122, up: 0.108, low: 0.075 }), ...eyes(0.112, -0.004, 0.445, 0.0075),
+])
 const dolphin = () => mergeGeometries([
-  part(0, sweep(Array.from({ length: 13 }, (_, i) => V(0, 0, 0.42 - (i / 12) * 0.84)), (t) => 0.018 + 0.1 * Math.sin(Math.PI * Math.min(1, t * 0.88 + 0.12)) ** 0.9, 14, 0, 0.3)),
-  part(0, sweep([V(0, -0.025, 0.38), V(0, -0.032, 0.46), V(0, -0.032, 0.52)], (t) => 0.034 - 0.014 * t, 8, 0, 0)),
-  fin([[0, 0.08, 0.05], [0, 0.18, -0.07], [0, 0.16, -0.09], [0, 0.08, -0.08]]),
-  ...both((s) => fin([[0, 0, -0.38], [s * 0.17, 0, -0.5], [s * 0.14, 0, -0.52], [0, 0, -0.45]])),
-  ...both((s) => fin([[s * 0.07, -0.05, 0.2], [s * 0.2, -0.12, 0.08], [s * 0.17, -0.12, 0.05], [s * 0.07, -0.06, 0.1]])), ...eyes(0.066, 0, 0.33, 0.012),
+  trunk([[0.52, -0.028, 0.004, 0.004, 0.004], [0.508, -0.028, 0.015, 0.012, 0.011], [0.47, -0.026, 0.022, 0.017, 0.016], [0.435, -0.021, 0.03, 0.026, 0.021], [0.412, -0.011, 0.046, 0.047, 0.034], [0.365, -0.002, 0.06, 0.063, 0.048], [0.27, 0.002, 0.074, 0.077, 0.064], [0.13, 0.004, 0.088, 0.09, 0.08], [0, 0.004, 0.085, 0.09, 0.081], [-0.14, 0.004, 0.065, 0.071, 0.066], [-0.26, 0.006, 0.04, 0.049, 0.046], [-0.36, 0.008, 0.02, 0.031, 0.028], [-0.43, 0.008, 0.012, 0.016, 0.014], [-0.47, 0.008, 0.002, 0.003, 0.003]], 18, 34),
+  blade([[0, 0.078, 0.04], [0, 0.16, 0.0], [0, 0.182, -0.115], [0, 0.115, -0.075], [0, 0.072, -0.1]], SIDE, 0.012),
+  ...both((s) => blade([[0, 0.008, -0.4], [s * 0.1, 0.01, -0.41], [s * 0.18, 0.012, -0.53], [s * 0.075, 0.009, -0.465], [0, 0.008, -0.485]], UP, 0.01)),
+  ...both((s) => blade([[s * 0.062, -0.045, 0.215], [s * 0.14, -0.085, 0.19], [s * 0.185, -0.135, 0.05], [s * 0.12, -0.09, 0.09], [s * 0.056, -0.055, 0.12]], UP, 0.011)), ...eyes(0.0555, -0.006, 0.38, 0.0095),
 ])
 const stingray = () => {
   const pos = [], index = [], N = 20
@@ -251,13 +294,45 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
       col = mix(c, a, edge(-0.02, q.y + (noise(q * 9.0) - 0.5) * 0.02));
       if (kind == 1.0) col = mix(a, b, edge(0.8, vGrow));
       if (kind == 0.0) col = mix(a * 0.6, col, edge(0.008, min(abs(fract(q.z * 34.0) - 0.5) * 0.03 + 0.002, 1.0) + step(0.03, abs(q.z - 0.27)) + step(0.03, abs(q.y))));
+    } else if (uSkin > 10) { // the big ones: a dark back, a pale belly, a line for the mouth, slits for the gills
+      float brush = (noise(q * vec3(16.0, 16.0, 11.0)) - 0.5) * 0.024, y = q.y + brush, round1 = atan(abs(q.x), q.y + 0.02), lip, slit;
+      c = threeTones(uC, light + 0.22);
+      if (uSkin == 13) { // dolphin: the back dips under the fin, a warm patch before it, a grey one behind
+        float cape = 0.032 - 0.062 * exp(-pow((q.z + 0.01) * 9.0, 2.0)) + 0.03 * smoothstep(0.3, 0.42, q.z);
+        col = mix(c, q.z > 0.02 ? mix(c, vec3(1.0, 0.72, 0.38) * (0.55 + 0.45 * light), 0.62) : a, edge(-0.036, y));
+        col = mix(col, b, max(edge(cape, y), edge(0.43, q.z) * edge(-0.03, q.y)));
+        lip = abs(q.y + 0.031 - 1.6 * max(0.0, 0.41 - q.z) * max(0.0, 0.41 - q.z) * 9.0) + step(q.z, 0.375);
+        slit = 1.0;
+        if (kind == 1.0) col = b;
+      } else {
+        // A wedge of the belly runs forward along the flank.
+        float belly = -0.012 + 0.032 * smoothstep(0.1, -0.12, q.z) * smoothstep(-0.34, -0.2, q.z);
+        vec3 back = mix(a, a * vec3(0.66, 0.74, 0.86), edge(0.042, y));
+        if (uSkin == 12) { // whale shark: rows of dots between pale bars, small ones on the head
+          vec2 g = vec2(q.z * mix(17.0, 30.0, smoothstep(0.28, 0.36, q.z)), round1 * 3.6);
+          float dot1 = length((fract(g) - 0.5) * vec2(0.9, 1.0)), bar = min(fract(g.x), 1.0 - fract(g.x));
+          back = mix(back, c, max(1.0 - edge(0.2, dot1), (1.0 - edge(0.045, bar + 0.03 * noise(q * 60.0))) * step(q.z, 0.3)) * (kind == 0.0 ? 1.0 : 0.0));
+          if (kind == 1.0) back = mix(a, c, 1.0 - edge(0.2, length(fract(q.zy * 24.0) - 0.5)));
+        }
+        col = mix(c, back, edge(belly, y));
+        lip = uSkin == 12 ? abs(q.y) + step(q.z, 0.462) : abs(q.y + 0.014 + (0.46 - q.z) * 0.16) + step(q.z, 0.385) + step(0.478, q.z);
+        float row = (q.z - 0.228 + q.y * q.y * 6.0) * 58.0;
+        slit = abs(fract(row) - 0.5) * 0.02 + step(row, 0.0) + step(5.0, row) + step(0.036, abs(q.y + 0.002));
+        if (kind == 1.0) {
+          col = uSkin == 12 ? back : mix(a, a * vec3(0.66, 0.74, 0.86), 0.5);
+          if (uSkin == 11) col = mix(mix(col, c, edge(0.56, vGrow + brush * 2.0)), b, edge(0.66, vGrow + brush * 2.0));
+          // The side fins are white below.
+          col = mix(col, c, edge(0.3, -N.y));
+        }
+      }
+      if (kind == 0.0) col *= 1.0 - 0.62 * max(1.0 - edge(0.0022, lip), 1.0 - edge(0.0024, slit));
     } else if (uSkin == 9) { // rings along the body
       col = mix(b, a, edge(0.5, fract((q.y + q.z) * 9.0)));
     } else if (uSkin == 10) { // freckles
       col = mix(col, kind == 0.0 ? b : a, edge(0.66, noise(q * 17.0)));
     }
     // Those that swim with the tail are the ones with scales.
-    ${flat || way || skin === 8 ? '' : 'if (kind < 1.5) col = fishy(col, q, N, kind, vWorld);'}
+    ${flat || way || skin === 8 || skin > 10 ? '' : 'if (kind < 1.5) col = fishy(col, q, N, kind, vWorld);'}
     if (kind == 3.0) {
       vec3 eye = normalize(cameraPosition - vWorld);
       float into = dot(N, eye);
@@ -267,7 +342,7 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
     }
     if (kind == 5.0) col = vec3(0.03, 0.02, 0.08);
     // At night: a row of lights along the flank, the edges of the fins and every ornament. Sharks and dolphins stay dark.
-    else if (uGlow > 0.7 && uSkin != 8 && kind != 3.0) {
+    else if (uGlow > 0.7 && uSkin != 8 && uSkin < 11 && kind != 3.0) {
       float dots = 1.0 - edge(0.3, length(vec2(fract(q.z * 13.0) - 0.5, (q.y + 0.03) * 13.0)));
       float where = kind == 0.0 ? dots : kind == 1.0 ? edge(0.8, vGrow) * 0.5 : kind == 4.0 ? 0.6 : 0.0;
       glow = alive(mix(uPlankton, b, 0.45), vWorld) * where;
@@ -277,7 +352,6 @@ const material = ({ colors: [a, b, c], skin = 0, way = 0, beat = 6, bend = 0.1, 
 
 const rocks = mounds.filter((k) => Math.hypot(k.x - DEN.x, k.z - DEN.z) > 5)
 const rock = () => rocks[Math.floor(rand() * rocks.length)]
-const UP = V(0, 1, 0)
 const level = (yaw) => new Quaternion().setFromAxisAngle(UP, yaw)
 // Homes: position, turn and path (radius, speed, rise, own).
 const overRock = (lift, wide, speed, many = 1) => {
@@ -327,8 +401,8 @@ const SPECIES = {
   flying: { make: flying, n: 14, size: [0.9, 1.3], home: () => { const z = range(6, 150) * WIDE; return { pos: V(pathX(z) + range(-24, 24), SURFACE, z), path: [range(16, 26), 0, 0, rand()] } }, radius: 15, reach: 130, look: { colors: ['whale', 'jelly', 'foam'], skin: 8, way: 3, beat: 20, bend: 0.12, fins: 0 } },
   napoleon: { make: () => fish({ tall: 0.26, wide: 0.5, nose: 0.34, tail: 0.18, top: 0.05, low: 0.05, fork: 0.03, eye: 0.03 }), n: 3, size: [3.2, 4], home: patrol([[-14, 34, 9], [20, 66, 9], [-18, 78, 8]], 2.6, 1), reach: 120, look: { sink: 0.9, colors: ['lagoon', 'moss'], skin: 6, beat: 3, shy: 3.4 } },
   barracuda: { make: () => fish({ tall: 0.07, wide: 0.7, nose: 0.36, tail: 0.13, top: 0.06, low: 0.05, side: 0.08, eye: 0.022 }), n: 8, size: [2.2, 2.8], home: overRock([4.6, 6], [5, 8], 0.8, 4), look: { colors: ['jelly', 'whale', 'foam'], skin: 8, beat: 4, bend: 0.06, shy: 3 } },
-  blacktip: { make: () => shark('point'), n: 4, size: [5, 6.2], home: patrol([[4, 48, 24], [-6, 84, 20], [18, 30, 17], [-20, 52, 16]], 3.4, 2.4), reach: 130, look: { colors: ['stone', 'ink', 'foam'], skin: 8, beat: 3.4, bend: 0.16, fins: 0, shy: 5 } },
-  hammerhead: { make: () => shark('hammer'), n: 3, size: [6.4, 7.6], home: patrol([[34, 96, 15], [-32, 118, 14], [30, 128, 16]], 7, 2.2), reach: 140, look: { colors: ['stone', 'whale', 'foam'], skin: 8, beat: 2.8, bend: 0.16, fins: 0, shy: 5 } },
+  blacktip: { make: shark, n: 4, size: [5, 6.2], home: patrol([[4, 48, 24], [-6, 84, 20], [18, 30, 17], [-20, 52, 16]], 3.4, 2.4), reach: 130, look: { colors: ['stone', 'ink', 'foam'], skin: 11, beat: 3.4, bend: 0.16, fins: 0, shy: 5 } },
+  hammerhead: { make: hammerhead, n: 3, size: [6.4, 7.6], home: patrol([[34, 96, 15], [-32, 118, 14], [30, 128, 16]], 7, 2.2), reach: 140, look: { colors: ['stone', 'whale', 'foam'], skin: 11, beat: 2.8, bend: 0.16, fins: 0, shy: 5 } },
   eagle: { make: stingray, n: 5, size: [2.8, 3.6], home: patrol([[8, 20, 12], [-24, 60, 10], [20, 82, 12], [-10, 104, 11], [0, 134, 14]], 1.6, 1.7), reach: 120, look: { colors: ['whale', 'whale', 'foam'], skin: 7, flat: 2, beat: 2.4, bend: 0.32, shy: 3 } },
   squid: { make: squid, n: 14, size: [0.9, 1.3], home: overRock([3.6, 5], [2.4, 4], 1.1, 7), look: { colors: ['anemone', 'peach', 'ruby'], skin: 10, beat: 4, flat: 4, shy: 3.4 } },
   seahorse: { make: seahorse, n: 24, size: [0.7, 1], home: onFloor([0.6, 1.2], [0, 0, 0], 0.2), look: { colors: ['peach', 'coral'], skin: 9, way: 1, beat: 1.4, bend: 0.05, shy: 1.4 } },
@@ -530,11 +604,11 @@ export function createFauna(reef) {
   const inGroup = (slots) => (i) => ({ pos: V(...slots[i]), path: [0, 0, 0, i * 0.23] })
   const dolphins = passing(populate('dolphins', {
     make: dolphin, n: 4, size: [3.6, 4.4], reach: 0, home: inGroup([[0, 0, 0], [2.6, 0.7, -3], [-2.2, -0.5, -4.4], [0.8, 1.4, -7]]),
-    look: { colors: ['stone', 'whale', 'foam'], skin: 8, way: 4, flat: 1, beat: 11, bend: 0.15, fins: 0 },
+    look: { colors: ['stone', 'whale', 'foam'], skin: 13, way: 4, flat: 1, beat: 11, bend: 0.15, fins: 0 },
   }), { first: 45, again: 110, speed: 15, side: 6, lift: 1.6, stay: 14, delays: [0.1, 0.35, 0.2, 0.5] })
   const whaleshark = passing(populate('whaleshark', {
-    make: () => shark('wide'), n: 1, size: [15, 15], reach: 0, home: inGroup([[0, 0, 0]]),
-    look: { colors: ['whale', 'whale', 'foam'], skin: 7, way: 4, beat: 2.8, bend: 0.12, fins: 0 },
+    make: whaleShark, n: 1, size: [15, 15], reach: 0, home: inGroup([[0, 0, 0]]),
+    look: { colors: ['whale', 'whale', 'foam'], skin: 12, way: 4, beat: 2.8, bend: 0.12, fins: 0 },
   }), { first: 95, again: 200, speed: 9, side: 15, lift: 6, stay: 0 })
   const station = createStation()
   group.add(dolphins.mesh, whaleshark.mesh, station.group)
