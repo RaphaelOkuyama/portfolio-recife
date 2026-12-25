@@ -18,6 +18,7 @@ Portfólio de Raphael Okuyama, desenvolvedor full-stack. O visitante é Aka, um 
 npm install
 npm run dev
 npm test
+npm run sculpt   # refaz as esculturas (src/*.bin) depois de mudar uma forma em tools/
 ```
 
 Os textos ficam em `src/content.js`, em português e inglês. A direção visual e as etapas estão em [PLANO.md](PLANO.md).

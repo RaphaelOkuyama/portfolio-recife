@@ -1,12 +1,11 @@
 // The name at the bottom of the sea: letters of marble with a frame around a face carved in waves, broken once and mended with gold.
-import { Euler, Float32BufferAttribute, FrontSide, MathUtils, Matrix4, Mesh, Quaternion, ShapePath, ShapeUtils, Vector2 } from 'three'
+import { Euler, Float32BufferAttribute, FrontSide, Matrix4, Mesh, Quaternion, ShapePath, ShapeUtils, Vector2 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { gouache, SIGHT, tones } from './gouache.js'
 import { build, V } from './shapes.js'
 import { colliders, floor, NAME_Z, random } from './world.js'
 import letters from './letters.json' with { type: 'json' }
 
-const { lerp } = MathUtils
 const rand = random(101)
 const range = (a, b) => a + rand() * (b - a)
 

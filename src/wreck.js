@@ -11,7 +11,7 @@ import { createName } from './name.js'
 import { build, lathe, piece as part, sweep } from './shapes.js'
 import { arches, cave, caveRing, colliders, DEN, floor, inShip, NAME_Z, pathX, random, SHIP, ship, WIDE } from './world.js'
 
-const { lerp, smoothstep } = MathUtils
+const { lerp } = MathUtils
 const rand = random(43)
 const range = (a, b) => a + rand() * (b - a)
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt)

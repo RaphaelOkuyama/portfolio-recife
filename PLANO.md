@@ -162,7 +162,7 @@ existem só nos níveis 0 e 1. As cores e o traço não mudam.
 ## Poseidon e o peixe gigante, esculpidos de novo
 
 - Base: fotos do Netuno de Florença, do bronze de Artemísio e de garoupas (mero e garoupa-de-nassau) no Wikimedia Commons. Só para olhar; nenhum arquivo foi baixado ou usado.
-- Formas: `tools/sculpt.js` funde sólidos macios numa superfície só e grava `src/sculpt.bin` (1,4 MB) com a sombra das dobras em cada ponto. Para mudar uma forma, editar e rodar `npm run sculpt`. Ele chega depois que o recife abre; até lá, ou se não carregar, falta o rosto da estátua e a saída é só o escurecer.
+- Formas: `tools/sculpt.js` funde sólidos macios numa superfície só e grava `src/sculpt.bin` (1,3 MB) com a sombra das dobras em cada ponto. Para mudar uma forma, editar e rodar `npm run sculpt`. Ele chega depois que o recife abre; até lá, ou se não carregar, falta o rosto da estátua e a saída é só o escurecer.
 - Poseidon: descrito em "Poseidon mais bonito", mais abaixo. A estátua da entrada usa a mesma cabeça.
 - Peixe: um tamboril abissal gigante (trocou o mero), com dentes de agulha, olhos leitosos, chifres, nadadeiras rasgadas, uma fileira de luzes no flanco e a isca na ponta da vara.
 - Cena da isca, 10 s na primeira vez e 6 na segunda: o mar escurece (`uMurk`), uma luz pisca longe (menos de uma vez por segundo, por segurança), o Aka se aproxima, a luz mostra os dentes, apaga, e vem o bote. Depois ele é cuspido no recife. A luz (`uLure`) ilumina de verdade tudo o que está perto. Com movimento reduzido, só o escurecer.
@@ -272,3 +272,29 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 | Aberto | 11,4 | 10,4 | 11,6 | 11,3 |
 | Navio | 10,8 | 10,2 | 11,1 | 10,5 |
 | Nome | 6,7 | 6,3 | 6,9 | 6,5 |
+
+## O recife esculpido
+
+- Ferramenta: a massa de modelar do Poseidon virou `tools/clay.js`, e com ela `tools/animals.js` faz os bichos (`src/animals.bin`, 311 KB) e `tools/carvings.js` as figuras do navio e do templo (`src/carvings.bin`, 285 KB). `npm run sculpt` refaz tudo. Os arquivos chegam depois que o recife abre, primeiro os bichos. Até lá uma malha vazia com o nome da peça guarda o lugar.
+- Tartaruga, baleia-jubarte e polvo: placas, cracas, sulcos e ventosas são forma, não pintura. Os olhos seguem o Aka. O polvo se deita sobre a rocha onde mora (`arm` em `createOctopus`), seja qual for a rocha.
+- Corais antigos: pontas redondas, e nenhum em cima de outro. Quem planta reserva o chão que cobre (`claims` em `src/reef.js`), e um teste confere os mais de 2.500.
+- Nome (`src/name.js`): letras talhadas, com o desenho japonês das ondas na face, quebradas um dia e coladas com ouro. Corais crescem no alto delas (`ledges`).
+- Baús (`src/chest.js`): tábuas, ferragens com rebites, fechadura. O tesouro de dentro só é desenhado com a tampa aberta.
+- Navio (`src/carvings.js`): na proa caída, um carneiro em homenagem ao Going Merry, o navio do Luffy em One Piece; o desenho original é do autor da série. Na popa, conchas, volutas e delfins dourados. As janelas acendem à noite.
+- PredictIQ (`src/compressor.js`): o compressor de ar do trem, com motor, correia que gira, torres de secagem, mostradores e a caixa que escuta tudo.
+- Templo (`src/deep.js`): colunas com 20 caneluras, frontão com hipocampos, um trono de concha com delfins. O mármore é um só para o templo, a estátua e a mão (`MARBLE` em `src/gouache.js`): veios, musgo que nasce nas juntas e rachaduras que brilham à noite.
+
+## O que pagou as esculturas
+
+- Forma leve de longe para cada peça pesada (`sparse` e `lighten` em `src/reef.js`): pontos que caem no mesmo cubo viram um. O cubo tem dois pontos de tela na distância da troca, então a troca não aparece. `userData.swap` diz a distância e `userData.line` qual tinta fica inteira, porque linhas finas, como o sorriso do carneiro, se partiriam.
+- O que está a mais de 130 unidades não é desenhado: ali a água deixa passar 2% da diferença de cor.
+- Custo por quadro em ms, placa integrada Vega 8, 1280×720, melhor qualidade, antes e depois das esculturas:
+
+| Lugar | Dia, antes | Dia, depois | Noite, antes | Noite, depois |
+|---|---|---|---|---|
+| Entrada | 11,2 | 10,5 | 11,8 | 11,2 |
+| Recife | 10,6 | 10,2 | 11,1 | 10,6 |
+| Chão | 10,1 | 9,9 | 10,6 | 10,8 |
+| Aberto | 10,4 | 11,0 | 11,3 | 11,0 |
+| Navio | 10,2 | 10,8 | 10,5 | 11,1 |
+| Nome | 6,3 | 7,2 | 6,5 | 7,6 |
