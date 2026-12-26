@@ -91,7 +91,7 @@ export function createRelief(renderer) {
       float rock = (0.75 - block.x * 0.6 + 0.3 * (rough(8.0, 130.0) - 0.5)) * (0.55 + 0.45 * smoothstep(0.0, 0.16, block.y - block.x));
       float pebble = max(0.0, 1.0 - stone.x / (0.18 + 0.3 * stone.z));
       gl_FragColor = vec4(ripple * 0.85 + 0.15 * soft(64.0, 20.0), clamp(rock * 1.2, 0.0, 1.0), sqrt(pebble), clamp((rough(16.0, 60.0) - 0.5) * 1.9 + 0.5, 0.0, 1.0)); }`)
-  const draw = painter(renderer)
+  const draw = painter(renderer, target, tile)
   bed.uRelief.value = target.texture
   return () => { draw(tile, target); renderer.setRenderTarget(null) }
 }

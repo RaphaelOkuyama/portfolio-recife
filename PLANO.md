@@ -74,7 +74,9 @@ Todo o texto fica em `src/content.js`; as imagens, em `public/work/`, vieram dos
 
 ## Qualidade automática
 Celulares e máquinas fracas começam no nível 1. Se os quadros ficam lentos, o site desce um nível; quando voltam a
-ficar rápidos, sobe. Muda nitidez, alcance das plantas, partículas, grama e peixes. O halo, a luz volumétrica e o relevo fino do chão
+ficar rápidos, sobe. Um computador pode chegar ao nível 0 mesmo que tenha começado no 1; o celular para no 1, para poupar a bateria.
+Muda nitidez, alcance das plantas, partículas, grama e peixes. Do nível 1 em diante a imagem tem 85% dos pontos da tela em cada direção
+(`share` em `src/quality.js`): sem isso, numa tela comum, o nível 1 não aliviava nada. O halo, a luz volumétrica e o relevo fino do chão
 existem só nos níveis 0 e 1. As cores e o traço não mudam.
 
 ## Técnicas gráficas
@@ -176,7 +178,7 @@ existem só nos níveis 0 e 1. As cores e o traço não mudam.
 - `vite.config.js` avisa o navegador logo no HTML sobre o recife e as duas letras da primeira tela.
 - Quadro: os valores comuns do mar vão num bloco só por imagem (`block` e `wired` em `src/gouache.js`), em vez de um envio por material. Todo material que usa `common` precisa de `...wired`. Luzes de lanterna, água-viva e do Aka só são calculadas onde alcançam.
 - Imagem conferida por comparação de pixels com a versão anterior, sete lugares, dia e noite: iguais, fora as bolhas, que são sorteadas.
-- Placa de vídeo em 2560×1520, melhor qualidade, antes e depois: recife 2,56 e 2,44 ms; aberto 2,70 e 2,53; navio 2,69 e 2,56; nome 1,73 e 1,64. O que resta é a pintura de cada ponto; cortar mais mudaria a imagem.
+- Placa de vídeo em 2560×1520, melhor qualidade, antes e depois: recife 2,56 e 2,44 ms; aberto 2,70 e 2,53; navio 2,69 e 2,56; nome 1,73 e 1,64. O que restava era a pintura de cada ponto, ver "Leve no computador fraco e no forte".
 
 ## Links por projeto, menu do celular e animais com mais detalhe
 
@@ -310,7 +312,7 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 
 ## O que pagou as esculturas
 
-- Forma leve de longe para cada peça pesada (`sparse` e `lighten` em `src/crowds.js`): pontos que caem no mesmo cubo viram um. O cubo tem dois pontos de tela na distância da troca, então a troca não aparece. `userData.swap` diz a distância e `userData.line` qual tinta fica inteira, porque linhas finas, como o sorriso do carneiro, se partiriam.
+- Forma leve de longe para cada peça pesada (`userData.folds` e `lighten` em `src/crowds.js`). A troca acontece onde a diferença já é menor que um ponto da tela, então não aparece. Como a forma é feita: ver "Leve no computador fraco e no forte".
 - O que está a mais de 130 unidades não é desenhado: ali a água deixa passar 2% da diferença de cor.
 - Custo por quadro em ms, placa integrada Vega 8, 1280×720, melhor qualidade, antes e depois das esculturas:
 
@@ -340,3 +342,29 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Parte funda (`pools` e `uFire` em `src/gouache.js`): a água é mais escura, e o sol desce em fachos sobre o nome, o templo e a ossada. As chaminés e as lâmpadas de pérola do templo iluminam o que está em volta. Custo: de 5% a 7% a mais ali, que segue mais leve que a entrada.
 - Paredes das cabines (`src/murals.js`): o papel do eletrocardiograma corre no ritmo do coração da mesa, com 53 marcas na margem, uma por clínica; uma carta do céu leva um viajante do Sol a Netuno; a planta do apartamento se desenha a giz, e ao lado o sol das quatro horas entra pela janela no mesmo relógio da maquete. Uma malha e uma pintura só. Como tapam a madeira, que é mais cara, as cabines ficaram de 2% a 9% mais leves.
 - Testes no navegador (`tools/browser.js`, `npm run test:browser`): montam o site e o visitam num Chrome de verdade, com os cabeçalhos de `vercel.json`. Mergulham, nadam, abrem um projeto pelo mapa e pelo endereço, viram o celular, e abrem o site com movimento reduzido, sem JavaScript, sem placa de vídeo e num endereço perdido. Precisam do Chrome instalado. Sem placa de vídeo, como no GitHub, levam alguns minutos.
+
+## Leve no computador fraco e no forte
+
+- A imagem é a mesma. Comparada ponto a ponto com a versão anterior, na mesma resolução: 19 lugares, de dia, de noite e na tempestade, nos quatro níveis. Diferença média de até 0,3 de 255, fora as bolhas, que são sorteadas.
+- Custo por quadro em ms, antes e depois:
+
+| Placa e tela | Nível | Antes | Depois |
+|---|---|---|---|
+| Radeon integrada, 1280×720, média de 19 lugares | 0 | 17,5 | 11,0 |
+| Radeon integrada, 1920×1080 | 0 | 31,7 a 34,7 | 22,2 a 25,8 |
+| Radeon integrada, 1920×1080 | 1 | 29 a 33 | 16,2 a 19,4 |
+| Radeon integrada, 1920×1080 | 2 | 23 a 30 | 12,1 a 15,7 |
+| Radeon integrada, 1920×1080 | 3 | 15 a 20 | 9,9 a 12,5 |
+| RTX 5060, 3840×2160 | 0 | 3,7 a 4,0 | 2,8 a 3,2 |
+
+- Nessa Radeon, de duas unidades, o site caía até o nível mais leve. Agora fica no 1, com todos os corais e o halo.
+- Primeira tela: de 1,52 para 1,05 s na RTX 5060; de 3,6 para 3,2 s na Radeon com o processador quatro vezes mais lento.
+- Cor da água (`createVeil` em `src/light.js`): toda tinta se desfaz nela com a distância. É pintada uma vez por quadro, num quarto do tamanho, e o resto só a consulta. O dente do papel vai junto e só é refeito quando a tela muda de tamanho.
+- Desvios de verdade (`apart()` em `src/gouache.js`): num `if` em que nenhuma textura é lida, o Direct3D calcula os dois lados e joga um fora. Somar `apart()`, que vale sempre 0, obriga a escolher. Dentro de um desvio assim, textura só com `textureLod` ou `textureGrad`, e a largura do contorno (`edge`) vem de fora.
+- Mapa do que está perto (`uNearby` e `lookAround` em `src/gouache.js`): a caverna, as lâmpadas, o fogo, as águas-vivas e o peixe só iluminam em volta. O mapa diz, de 4 em 4 unidades, quais deles alcançam o lugar. Na maior parte da tela, nenhum.
+- Sombra em blocos (`uBlocks` em `src/light.js`, `shaded` em `src/gouache.js`): uma cópia pequena da foto da sombra guarda a menor e a maior profundidade de cada bloco. Quase todo ponto se resolve nela, sem as cinco leituras da foto grande.
+- Navio (`HOLLOW` em `src/wreck.js`): a forma do casco é desenhada antes, sem cor, e a parede da frente tapa as outras dez antes de serem pintadas. Dentro dele o quadro custa a metade.
+- Formas leves (`src/fold.js`): as arestas que menos mudam a superfície, a luz e a tinta são dobradas, uma a uma, em outra linha de execução. Antes, pontos que caíam no mesmo cubo viravam um, com o processador principal parado.
+- Grama (`lawn` em `src/ground.js`): só os tufos que crescem e estão à vista vão para a placa.
+- Abertura: os shaders da primeira tela começam a ser montados antes de o recife ser feito (`prepare` em `src/light.js`, `afloat` em `src/main.js`).
+- Tentado e desfeito: desenhar antes só a forma do chão, como no navio. Na Radeon integrada, uma imagem em cada 230 saía com lascas pretas.

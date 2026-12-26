@@ -200,7 +200,7 @@ function createWriting() {
   mesh.frustumCulled = false
   mesh.name = 'okuyama'
   const far = afar(mesh, light)
-  thin(mesh, 0.8, 110, null, false, { far, near: 16 })
+  thin(mesh, 0.8, 110, false, { far, near: 16 })
   return [mesh, far]
 }
 

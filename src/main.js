@@ -8,7 +8,7 @@ import { createRelief } from './bed.js'
 import { createSea } from './sea.js'
 import { createAnimals } from './animals.js'
 import { createFauna } from './fauna.js'
-import { shared } from './gouache.js'
+import { lookAround, shared } from './gouache.js'
 import { applyDaylight, callStorm, weather } from './daylight.js'
 import { createWreck } from './wreck.js'
 import { createSecrets } from './secrets.js'
@@ -21,7 +21,7 @@ import { progress } from './loader.js'
 import { createMap } from './map.js'
 import { createSound } from './sound.js'
 import { createPhoto } from './photo.js'
-import { createBloom, createShade, createWeb } from './light.js'
+import { createBloom, createShade, createVeil, createWeb } from './light.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createTouch, touching } from './touch.js'
 import { onPanel, openAbout, openAll, openContact, openFind, openFishes, openLost, openMap, openProject, openSecret, openSkills, panelOpen, visit } from './panels.js'
@@ -40,6 +40,13 @@ renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - 
 renderer.debug.checkShaderErrors = import.meta.env.DEV
 const scene = new Scene()
 const camera = new PerspectiveCamera(55, 1, 0.1, 600)
+const touch = matchMedia('(pointer: coarse)').matches, weak = touch || navigator.hardwareConcurrency <= 4 || navigator.deviceMemory <= 4
+// Asked for this early, the driver builds the shaders of the first screen while the processor below still shapes the reef.
+const shade = createShade(renderer, scene, weak ? 1024 : 2048)
+const bloom = createBloom(renderer)
+const web = createWeb(renderer)
+const veil = createVeil(renderer)
+const relief = createRelief(renderer)
 
 // ?hora=21.5 previews another time of day.
 const query = new URLSearchParams(location.search)
@@ -54,7 +61,7 @@ if (query.has('tempestade')) callStorm()
 
 const swim = createSwim(START)
 const fish = createFish()
-const sea = createSea()
+const sea = createSea(), afloat = renderer.compileAsync(sea.group, camera, scene)
 const speech = document.querySelector('.speech')
 let hush = 0
 await progress(0.4)
@@ -227,7 +234,7 @@ function become(kind) {
 function chooseFish() {
   if (!atEase()) return
   unfold(false)
-  const portraits = fish.portraits(renderer)
+  const portraits = fish.portraits(renderer, veil)
   // They were painted over the sea.
   stale = true
   openFishes(portraits.map(([kind, picture]) => [KINDS[kind].name, picture, kind === fish.kind, () => { become(kind); keep() }]))
@@ -332,7 +339,7 @@ document.addEventListener('pointerlockchange', () => {
 })
 
 function resize() {
-  const dpr = Math.min(devicePixelRatio, quality.dpr), { clientWidth: w, clientHeight: h } = canvas
+  const dpr = Math.min(devicePixelRatio * quality.share, quality.dpr), { clientWidth: w, clientHeight: h } = canvas
   if (!w || !h) return
   renderer.setPixelRatio(dpr)
   renderer.setSize(w, h, false)
@@ -345,17 +352,14 @@ function resize() {
   shared.uScale.value = (h * dpr * Math.tan(MathUtils.degToRad(27.5))) / Math.tan(MathUtils.degToRad(baseFov / 2))
   stale = true
 }
-const bloom = createBloom(renderer)
-const web = createWeb(renderer)
-const relief = createRelief(renderer)
 relief()
-const draw = () => { web(); quality.halo ? bloom.render(scene, camera) : renderer.render(scene, camera) }
+const draw = () => { lookAround(); web(); veil(camera); quality.halo ? bloom.render(scene, camera) : renderer.render(scene, camera) }
 let baseFov = 55
 let stale = true
 let quality, level
 // ?qualidade=0 (best) to 3 (lightest) holds one level.
 const asked = LEVELS[query.get('qualidade')] && Number(query.get('qualidade'))
-const weak = matchMedia('(pointer: coarse)').matches || navigator.hardwareConcurrency <= 4 || navigator.deviceMemory <= 4
+// Few cores say nothing about the graphics card, so a computer may still climb from there to the best picture. A phone keeps its battery.
 const govern = createGovernor(asked ?? (weak ? 1 : 0), (next, n) => {
   quality = next
   level = n
@@ -363,7 +367,7 @@ const govern = createGovernor(asked ?? (weak ? 1 : 0), (next, n) => {
   sea.tend(next)
   tend(next)
   resize()
-})
+}, touch ? 1 : 0)
 addEventListener('resize', resize)
 // On phones the sheet also changes size with no such event: just after turning, or while the address bar comes and goes.
 new ResizeObserver(resize).observe(canvas)
@@ -538,7 +542,6 @@ function plunge(dt) {
 }
 
 await progress(0.85)
-const shade = createShade(renderer, scene, weak ? 1024 : 2048)
 const casters = [reef, ...landmarks]
 shade(casters)
 
@@ -551,7 +554,7 @@ function wake() {
   awake = true
   if (held > 0.6) quiet()
 }
-await renderer.compileAsync(sea.group, camera, scene)
+await afloat
 update(0)
 draw()
 await progress(1)
@@ -570,10 +573,7 @@ arrival.call(entrance, herd).then(wake).then(() => arrival.call(beyond, carved))
   arrival.hide(late)
   await arrival.call(late)
   shade([face, ...hung])
-  // Lighter shapes for what is heavy, one per picture.
-  const heavy = []
-  for (const group of alone) group.traverse((o) => { if (o.userData.swap && o.geometry.index) heavy.push(o) })
-  for (const o of heavy) { await new Promise(requestAnimationFrame); lighten(o) }
+  lighten([...alone, fauna.group]).catch(console.warn)
 }).catch(console.warn).finally(arrival.reveal)
 
 let then = performance.now()

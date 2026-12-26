@@ -92,7 +92,7 @@ export function createJellies(count) {
         float a = atan(vObj.x, vObj.z) / 6.28318, r = length(vObj.xz), petal = abs(fract(a * 8.0) - 0.5) * 2.0;
         float stripe = 1.0 - edge(0.16 + 0.5 * smoothstep(0.35, 1.0, r), petal + 0.14), vein = (1.0 - edge(0.06, abs(fract(a * 32.0) - 0.5))) * smoothstep(0.4, 0.8, r);
         // The far wall is almost clear.
-        col = mix(col, waterColor(-eye) * 1.2, (0.25 + 0.4 * facing) * (1.0 - 0.75 * dome));
+        col = mix(col, behind() * 1.2, (0.25 + 0.4 * facing) * (1.0 - 0.75 * dome));
         col = mix(col, ink, stripe * (0.62 + 0.3 * dome));
         col = mix(col, uBody[2], vein * 0.35);
         col = mix(col, ink, 1.0 - edge(0.05, vObj.y));

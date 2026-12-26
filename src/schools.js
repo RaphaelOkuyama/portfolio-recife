@@ -1,7 +1,7 @@
 // Those who live in numbers: the schools, the little residents of each coral, the crabs, the shrimps and the curious ones.
 import { Euler, InstancedMesh, MathUtils, Matrix4, Quaternion } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { afar, thin } from './crowds.js'
+import { afar, thin, wear } from './crowds.js'
 import { claw, COAT, shrimp } from './fauna.js'
 import { FISHY, gouache, night, PART, PART_IN, shared, tones } from './gouache.js'
 import { ball, both, build, leaf, part, sweep, V } from './shapes.js'
@@ -77,7 +77,7 @@ export function createResidents(count) {
   mesh.frustumCulled = false
   mesh.name = 'residents'
   const far = afar(mesh, smallFish(true))
-  thin(mesh, 5, 75, null, true, { far, near: 18 })
+  thin(mesh, 5, 75, true, { far, near: 18 })
   return [mesh, far]
 }
 
@@ -129,7 +129,7 @@ function createCritters(name, [geometry, plain], count, { move, paint, size, rin
   }
   mesh.frustumCulled = false
   const far = plain && afar(mesh, plain)
-  thin(mesh, 2, 45, null, true, far && { far, near: 9 })
+  thin(mesh, 2, 45, true, far && { far, near: 9 })
   return far ? [mesh, far] : [mesh]
 }
 export const crabs = () => createCritters('crabs', [crab(), crab(true)], 90, {
@@ -287,6 +287,7 @@ export function createSchool({ count, body, tip, route, spread, size, side }) {
     `,
   }), count)
   mesh.frustumCulled = false
+  mesh.userData.folds = size * 1.25
   const center = V(...route(0))
   const fish = Array.from({ length: count }, () => {
     const a = rand() * 6.28, r = Math.cbrt(rand()), y = range(-1, 1)
@@ -321,6 +322,7 @@ export function createSchool({ count, body, tip, route, spread, size, side }) {
       center.addScaledVector(want, far > 0 ? Math.min(1, (ease(1.2, dt) * Math.min(far, 7)) / far) : 0)
       away.copy(center).sub(old)
       if (away.lengthSq() > 1e-7) turn += angleDiff(Math.atan2(away.x, away.z), turn) * ease(1.5, dt)
+      wear(mesh, center.distanceTo(eye) - spread * 1.5)
       fish.forEach((f, i) => {
         if (i >= mesh.count) return
         // Those in front turn first and the turn travels back through the school.

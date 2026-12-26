@@ -100,9 +100,8 @@ const paint = () => gouache({
 
 let material = null
 export const carving = () => (material ??= paint())
-// How far away a lighter shape will do, see lighten in crowds.js.
-const SWAP = { ram: 45, stern: 35, pediment: 35, throne: 30, skull: 38 }
-const hung = (name) => Object.assign(new Mesh(BLANK, carving()), { name, userData: { swap: SWAP[name], line: name === 'ram' ? 2 : -1 } })
+
+const hung = (name) => Object.assign(new Mesh(BLANK, carving()), { name, userData: { folds: true } })
 // One half and its image in the mirror.
 export const halves = (name, x, y, z) => [1, -1].map((s) => { const half = hung(name); half.position.set(x, y, z); half.scale.x = s; return half })
 export const createCarvings = () => ({ ram: hung('ram'), stern: halves('stern', 0, 0, ship.stern + 0.12) })

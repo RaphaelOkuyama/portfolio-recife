@@ -25,8 +25,9 @@ const box = (w, h, d, x = 0, y = 0, z = 0) => new BoxGeometry(w, h, d).translate
 const beam = (points, r, sides = 7) => sweep(points, typeof r === 'function' ? r : () => r, sides)
 const both = (make) => [make(1), make(-1)]
 // Planked wood. uBreak: where the hull snapped (z) and on which side the splinters are.
-const wood = (at, sign) => gouache({
+const wood = (at, sign, defines) => gouache({
   ...PART,
+  defines,
   flex: 0.8,
   uniforms: { uWood: tones('wood'), uCloth: tones('foam'), uMoss: tones('moss'), uIron: tones('whale'), uBrass: tones('bronze'), uPaint: tones('lagoon'), uTrim: tones('coral'), uBreak: { value: [at, sign] } },
   head: `${PART_IN} uniform vec3 uWood[3], uCloth[3], uMoss[3], uIron[3], uBrass[3], uPaint[3], uTrim[3]; uniform float uBreak[2]; ${GILT}`,
@@ -289,7 +290,12 @@ function createShip() {
   }
   const mesh = new Mesh(mergeGeometries(parts), wood(mouth, 1))
   mesh.applyMatrix4(ship.frame)
-  mesh.userData.swap = 45
+  mesh.userData.folds = true
+  // From inside, one wall hides ten others and half the reef, so its shape comes first, without colour. A little behind itself, so that it
+  // never hides its own paint, and only while that paint is there.
+  const first = Object.assign(wood(mouth, 1, { HOLLOW: '' }), { colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })
+  Object.defineProperty(first, 'visible', { get: () => mesh.material.visible, set() {} })
+  mesh.add(Object.assign(new Mesh(mesh.geometry, first), { renderOrder: -2, userData: { folds: true, lost: 40, noShade: true } }))
 
   const bowParts = []
   for (const s of [-1, 1]) {
