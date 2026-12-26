@@ -11,7 +11,7 @@ import { t as say } from './lang.js'
 import { createName } from './name.js'
 import { createFlat, createHeart, createPlanets } from './relics.js'
 import { build, lathe, piece as part, sweep } from './shapes.js'
-import { arches, cave, caveRing, colliders, DEN, floor, inShip, NAME_Z, NOTES, random, SHIP, ship } from './world.js'
+import { arches, cave, colliders, DEN, floor, inShip, MACHINE, NAME_Z, NOTES, random, SHIP, ship } from './world.js'
 
 const { lerp } = MathUtils
 const rand = random(43)
@@ -351,7 +351,7 @@ export function createWreck() {
   for (const [id, pos] of Object.entries(spots)) show(FINDS[id](), pos, id, say('Ver tesouro', 'See the treasure'), 'find', 2.8, false)
 
   const machine = createCompressor()
-  caveRing(21, 2.6, 0, machine.mesh.position).y = cave.mouth.y - 0.6
+  machine.mesh.position.copy(MACHINE)
   machine.mesh.rotation.y = Math.atan2(-cave.dx, -cave.dz) + 0.35
   group.add(machine.mesh)
   machine.mesh.updateMatrixWorld()

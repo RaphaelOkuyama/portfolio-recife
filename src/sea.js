@@ -10,7 +10,7 @@ const rand = random(5)
 const OUT = '\n#include <colorspace_fragment>\n'
 const loose = (object) => Object.assign(object, { frustumCulled: false })
 // Blends as usual but leaves alpha alone, where the bloom looks for what glows.
-const DULL = {
+export const DULL = {
   transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor,
   blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
 }

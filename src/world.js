@@ -109,6 +109,10 @@ export const caveRing = (along, radius, angle, out = new Vector3()) => out.set(
   cave.mouth.y + Math.sin(angle) * radius,
   CAVE.z + CAVE.dz * along + CAVE.dx * Math.cos(angle) * radius,
 )
+// Crystals that light it: how far in, the angle around its axis, which of their colours and, off the wall, how far from the axis.
+// At the end a machine stands under a crack.
+export const gems = [[3.2, -0.12, 0], [6.8, 2.95, 1], [9.8, 0.05, 2], [12.8, 3.2, 0], [14.6, 1.0, 3], [17.2, 3.05, 1], [20.4, -0.2, 3], [24.6, -1.8, 0, 0.7]]
+export const MACHINE = caveRing(21, 2.6, 0).setY(cave.mouth.y - 0.6)
 
 export const colliders = []
 for (let along = 1; along <= CAVE.length; along += 2.8) {
@@ -207,6 +211,18 @@ export const DEN = (() => {
   const m = mounds.reduce((a, b) => (Math.hypot(b.x + 15 * WIDE, b.z - 54 * WIDE) < Math.hypot(a.x + 15 * WIDE, a.z - 54 * WIDE) ? b : a))
   return new Vector3(m.x, floor(m.x, m.z), m.z)
 })()
+// Where the morays live, each in a rock with a hole: at the foot of a mound, as near as the ground is level enough not to fill the hole.
+// yaw: which way it opens.
+export const BURROWS = []
+for (let i = 14, rocks = mounds.filter((k) => Math.hypot(k.x - DEN.x, k.z - DEN.z) > 5); BURROWS.length < 12; i++) {
+  const k = rocks[(i * 5 + 2) % rocks.length], dx = Math.cos(i * 2.4), dz = Math.sin(i * 2.4)
+  for (let d = k.r * 0.95; d < k.r * 1.6; d += 0.25) {
+    const x = k.x + dx * d, z = k.z + dz * d, y = floor(x, z)
+    if (floor(x - dx * 1.2, z - dz * 1.2) - y > 0.5 || Math.abs(floor(x - dz, z + dx) - floor(x + dz, z - dx)) > 0.55 || Math.abs(x - pathX(z)) < 4) continue
+    BURROWS.push({ at: new Vector3(x, y, z), yaw: Math.atan2(dx, dz) })
+    break
+  }
+}
 
 // Hidden things, away from the route. x and z of each.
 export const SECRETS = { pearl: [52, 158], statue: [-26, 18], okuyama: [-27, 189] }

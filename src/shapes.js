@@ -1,7 +1,7 @@
 import { BoxGeometry, BufferGeometry, CatmullRomCurve3, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry, MathUtils, Path, Shape, SphereGeometry, Vector2, Vector3 } from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
-const { lerp } = MathUtils
+const { lerp, smoothstep } = MathUtils
 
 // Geometry helpers. Every piece carries aGrow: 0 at the root, 1 at the tip.
 export function build(pos, grow, index) {
@@ -53,6 +53,8 @@ export const lathe = (points, segments = 14) =>
 
 export const V = (x, y, z) => new Vector3(x, y, z)
 export const curve = (points, n) => new CatmullRomCurve3(points.map((p) => V(...p))).getPoints(n)
+// A line through heights that are evenly spaced from 0 to 1.
+export const line = (...h) => (u) => { const k = u * (h.length - 1), i = Math.min(h.length - 2, Math.floor(k)); return lerp(h[i], h[i + 1], smoothstep(k - i, 0, 1)) }
 // A wheel with teeth, flat in x and y, with a tooth at angle 0. holes: how many openings between its spokes.
 export function cog(teeth, out, root, depth, holes = 0, cut = 0) {
   const shape = new Shape(), at = (a, r) => [Math.cos(a) * r, Math.sin(a) * r], full = Math.PI * 2
