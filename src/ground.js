@@ -4,7 +4,7 @@ import {
   SplineCurve, TorusGeometry, Vector2, Vector3,
 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { bed, BED, cover, FOOT, SAND, stamp, survey, TURF } from './bed.js'
+import { bed, BED, cover, FOOT, NEAR, SAND, stamp, survey, TURF } from './bed.js'
 import { flat, ground, view } from './crowds.js'
 import { gouache, SOFT, tones } from './gouache.js'
 import { withGrow } from './shapes.js'
@@ -135,7 +135,7 @@ export function darkenFeet(garden) {
 
 // Half the width of the fine sheet, and what is allowed to show it. Wider or finer costs more than it shows: tiny triangles are
 // the slowest thing there is to smooth.
-const NEAR = 10, sheet = { mesh: null, allowed: true }
+const sheet = { mesh: null, allowed: true }
 export function sand() {
   survey()
   const g = new PlaneGeometry(SAND.x * 2, SAND.z1 - SAND.z0, SAND.x * 2, SAND.z1 - SAND.z0).rotateX(-Math.PI / 2).translate(0, 0, (SAND.z0 + SAND.z1) / 2)
@@ -190,15 +190,12 @@ export function sand() {
       col = mix(col, col * vec3(0.5, 0.5, 0.62), (1.0 - edge(0.65 + gap * 0.05, d)) * exp(-gap * 0.13) * 0.8);
     `,
   })
-  // Displacement mapping: around the lens a finer sheet is lifted point by point by the relief, and flat again where it ends.
+  // Displacement mapping: around the lens a finer sheet is lifted point by point by the relief, see groundAt() in bed.js.
   const close = new PlaneGeometry(NEAR * 2, NEAR * 2, NEAR * 8, NEAR * 8).rotateX(-Math.PI / 2)
   close.deleteAttribute('uv')
   sheet.mesh = Object.assign(new Mesh(close, look(/* glsl */ `
     p.xz += uFine.xy;
-    vec4 lies = bedAt(p.xz);
-    p.y = lies.r;
-    vec4 relief = textureLod(uRelief, tileAt(p), 2.5);
-    p.y += mix((relief.r - 0.7) * 0.14, (relief.g - 0.85) * 0.7, smoothstep(0.3, 0.46, lies.g)) * smoothstep(${NEAR - 1.5}, 5.0, distance(p, cameraPosition));
+    p.y = groundAt(p.xz);
     vec2 k = vec2(1.0, 0.0);
     n = normalize(vec3(bedAt(p.xz - k.xy).r - bedAt(p.xz + k.xy).r, 2.0, bedAt(p.xz - k.yx).r - bedAt(p.xz + k.yx).r));
   `)), { frustumCulled: false, renderOrder: 0.9, userData: { noShade: true } })

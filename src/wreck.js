@@ -1,5 +1,5 @@
 // What people made and lost down here: the ship, the bottles, the keys and the relic in the cave. The name and the chests have files of their own.
-import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MathUtils, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three'
+import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MathUtils, Quaternion, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { prow, RAM } from './anatomy.js'
 import { createCarvings } from './carvings.js'
@@ -13,7 +13,7 @@ import { createMurals } from './murals.js'
 import { createFlat, createHeart, createPlanets } from './relics.js'
 import { build, lathe, piece as part, sweep } from './shapes.js'
 import { ease } from './swim.js'
-import { arches, cave, colliders, DEN, floor, inShip, MACHINE, NAME_Z, NOTES, random, SHIP, ship } from './world.js'
+import { arches, cave, colliders, DEN, floor, inShip, MACHINE, NAME_Z, NOTES, random, SHIP, ship, steep } from './world.js'
 
 const { lerp } = MathUtils
 const rand = random(43)
@@ -261,31 +261,41 @@ function createShip() {
     parts.push(part(3, at(box(s, s, s))))
     for (const k of [-1, 1]) for (const j of [-1, 1]) parts.push(part(3, at(box(s * 1.08, s * 0.14, s * 0.14, 0, k * s * 0.47, j * s * 0.47))), part(3, at(box(s * 0.14, s * 1.08, s * 0.14, k * s * 0.47, 0, j * s * 0.47))))
   }
-  barrel(4.7, 0.5, -7.2); barrel(4.6, 0.5, -5.9); crate(4.5, 0.4, -2.2, 0.9, 0.3); barrel(-4.7, 0.5, 5.9); crate(-4.5, 0.4, 0.3, 1, -0.2); crate(-4.5, 1.25, 0.35, 0.65, 0.4)
-  barrel(4.2, 0.5, 8.3); crate(-4, 0.4, 13.6, 0.9, 0.2); barrel(-4.6, 6.95, 2.1); barrel(-4.4, 6.85, 3.4, 1.57); crate(4.5, 6.85, 0.1, 0.9, 0.5)
-  // Lost on the sand around the hull.
-  barrel(9.6, 0.25, -6, 1.2); barrel(10.8, 0.1, -3.6, 1.45); crate(8.8, 0.2, -9.6, 1.1, 0.7); crate(-9.4, 0.25, 4.6, 1.2, 0.4); barrel(-10.4, 0.2, 2.6, 1.35)
+  barrel(-4.6, 6.95, 2.1); barrel(-4.4, 6.85, 3.4, 1.57); crate(4.5, 6.85, 0.1, 0.9, 0.5)
+  // The rest stands in the sand, the last five things around the hull. The ship lists and the sand does not: how high it lies, seen from the ship.
+  const sandy = (x, z) => { const p = inShip(x, 0, z); return floor(p.x, p.z) - p.y }
+  for (const [put, x, up, z, ...how] of [
+    [barrel, 4.7, 0.5, -7.2], [barrel, 4.6, 0.5, -5.9], [crate, 4.5, 0.4, -2.2, 0.9, 0.3], [barrel, -4.7, 0.5, 5.9], [crate, -4.5, 0.4, 0.3, 1, -0.2], [crate, -4.5, 1.25, 0.35, 0.65, 0.4], [barrel, 4.2, 0.5, 8.3], [crate, -4, 0.4, 13.6, 0.9, 0.2],
+    [barrel, 9.6, 0.25, -6, 1.2], [barrel, 10.8, 0.1, -3.6, 1.45], [crate, 8.8, 0.2, -9.6, 1.1, 0.7], [crate, -9.4, 0.25, 4.6, 1.2, 0.4], [barrel, -10.4, 0.2, 2.6, 1.35],
+  ]) put(x, up + sandy(x, z), z, ...how)
   for (let i = 0; i < 15; i++) {
     const s = i % 2 ? 1 : -1, x = s * range(7.4, 12.5), z = range(-9, 15), a = rand() * 3.1, l = range(1, 2.3)
-    parts.push(part(3, box(l * 2, 0.12, 0.42).rotateZ(range(-0.12, 0.12)).rotateY(a).translate(x, range(-0.05, 0.12), z)))
+    const [low, high] = [-l, l].map((k) => sandy(x + Math.cos(a) * k, z - Math.sin(a) * k))
+    parts.push(part(3, box(l * 2, 0.12, 0.42).rotateZ(range(-0.12, 0.12) + Math.atan2(high - low, l * 2)).rotateY(a).translate(x, (low + high) / 2 + range(-0.05, 0.12) * 0.4 - 0.04, z)))
   }
   // Anchor, half swallowed, with its chain back to the hull.
-  const lost = (g) => g.rotateZ(0.5).rotateY(0.6).translate(-9.6, 1.1, -6)
+  const lost = (g) => g.rotateZ(0.5).rotateY(0.6).translate(-9.6, 1.1 + sandy(-9.6, -6), -6)
   parts.push(part(7, lost(beam([V(0, -1.4, 0), V(0, 1.7, 0)], 0.15, 8))), part(7, lost(new TorusGeometry(0.32, 0.08, 7, 18).translate(0, 2, 0))), part(3, lost(box(2.1, 0.22, 0.22, 0, 1.25, 0))))
   parts.push(part(7, lost(beam(Array.from({ length: 9 }, (_, i) => V(Math.cos(Math.PI * (1.1 + i * 0.1)) * 1.35, -0.2 + Math.sin(Math.PI * (1.1 + i * 0.1)) * 1.25, 0)), 0.14, 7))))
-  for (let i = 0; i < 17; i++) {
-    const t = i / 16, link = new TorusGeometry(0.17, 0.05, 5, 12).scale(1.35, 1, 1)
+  // It falls from the ring to the sand, lies there and climbs to the port.
+  const chain = new CatmullRomCurve3([V(-10.4, 2.5 + sandy(-9.6, -6), -5.45), ...Array.from({ length: 17 }, (_, i) => {
+    const t = i / 16, x = lerp(-10.2, -5.9, t), z = lerp(-5.2, -7.6, t) + Math.sin(t * 7) * 0.45
+    return V(x, lerp(0.1 + sandy(x, z), 3.56, t ** 5), z)
+  })]), links = Math.round(chain.getLength() / 0.42)
+  for (let i = 0; i <= links; i++) {
+    const link = new TorusGeometry(0.17, 0.05, 5, 12).scale(1.35, 1, 1)
     if (i % 2) link.rotateX(Math.PI / 2)
-    parts.push(part(7, link.translate(lerp(-10.2, -5.9, t), 0.16 + 3.4 * t ** 5, lerp(-5.2, -7.6, t) + Math.sin(t * 7) * 0.45)))
+    parts.push(part(7, link.applyQuaternion(new Quaternion().setFromUnitVectors(V(1, 0, 0), chain.getTangentAt(i / links))).translate(...chain.getPointAt(i / links))))
   }
-  // Lanterns.
+  // Lanterns. Two hang in a hatch, from a bar across it.
+  for (const [x, z] of ship.hatches) parts.push(part(3, beam([V(x - ship.hatch, height(z), z), V(x + ship.hatch, height(z), z)], 0.07, 6)))
   for (const [x, y, z] of [[-2.2, 4.6, -5], [2.2, 4.6, 3], [0, 6.4, 10.6]]) {
     parts.push(part(3, beam([V(x, height(z), z), V(x, y + 0.4, z)], 0.04, 5)), part(6, new SphereGeometry(0.3, 14, 10).translate(x, y, z)))
     parts.push(part(3, new CylinderGeometry(0.12, 0.38, 0.22, 10).translate(x, y + 0.33, z)))
   }
   // Tables for the three projects.
   for (const [x, z] of CABINS) {
-    parts.push(part(3, new CylinderGeometry(0.62, 0.62, 1.1, 14).translate(x, 0.45, z)), part(3, new CylinderGeometry(0.72, 0.72, 0.1, 14).translate(x, 0.75, z)))
+    parts.push(part(3, new CylinderGeometry(0.62, 0.62, 1.4, 14).translate(x, 0.3, z)), part(3, new CylinderGeometry(0.72, 0.72, 0.1, 14).translate(x, 0.75, z)))
     colliders.push({ c: inShip(x, 1.4, z), r: 1, small: true, ship: true })
   }
   const mesh = new Mesh(mergeGeometries(parts), wood(mouth, 1))
@@ -378,7 +388,8 @@ export function createWreck() {
   const put = (id, kind, x, z, size, label, onMap) => {
     const box = chest(size)
     box.mesh.position.copy(onFloor(x, z, -0.08))
-    box.mesh.rotation.y = x * 0.03
+    box.mesh.quaternion.setFromUnitVectors(V(0, 1, 0), steep(x, z, 0.8 * size))
+    box.mesh.rotateY(x * 0.03)
     group.add(box.mesh)
     chests.push({ ...box, id })
     colliders.push({ c: onFloor(x, z, 0.5 * size), r: 0.75 * size, small: true })

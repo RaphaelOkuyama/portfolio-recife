@@ -1,11 +1,11 @@
 // Gives everything that grows or lies in the bay its place.
 import { Box3, FrontSide, Group, IcosahedronGeometry, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, Vector3 } from 'three'
-import { publish, stamp, TURF } from './bed.js'
+import { drawn, publish, stamp, TURF } from './bed.js'
 import { createCave, lip as caveLip } from './cave.js'
 import { CORALS } from './corals.js'
 import { afar, coarse, FAR, ground, plant, SMALL, view } from './crowds.js'
 import { arch, burrow, darkenFeet, lawn, sand, stone, weathered } from './ground.js'
-import { ledges } from './name.js'
+import { ledges, row } from './name.js'
 import { among, KINDS, late, lumpy, rand, range, UP } from './species.js'
 import {
   arches, BONES, BURROWS, cave, caveDark, chimneys, colliders, current, DEN, edge, EDGE, floor, inShip, mounds, NAME_Z, NOTES, pathX, random, rockiness, SECRETS,
@@ -58,6 +58,15 @@ function covers(g) {
   for (let i = 0; i < p.count; i++) if (p.getY(i) < 3.3) r = Math.max(r, Math.hypot(p.getX(i) - c.x, p.getZ(i) - c.z))
   return [[c.x, c.y, c.z, r]]
 }
+// What of a shape must stand in the ground: of its lowest points, the outermost in each of eight directions.
+function foot(g) {
+  const p = g.attributes.position, low = Math.min(0, new Box3().setFromBufferAttribute(p).min.y + 0.05), ends = [], far = []
+  for (let i = 0; i < p.count; i++) if (p.getY(i) < low) {
+    const x = p.getX(i), z = p.getZ(i), k = Math.floor((Math.atan2(z, x) / Math.PI + 1) * 4) % 8, r = Math.hypot(x, z)
+    if (!(far[k] >= r)) { far[k] = r; ends[k] = new Vector3().fromBufferAttribute(p, i) }
+  }
+  return ends.filter(Boolean)
+}
 // Ground already given away, by square, so a new plant only looks at its neighbours.
 function claims() {
   const SIDE = 2.5, squares = new Map(), low = (v) => Math.floor(v / SIDE)
@@ -89,9 +98,13 @@ let garden = []
 // What grows around the mouth of the cave, and how many. Few of the heavy ones: all of them are near the lens at once.
 const MOUTH = Object.entries({ lace: 5, fan: 6, torch: 5, hammer: 3, sun: 5, anemone: 1, firework: 5, cloud: 6, carnation: 12, whips: 6, sponges: 8, folds: 12, zoas: 12, button: 12, mushroom: 13, crust: 30 })
 function scatter(group) {
-  const at = new Vector3(), q = new Quaternion(), tilt = new Quaternion(), normal = new Vector3(), m = new Matrix4(), scale = new Vector3(), spot = new Vector3(), aboard = ship.frame.clone().invert()
-  const kinds = { ...KINDS, ...CORALS }, shapes = {}, prints = {}, planted = {}, spots = []
-  for (const [name, kind] of Object.entries(kinds)) { shapes[name] = kind.make(); prints[name] = covers(shapes[name]); planted[name] = [] }
+  const at = new Vector3(), q = new Quaternion(), tilt = new Quaternion(), normal = new Vector3(), slope = new Vector3(), m = new Matrix4(), scale = new Vector3(), spot = new Vector3(), aboard = ship.frame.clone().invert()
+  const kinds = { ...KINDS, ...CORALS }, shapes = {}, prints = {}, body = {}, feet = {}, planted = {}, spots = []
+  for (const [name, kind] of Object.entries(kinds)) {
+    shapes[name] = kind.make(); prints[name] = covers(shapes[name]); feet[name] = foot(shapes[name]); planted[name] = []
+    const { min, max } = new Box3().setFromBufferAttribute(shapes[name].attributes.position)
+    body[name] = { tall: max.y - min.y, wide: prints[name][0][3] }
+  }
   // Blades of grass may lean on their neighbours.
   prints.grass[0][3] *= 0.5
   // First everyone says where it would like to grow. may: which other places would do.
@@ -143,11 +156,12 @@ function scatter(group) {
     }
   }
   // The name is overgrown: on the shoulders of its letters, in their hollows and at their feet, never so tall that it hides the word.
+  // What grows before a letter keeps clear of its face, or its tips would come out of the marble.
   const SMALL_ONES = ['cloud', 'anemone', 'crust', 'staghorn', 'sponges', 'lantern', 'brain', 'whips', 'bush', 'worms']
   for (let i = 0; i < 150; i++) {
     const name = SMALL_ONES[i % SMALL_ONES.length], s = among(0.32, 0.72), p = ledges[Math.floor(late() * ledges.length)]
     if (i % 3) ask(name, 0, 0, s, null, late() * 6.28, { on: p })
-    else ask(name, p.x + among(-1, 1), p.z + among(-2.6, 2.6), s * 0.8, (x, z) => Math.abs(z - p.z) > 1.3 && Math.abs(z - p.z) < 3, late() * 6.28)
+    else ask(name, p.x + among(-1, 1), p.z + among(-2.6, 2.6), s * 0.8, (x, z) => Math.abs(z - p.z) > 1.3 && Math.abs(z - p.z) < 3 && Math.abs(row(x) - z - 1.55) > 0.6, late() * 6.28)
   }
 
   // Of a dozen places, the one farthest from anything already growing.
@@ -221,12 +235,29 @@ function scatter(group) {
     }
     return null
   }
+  // How far the foot of the last one hangs over the ground, or, if it is less than nothing, how deep it stands.
+  const hangs = (name) => Math.max(...feet[name].map((p) => at.copy(p).applyMatrix4(m).y - drawn(at.x, at.z)))
   for (const wish of wishes.sort((a, b) => size(b) - size(a))) {
-    const { name, first, may } = wish, kind = kinds[name], least = kind.size[0] * 0.75
+    const { name, first, may, turn } = wish, kind = kinds[name], least = kind.size[0] * 0.75
     let { s } = wish, ground = settle(wish, s)
     while (!ground && s > least) ground = settle(wish, s = Math.max(least, s * 0.72))
     if (!ground) continue
     if (name !== 'grass') ground.forEach(take)
+    // On a slope one side of a wide plant would hang in the air and the other lie in the ground: it leans all the way instead. Then each
+    // goes as deep as it still has to, for near the lens the relief of the ground dips a little, see groundAt() in bed.js. What is flat
+    // goes no deeper than that, or it would be gone.
+    if (may) {
+      const { tall, wide } = body[name], deep = Math.min(0.08, tall * s * 0.2)
+      if (tall < wide * 1.2) {
+        const { x, z } = spot, r = Math.max(0.5, wide * s * 0.7)
+        slope.set(drawn(x - r, z) - drawn(x + r, z), 2 * r, drawn(x, z - r) - drawn(x, z + r)).normalize()
+        m.compose(spot, q.setFromAxisAngle(UP, turn).premultiply(tilt.setFromUnitVectors(UP, slope)), scale)
+      }
+      const more = hangs(name) + deep
+      // Over the brink there is no ground to stand in.
+      if (more > 0.7) continue
+      if (more > 0 || tall < wide * 0.9) m.setPosition(spot.setY(spot.y - more))
+    }
     planted[name].push(m.clone())
     if (first) garden.push({ at: spot.clone(), s })
     if (LAWN.includes(name)) stamp(TURF, spot, 2.6, (a, _, b) => 1 - smoothstep(Math.hypot(a - spot.x, b - spot.z), 0.4, 2.6))

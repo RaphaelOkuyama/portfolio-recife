@@ -368,3 +368,15 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Grama (`lawn` em `src/ground.js`): só os tufos que crescem e estão à vista vão para a placa.
 - Abertura: os shaders da primeira tela começam a ser montados antes de o recife ser feito (`prepare` em `src/light.js`, `afloat` em `src/main.js`).
 - Tentado e desfeito: desenhar antes só a forma do chão, como no navio. Na Radeon integrada, uma imagem em cada 230 saía com lascas pretas.
+
+## Tudo assentado no chão
+
+- De perto, a rocha descia até 0,48 por causa do relevo, e o que crescia nela ficava no ar. O relevo ficou mais raso (`groundAt` em `src/bed.js`): de 0,09 para baixo a 0,07 para cima.
+- `floor` em `src/world.js` é a altura calculada. A desenhada é mais baixa nas cristas, e `drawn` em `src/bed.js` diz qual é. Quem planta usa `drawn`.
+- Plantas (`hangs` em `src/reef.js`): as largas se inclinam com o chão, as altas entram mais fundo e as chatas o acompanham. Antes, de perto, metade ou mais das plantas de sete espécies tinha um lado no ar, até 1 unidade; agora nenhuma passa de 0,2. Um teste confere todas.
+- Bichos que andam (`walk` em `src/bed.js`): o corpo inteiro sobe, desce e se inclina com o chão de onde está, e não com o da casa dele.
+- O que se deita no chão usa a inclinação dele (`steep` em `src/world.js`): baús, pedaços do templo, moradores do fundo.
+- Navio (`src/wreck.js`): a carga espalhada seguia o casco tombado, com um lado no ar e o outro debaixo da areia. `sandy` dá a altura da areia vista do navio. A âncora e a corrente aparecem inteiras, e as lanternas das escotilhas pendem de uma barra.
+- Proa: desceu 0,2, até encostar na areia. O musgo segue a posição no mundo: com 0,3 ele cobria o bronze do canhão.
+- Ossada: cada vértebra alcança a seguinte. Letras: nenhum coral nasce dentro delas (`row` em `src/name.js`).
+- Flutuam de propósito: garrafas, chaves, achados e as peças dos projetos sobre as mesas.

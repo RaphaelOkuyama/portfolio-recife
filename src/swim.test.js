@@ -10,7 +10,7 @@ import { CORALS } from './corals.js'
 import { createReef } from './reef.js'
 import { coarse, cullPlants, known, view } from './crowds.js'
 import { fold } from './fold.js'
-import { cover, FOOT, SAND } from './bed.js'
+import { cover, drawn, FOOT, SAND } from './bed.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createAnimals } from './animals.js'
 import { createFauna } from './fauna.js'
@@ -541,6 +541,31 @@ test('no coral stands on another', () => {
   assert.deepEqual([...shared].filter(([, n]) => n > 1), [])
 })
 
+test('what grows on the ground has its foot in it and its head out of it', () => {
+  const m = new Matrix4(), p = new Vector3()
+  let id = 0
+  for (const mesh of reef.children) {
+    if (!mesh.isInstancedMesh || mesh.name.endsWith('far')) continue
+    const at = mesh.geometry.attributes.position, step = Math.ceil(at.count / 200), foot = [], body = []
+    mesh.geometry.computeBoundingBox()
+    for (let k = 0; k < at.count; k++) {
+      if (at.getY(k) < mesh.geometry.boundingBox.min.y + 0.03) foot.push(k)
+      if (k % step === 0) body.push(k)
+    }
+    const above = (k) => { p.fromBufferAttribute(at, k).applyMatrix4(m); return p.y - drawn(p.x, p.z) }
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m)
+      // Others grow on the ship, on the letters and around the mouth of the cave.
+      if (p.setFromMatrixPosition(m).distanceTo(cave.mouth) < 11 || p.y > floor(p.x, p.z) + 0.8) continue
+      id++
+      const hangs = Math.max(...foot.map(above)), rises = Math.max(...body.map(above))
+      assert.ok(hangs < 0.12, `${mesh.name} ${i} hangs ${hangs.toFixed(2)} over the ground`)
+      assert.ok(rises > 0.02, `${mesh.name} ${i} is ${(-rises).toFixed(2)} under the ground`)
+    }
+  }
+  assert.ok(id > 2500, `only ${id} plants`)
+})
+
 test('distant corals keep their size with far fewer triangles', () => {
   for (const [name, cell] of [['staghorn', 0.2], ['anemone', 0.2], ['pillars', 0.24]]) {
     const g = reef.getObjectByName(name).geometry, light = coarse(g, cell)
@@ -590,7 +615,7 @@ test('the twelve corals grow from the start of the path to the ship, clear of wh
     const spots = Array.from({ length: mesh.count }, (_, i) => { mesh.getMatrixAt(i, m); return [new Vector3().setFromMatrixPosition(m), m.getMaxScaleOnAxis()] })
     assert.ok(spots.length >= 20 && spots.some(([p]) => p.z < 24) && spots.some(([p]) => p.y > floor(p.x, p.z) + 1.5), `${name}: ${spots.length}, too few, none at the start or none on the ship`)
     for (const [p, s] of spots) {
-      assert.ok(edge(p.x, p.z) < 1 && s < size[1] + 1e-6 && p.y > floor(p.x, p.z) - 0.1, `${name} stands outside the bay or in the ground`)
+      assert.ok(edge(p.x, p.z) < 1 && s < size[1] + 1e-6, `${name} stands outside the bay`)
       for (const { id, pos } of places) assert.ok(pos.distanceTo(p) > s + 0.5, `${name} covers ${id}`)
     }
     light.computeBoundingSphere()

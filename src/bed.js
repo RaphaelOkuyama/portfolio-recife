@@ -4,12 +4,14 @@ import { DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinear
 import { painter, pass } from './light.js'
 import { EDGE, floor, rockiness } from './world.js'
 
-const { smoothstep } = MathUtils
+const { clamp, smoothstep } = MathUtils
 
 // The sheet of sand, with one grid point per unit.
 export const SAND = { x: 114, z0: -82, z1: 274 }
 const W = SAND.x * 2 + 1, H = SAND.z1 - SAND.z0 + 1
 export const TURF = 2, FOOT = 3
+// How far the fine sheet reaches around the lens.
+export const NEAR = 10
 
 // Height, rock, turf and the shade at the foot of things, for every grid point.
 export const cover = new Float32Array(W * H * 4)
@@ -29,6 +31,12 @@ export function survey() {
     cover[i * 4 + TURF] = skirt * 0.8
     cover[i * 4 + FOOT] = 0
   }
+}
+// How high the ground is drawn: the sheet lies straight between the points of its grid, so on a crest or a brink it is lower than floor() says.
+export function drawn(x, z) {
+  const i = clamp(Math.floor(x) + SAND.x, 0, W - 2), j = clamp(Math.floor(z) - SAND.z0, 0, H - 2), u = x + SAND.x - i, v = z - SAND.z0 - j
+  const at = (a, b) => cover[((j + b) * W + i + a) * 4], a = at(0, 1), b = at(1, 0), c = u + v < 1 ? at(0, 0) : at(1, 1)
+  return u + v < 1 ? c + (b - c) * u + (a - c) * v : c + (a - c) * (1 - u) + (b - c) * (1 - v)
 }
 // Raises one of the covers around a spot, as much as much(x, y, z) says.
 export function stamp(kind, at, reach, much) {
@@ -55,6 +63,29 @@ export const BED = /* glsl */ `
     if (out1 > 1.04) at += normalize(o / vec2(${EDGE.rx.toFixed(1)}, ${EDGE.rz.toFixed(1)})) * smoothstep(1.04, 1.09, out1) * (4.0 - 25.0 * smoothstep(58.5, 195.0, p.z) - p.y);
     // Bent a little, so that nobody sees it repeat.
     return at / 12.0 + 0.11 * vec2(sin(at.y * 0.19 + 2.0 * sin(at.x * 0.07)), sin(at.x * 0.23 + 3.0 * sin(at.y * 0.05)));
+  }
+  // How high the ground is drawn. On the fine sheet the relief lifts it point by point, and it is flat again where that sheet ends. Never
+  // far from what floor() says, or whatever stands there would hang in the air once the lens comes near.
+  float groundAt(vec2 at) {
+    vec4 lies = bedAt(at);
+    vec3 p = vec3(at.x, lies.r, at.y);
+    float lifted = uFine.z * smoothstep(${NEAR - 1.5}, 5.0, distance(p, cameraPosition));
+    if (lifted > 0.0) {
+      vec4 relief = textureLod(uRelief, tileAt(p), 2.5);
+      p.y += mix((relief.r - 0.7) * 0.14, (relief.g - 0.6) * 0.2, smoothstep(0.3, 0.46, lies.g)) * lifted;
+    }
+    return p.y;
+  }
+`
+// For animals that walk. One that has gone as far as to from its home stands on the ground there and leans with it, and not with the
+// slope of its home: how much higher the ground is under its feet, in front, behind and on both sides.
+export const WALK = /* glsl */ `
+  float higher(vec2 at) { vec3 under = (instanceMatrix * vec4(at.x, 0.0, at.y, 1.0)).xyz; return groundAt(under.xz) - under.y; }
+  vec3 walk(vec3 p, vec2 to) {
+    vec2 r = vec2(0.35, 0.0);
+    vec4 d = vec4(higher(to + r), higher(to - r), higher(to + r.yx), higher(to - r.yx));
+    float rise = dot(d, vec4(0.25)) + dot(vec2(d.x - d.y, d.z - d.w), p.xz - to) / 0.7;
+    return p + vec3(instanceMatrix[0].y, instanceMatrix[1].y, instanceMatrix[2].y) * rise / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz);
   }
 `
 
