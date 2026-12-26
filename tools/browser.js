@@ -105,7 +105,7 @@ test('without a graphics card the reef gives way to the page with every project'
 })
 
 test('an address that does not exist leads back', async () => {
-  const { page, errors, leave } = await visit('/404.html')
+  const { page, errors, leave } = await visit('/nada/aqui')
   await page.getByRole('heading', { name: 'fora do mapa' }).waitFor()
   assert.equal(await page.getByRole('link', { name: 'Voltar ao recife' }).getAttribute('href'), '/')
   await page.getByRole('link', { name: 'Ver projetos' }).click()
