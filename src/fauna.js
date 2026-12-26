@@ -2,12 +2,13 @@
 // and nothing per frame on the processor. aPart: 0 body, 1 fins, 2 legs or arms, 3 eye, 4 second colour, 5 ink.
 import { CatmullRomCurve3, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, QuadraticBezierCurve3, Quaternion, SphereGeometry, TorusGeometry, Vector3, Vector4 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { BED, bed, WALK } from './bed.js'
 import { celled, FISHY, gouache, shared, tones } from './gouache.js'
 import { ball, both, build, leaf, part, sweep, V, withGrow } from './shapes.js'
 import { barracuda, clown, dress, eagle, glimmer, hermit, lion, mandarin, napoleon, parrot, puffer, squid, sunfish } from './shoal.js'
 import { angleDiff } from './swim.js'
 import { thin, wear } from './crowds.js'
-import { BURROWS, caveRing, DEN, floor, mounds, pathX, random, STATION, SURFACE, tour, WIDE } from './world.js'
+import { BURROWS, caveRing, DEN, floor, mounds, pathX, random, STATION, steep, SURFACE, tour, WIDE } from './world.js'
 
 const { clamp, lerp } = MathUtils
 const UP = V(0, 1, 0), SIDE = V(1, 0, 0)
@@ -211,9 +212,10 @@ const cleaner = () => shrimp().scale(0.52, 0.52, 0.52)
 // flat: what does the pushing. 0 tail sideways, 1 tail up and down, 2 wings, 3 tall fins sculling together, 4 a jet.
 // How each one lives. ways: 0 circles over its home, 1 stays and watches, 2 creeps, 3 leaps from the surface, 4 crosses in a group.
 // skin: a number for the paints below, a name for those of shoal.js, whose fins ripple and row ray by ray. rows: see there.
-const material = ({ colors: [a, b, c], skin, way = 0, beat = 6, bend = 0.1, shy = 2, flat = 0, sink = 0, fine = typeof skin === 'string' && dress(skin), fins = fine ? 0.4 : 0.25, rows = way || flat ? 0 : 24 }) => gouache({
-  uniforms: { ...(fine && celled), uA: tones(a), uB: tones(b), uC: tones(c ?? 'foam'), uSkin: { value: fine ? fine.own : skin }, uRows: { value: rows }, uLife: { value: new Vector4(way, beat, bend, shy) }, uFlat: { value: flat }, uFins: { value: fins }, uSink: { value: sink } },
-  vertexHead: 'attribute float aPart; attribute vec4 aPath; varying float vRaw; uniform vec4 uLife; uniform float uFlat, uFins, uSink;',
+// walks: its feet follow the ground.
+const material = ({ colors: [a, b, c], skin, way = 0, beat = 6, bend = 0.1, shy = 2, flat = 0, sink = 0, walks = false, fine = typeof skin === 'string' && dress(skin), fins = fine ? 0.4 : 0.25, rows = way || flat ? 0 : 24 }) => gouache({
+  uniforms: { ...bed, ...(fine && celled), uA: tones(a), uB: tones(b), uC: tones(c ?? 'foam'), uSkin: { value: fine ? fine.own : skin }, uRows: { value: rows }, uLife: { value: new Vector4(way, beat, bend, shy) }, uFlat: { value: flat }, uFins: { value: fins }, uSink: { value: sink }, uWalks: { value: walks } },
+  vertexHead: `attribute float aPart; attribute vec4 aPath; varying float vRaw; uniform vec4 uLife; uniform float uFlat, uFins, uSink; uniform bool uWalks; ${BED} ${WALK}`,
   move: /* glsl */ `
     vRaw = aPart;
     float kind = floor(aPart + 0.5);
@@ -246,6 +248,7 @@ const material = ({ colors: [a, b, c], skin, way = 0, beat = 6, bend = 0.1, shy 
     }
     if (kind == 2.0) p.y += max(0.0, sin(uTime * 9.0 + position.z * 40.0 + sign(position.x))) * 0.03${fine ? ' * aGrow' : ''};
     vec3 shift = vec3(0.0);
+    vec2 to = vec2(0.0);
     if (uLife.x < 0.5) {
       float turn = uTime * aPath.y / max(aPath.x, 0.4) + own, way = sign(aPath.y);
       vec3 at = vec3(cos(turn), 0.0, sin(turn)) * aPath.x * (1.0 - 0.6 * sleep) + vec3(0.0, sin(uTime * 0.6 + own) * aPath.z * (1.0 - 0.8 * sleep) - uSink * sleep, 0.0);
@@ -264,7 +267,8 @@ const material = ({ colors: [a, b, c], skin, way = 0, beat = 6, bend = 0.1, shy 
       p.z += sin(uTime * 0.7 + own) * 0.06 * aPath.x;
     } else if (uLife.x < 2.5) {
       p.y += sin(uTime * uLife.y + position.z * 9.0 + own) * uLife.z * 0.3 * position.y;
-      p.z += sin(uTime * 0.13 * aPath.y + own) * aPath.x;
+      to.y = sin(uTime * 0.13 * aPath.y + own) * aPath.x;
+      p.z += to.y;
     } else if (uLife.x < 3.5) {
       // Runs under the surface, takes off, glides and falls back, over and over.
       float k = fract(uTime * 0.09 + aPath.w), air = max(0.0, sin((k - 0.45) * 5.7) * step(0.45, k));
@@ -280,6 +284,7 @@ const material = ({ colors: [a, b, c], skin, way = 0, beat = 6, bend = 0.1, shy 
     }
     if (uLife.x == 0.0) p += shift / size;
     else if (uLife.x == 3.0) p += shift / size;
+    if (uWalks) p = walk(p, to);
   `,
   head: fine ? fine.head : `${FISHY} ${COAT} varying float vRaw; uniform vec3 uA[3], uB[3], uC[3]; uniform int uSkin;`,
   paint: fine ? fine.paint : /* glsl */ `
@@ -412,23 +417,24 @@ function clearing(x, z, r, lift, speed, rise, own) {
   return { pos: V(x, Math.min(top + lift, SURFACE - 2), z), path: [r, speed, rise, own] }
 }
 const patrol = (list, lift, speed) => (i) => { const [x, z, r] = list[i % list.length]; return clearing(x * WIDE, z * WIDE, r * WIDE, lift, speed * (i % 2 ? -1 : 1), 0.7, rand()) }
-const onFloor = (ring, path = [0, 0, 0, 0], lean = 1) => () => {
+// Leans with the slope, looking that way.
+const leaning = (x, z, yaw, lean = 1) => new Quaternion().setFromUnitVectors(UP, steep(x, z, 0.4).lerp(UP, 1 - lean).normalize()).multiply(level(yaw))
+const onFloor = (ring, path = [0, 0, 0, 0], lean = 1, up = 0) => () => {
   let x, z
   do { const k = rock(), a = rand() * 6.28, d = k.r * range(...ring); x = k.x + Math.cos(a) * d; z = k.z + Math.sin(a) * d } while (Math.hypot(x - DEN.x, z - DEN.z) < 5.4 || Math.hypot(x, z) < 6)
-  const up = V(floor(x - 0.4, z) - floor(x + 0.4, z), 0.8, floor(x, z - 0.4) - floor(x, z + 0.4)).normalize().lerp(UP, 1 - lean).normalize()
-  return { pos: V(x, floor(x, z), z), turn: new Quaternion().setFromUnitVectors(UP, up).multiply(level(rand() * 6.28)), path: [...path.slice(0, 3), rand()] }
+  return { pos: V(x, floor(x, z) + up, z), turn: leaning(x, z, rand() * 6.28, lean), path: [...path.slice(0, 3), rand()] }
 }
 // Looks out from the foot of a rock.
 const den = (i) => {
   const k = rocks[(i * 5 + 2) % rocks.length], a = i * 2.4, x = k.x + Math.cos(a) * k.r * 0.95, z = k.z + Math.sin(a) * k.r * 0.95
-  return { pos: V(x, floor(x, z) + 0.12, z), turn: level(Math.atan2(Math.cos(a), Math.sin(a))), path: [1, 0.2, 0.55, rand()] }
+  return { pos: V(x, floor(x, z), z), turn: leaning(x, z, Math.atan2(Math.cos(a), Math.sin(a))), path: [1, 0, 0.55, rand()] }
 }
 // Looks out of its hole, see burrow() in ground.js.
 const inHole = (i) => {
   const { at, yaw } = BURROWS[i]
   return { pos: V(at.x + Math.sin(yaw) * 0.1, at.y + 0.66, at.z + Math.cos(yaw) * 0.1), turn: level(yaw), path: [1, 0.27, 0.55, rand()] }
 }
-const bed = (many) => { let c; return (i) => {
+const colony = (many) => { let c; return (i) => {
   if (i % many === 0) do { const z = range(20, 100) * WIDE; c = [pathX(z) + (rand() < 0.5 ? -1 : 1) * range(5, 14), z] } while (mounds.some((k) => Math.hypot(k.x - c[0], k.z - c[1]) < k.r + 3))
   const x = c[0] + range(-1.8, 1.8), z = c[1] + range(-1.8, 1.8)
   return { pos: V(x, floor(x, z), z), turn: level(range(-0.4, 0.4)), path: [0, 1, 1, rand()] }
@@ -452,14 +458,14 @@ const SPECIES = {
   hammerhead: { make: hammerhead, n: 3, size: [6.4, 7.6], home: patrol([[34, 96, 15], [-32, 118, 14], [30, 128, 16]], 7, 2.2), reach: 140, look: { colors: ['stone', 'whale', 'foam'], skin: 11, beat: 2.8, bend: 0.16, fins: 0, shy: 5 } },
   eagle: { make: eagle, n: 5, size: [2.8, 3.6], home: patrol([[8, 20, 12], [-24, 60, 10], [20, 82, 12], [-10, 104, 11], [0, 134, 14]], 1.6, 1.7), reach: 120, look: { colors: ['whale', 'ink', 'foam'], skin: 'eagle', flat: 2, beat: 2.4, bend: 0.32, shy: 3, fins: 0 } },
   squid: { make: squid, n: 14, size: [0.9, 1.3], home: overRock([3.6, 5], [2.4, 4], 1.1, 7), look: { colors: ['anemone', 'ruby', 'jelly'], skin: 'squid', beat: 4, flat: 4, shy: 3.4 } },
-  seahorse: { make: seahorse, n: 24, size: [0.7, 1], home: onFloor([0.6, 1.2], [0, 0, 0], 0.2), look: { colors: ['yellow', 'coral', 'foam'], skin: 22, way: 1, beat: 1.4, bend: 0.05, shy: 1.4 } },
-  slugs: { make: slug, n: 46, size: [0.5, 0.95], home: onFloor([0.2, 1.1], [0.3, 1, 0]), look: { colors: ['jelly', 'coral', 'foam'], skin: 25, way: 2, beat: 2, bend: 0.5 } },
-  cucumber: { make: cucumber, n: 22, size: [0.9, 1.5], home: onFloor([1.1, 1.7], [0.4, 0.6, 0]), look: { colors: ['wine', 'coral'], skin: 10, way: 2, beat: 1.2, bend: 0.5 } },
-  hermit: { make: hermit, n: 34, size: [0.8, 1.3], home: onFloor([1.1, 1.8], [1.2, 1.6, 0]), look: { colors: ['ruby', 'rust', 'peach'], skin: 'hermit', way: 2, beat: 5, bend: 0.12 } },
-  lobster: { make: lobster, n: 14, size: [1.2, 1.7], home: den, look: { colors: ['whale', 'coral', 'foam'], skin: 21, way: 1, beat: 1.2, bend: 0.03, shy: 2.6 } },
+  seahorse: { make: seahorse, n: 24, size: [0.7, 1], home: onFloor([0.6, 1.2], [0, 0, 0], 0.2, 0.12), look: { colors: ['yellow', 'coral', 'foam'], skin: 22, way: 1, beat: 1.4, bend: 0.05, shy: 1.4 } },
+  slugs: { make: slug, n: 46, size: [0.5, 0.95], home: onFloor([0.2, 1.1], [0.3, 1, 0]), look: { walks: true, colors: ['jelly', 'coral', 'foam'], skin: 25, way: 2, beat: 2, bend: 0.5 } },
+  cucumber: { make: cucumber, n: 22, size: [0.9, 1.5], home: onFloor([1.1, 1.7], [0.4, 0.6, 0]), look: { walks: true, colors: ['wine', 'coral'], skin: 10, way: 2, beat: 1.2, bend: 0.5 } },
+  hermit: { make: hermit, n: 34, size: [0.8, 1.3], home: onFloor([1.1, 1.8], [1.2, 1.6, 0]), look: { walks: true, colors: ['ruby', 'rust', 'peach'], skin: 'hermit', way: 2, beat: 5, bend: 0.12 } },
+  lobster: { make: lobster, n: 14, size: [1.2, 1.7], home: den, look: { walks: true, colors: ['whale', 'coral', 'foam'], skin: 21, way: 1, beat: 1.2, bend: 0.03, shy: 2.6 } },
   moray: { make: moray, n: 12, size: [1.7, 2.4], home: inHole, look: { colors: ['shell', 'lime', 'foam'], skin: 20, way: 1, beat: 1.5, bend: 0.12, shy: 2.6 } },
-  eels: { make: eel, n: 90, size: [0.8, 1.3], home: bed(18), look: { colors: ['foam', 'peach'], skin: 24, way: 1, beat: 1.8, bend: 0.16, shy: 4 } },
-  cleaners: { make: cleaner, n: 40, size: [0.6, 0.9], home: onFloor([0.1, 0.8], [0.15, 2, 0]), look: { colors: ['ruby', 'foam'], skin: 3, way: 2, beat: 6, bend: 0.3 } },
+  eels: { make: eel, n: 90, size: [0.8, 1.3], home: colony(18), look: { colors: ['foam', 'peach'], skin: 24, way: 1, beat: 1.8, bend: 0.16, shy: 4 } },
+  cleaners: { make: cleaner, n: 40, size: [0.6, 0.9], home: onFloor([0.1, 0.8], [0.15, 2, 0]), look: { walks: true, colors: ['ruby', 'foam'], skin: 3, way: 2, beat: 6, bend: 0.3 } },
 }
 
 function populate(name, { make, n, size, home, look, radius, reach = 60 }) {
@@ -607,7 +613,7 @@ function createStation() {
   // Shrimps stand on the skin: where along the body, how far around it, which way they walk.
   const places = [[0.42, 0.5, 2.8], [0.3, -0.35, 0.4], [0.16, 0.75, 1.9], [0.02, 0.2, 3.3], [-0.12, -0.6, 0.2], [0.24, 1.35, 2.4], [0.1, -1.3, 0.9], [0.46, -0.9, 3.4]]
   const helpers = populate('helpers', {
-    make: cleaner, n: places.length, size: [0.62, 0.8], reach: 0, look: { ...SPECIES.cleaners.look, bend: 0.4 },
+    make: cleaner, n: places.length, size: [0.62, 0.8], reach: 0, look: { ...SPECIES.cleaners.look, bend: 0.4, walks: false },
     home: (i) => {
       const [z, a, yaw] = places[i], r = at(z), out = V(Math.sin(a), Math.cos(a) * W, 0).normalize()
       return { pos: V(Math.sin(a) * r * W, Math.cos(a) * r, z).multiplyScalar(L), turn: new Quaternion().setFromUnitVectors(UP, out).multiply(level(yaw)), path: [0.12, 2.5, 0, rand()] }

@@ -1,6 +1,7 @@
 // Those who live in numbers: the schools, the little residents of each coral, the crabs, the shrimps and the curious ones.
 import { Euler, InstancedMesh, MathUtils, Matrix4, Quaternion } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { BED, bed, WALK } from './bed.js'
 import { afar, thin, wear } from './crowds.js'
 import { claw, COAT, shrimp } from './fauna.js'
 import { FISHY, gouache, night, PART, PART_IN, shared, tones } from './gouache.js'
@@ -105,11 +106,12 @@ const CREEP = /* glsl */ `
   vRaw = aPart;
   float own = fract(instanceMatrix[3].x * 3.7 + instanceMatrix[3].z * 5.3) * 60.0;
   float close = 1.0 - smoothstep(1.6, 4.5, distance((modelMatrix * instanceMatrix[3]).xyz, uFish));
+  vec2 to = vec2(0.0);
 `
 function createCritters(name, [geometry, plain], count, { move, paint, size, ring, tone, head = '' }) {
   const mesh = Object.assign(new InstancedMesh(geometry, gouache({
-    uniforms: { uBody: tones(tone), uPale: tones('foam') },
-    vertexHead: PART.vertexHead, move: CREEP + move,
+    uniforms: { ...bed, uBody: tones(tone), uPale: tones('foam') },
+    vertexHead: PART.vertexHead + BED + WALK, move: `${CREEP} ${move} p.xz += to; p = walk(p, to);`,
     head: `${PART_IN} uniform vec3 uBody[3], uPale[3]; ${head}`,
     paint: `light += 0.08 + web * 0.2; col = threeTones(uBody, light); ${paint} if (vPart == 3.0) col = mix(vec3(0.012, 0.006, 0.035), vec3(0.9), step(0.92, dot(N, vec3(0.28, 0.86, 0.42))));`,
   }), count), { name })
@@ -140,7 +142,7 @@ export const crabs = () => createCritters('crabs', [crab(), crab(true)], 90, {
     float walks = smoothstep(0.55, 0.65, fract(run)) * (1.0 - smoothstep(0.9, 1.0, fract(run)));
     if (aPart == 2.0) p.y += max(0.0, sin(uTime * 16.0 + position.z * 30.0 + sign(position.x))) * 0.1 * walks * aGrow;
     if (aPart == 1.0) p += vec3(0.0, 0.38, -0.12) * close * smoothstep(0.1, 0.5, position.z) * (1.0 + 0.15 * sin(uTime * 9.0));
-    p.x += sin(step1 * 2.4) * 0.6;
+    to.x = sin(step1 * 2.4) * 0.6;
   `,
   // One in three is blue. Grooves across the shield, a freckled edge, pale belly, knuckles and tips of the pincers.
   paint: /* glsl */ `
@@ -162,7 +164,7 @@ export const shrimps = () => createCritters('shrimps', [shrimp(), shrimp(true)],
     if (aPart == 4.0) p.xy += vec2(sin(uTime * 2.0 + own), cos(uTime * 2.7 + own)) * 0.12 * aGrow;
     if (aPart == 2.0 || (aPart == 1.0 && position.z > -0.38)) p.z += sin(uTime * 7.0 + own + position.z * 20.0) * 0.03 * step(position.y, 0.24);
     p.y += abs(sin(uTime * 1.3 + own)) * 0.05 + close * 0.35;
-    p.z -= close * 1.1;
+    to.y = -close * 1.1;
   `,
   head: COAT, paint: 'col = coat(col, threeTones(uPale, light), vObj, N, vPart, vGrow, fract(vSeed * 17.0));',
 })

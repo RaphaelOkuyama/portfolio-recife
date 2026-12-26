@@ -184,7 +184,8 @@ function temple() {
     hold(x - Math.cos(turn) * h / 2, at[1], z + Math.sin(turn) * h / 2, 1)
   }
   put(capital(), ...fallen(8, 6.6, 0.75), 0.4, 2.5)
-  for (const [up, thick, deep] of [[0.2, 0.22, 1.85], [0.37, 0.12, 2.05]]) put(hewn(block(1.594, thick, deep)), ...fallen(-7.9, 6, up), 0.7, 0.35)
+  const [low, high] = [-0.8, 0.8].map((k) => fallen(-7.9 + Math.cos(0.7) * k, 6 - Math.sin(0.7) * k, 0)[1])
+  for (const [up, thick, deep] of [[0.02, 0.22, 1.85], [0.19, 0.12, 2.05]]) put(hewn(block(1.594, thick, deep)), -7.9, (low + high) / 2 + up, 6, 0.7, Math.atan2(high - low, 1.6) + 0.1)
 
   // Lamps: a pearl that shines by itself, in a bowl of gold on a stand of marble. What they light is worked out in gouache.js.
   for (const [x, z, k] of LAMPS) {
@@ -325,15 +326,17 @@ function bones() {
   // Its back, from the end of the tail to the neck: along x, over the sand, and to the side.
   const back = curve([[-10.8, 0.1, 1.1], [-8.6, 0.36, 0.35], [-6.2, 0.95, -0.15], [-3.8, 2.05, -0.15], [-1.4, 3.05, 0], [1.2, 3.45, 0.08], [3.2, 3.15, 0.04], [4.6, 2.2, 0], [5.35, 1.3, 0]], 33).map((p) => p.setY(p.y + sand(p.x, p.z)))
   back.forEach((p, i) => {
-    const t = i / 33, size = 0.13 + 0.27 * Math.sin(Math.PI * Math.min(1, t * 0.8 + 0.06)) ** 0.8, sides = t < 0.3 ? 8 : 12, long = size * 0.92
+    const t = i / 33, size = 0.13 + 0.27 * Math.sin(Math.PI * Math.min(1, t * 0.8 + 0.06)) ** 0.8, sides = t < 0.3 ? 8 : 12
+    // Each reaches to the next one, or the whole back would hang in pieces.
+    const ahead = back[Math.min(33, i + 1)].clone().sub(back[Math.max(0, i - 1)]), long = ahead.length() / (i % 33 ? 2 : 1)
+    ahead.normalize()
     // A spool, a blade on its back that leans toward the tail, a wing to each side, and a small fork under the tail.
     const one = [
-      lathe([[0, -0.5], [0.85, -0.5], [1, -0.4], [0.76, -0.12], [0.76, 0.12], [1, 0.4], [0.85, 0.5], [0, 0.5]].map(([r, h]) => [r * size, h * long * 1.15]), sides).rotateZ(-Math.PI / 2),
+      lathe([[0, -0.5], [0.85, -0.5], [1, -0.4], [0.76, -0.12], [0.76, 0.12], [1, 0.4], [0.85, 0.5], [0, 0.5]].map(([r, h]) => [r * size, h * long]), sides).rotateZ(-Math.PI / 2),
       bone([[0, size * 0.5, 0], [-size * 0.35, size * 1.7, 0], [-size * 0.95, size * (2 + 1.5 * Math.sin(Math.PI * t)), 0]], X, (k) => [size * (0.42 - 0.1 * k), size * (0.16 - 0.05 * k)], 5, 6),
       ...both((s) => bone([[0, 0, s * size * 0.6], [-size * 0.15, size * 0.12, s * size * 1.7], [-size * 0.3, -size * 0.05, s * size * (1.9 + t)]], X, (k) => [size * (0.4 - 0.12 * k), size * 0.12], 5, 6)),
       ...(t < 0.4 && t > 0.08 ? [bone([[0, -size * 0.8, 0], [-size * 0.3, -size * 1.9, 0]], X, () => [size * 0.22, size * 0.1], 4, 5)] : []),
     ]
-    const ahead = back[Math.min(33, i + 1)].clone().sub(back[Math.max(0, i - 1)]).normalize()
     for (const g of one) parts.push(g.rotateZ(Math.asin(ahead.y)).rotateY(-Math.atan2(ahead.z, ahead.x)).translate(p.x, p.y, p.z))
     if (i % 2 === 0) solid(V(BONES[0] + p.x, p.y, BONES[1] + p.z), Math.max(0.45, size * 1.6))
   })

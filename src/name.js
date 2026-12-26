@@ -91,12 +91,14 @@ function carve(rings) {
   return build(pos, pos.filter((_, i) => i % 3 === 1), index).setAttribute('aShade', new Float32BufferAttribute(shade, 1))
 }
 
+// The word stands in a shallow bow: how far down the bay each of its letters is.
+export const row = (x) => NAME_Z - (x / 20) ** 2 * 3.5
 const WORD = 'OKUYAMA', GAP = 0.75, K = (40 - GAP * (WORD.length - 1)) / [...WORD].reduce((sum, c) => sum + letters[c].w, 0)
 let pen = -20
 const stones = [...WORD].map((c) => {
   const w = letters[c].w * K
   // Seen by someone swimming toward +z, the word runs toward -x.
-  const x = -pen - w / 2, z = NAME_Z - (x / 20) ** 2 * 3.5
+  const x = -pen - w / 2, z = row(x)
   pen += w + GAP
   // Rests on the highest sand under the letter, so no slope swallows it.
   const top = Math.max(...[-0.45, 0, 0.45].map((k) => floor(x + k * w, z)))

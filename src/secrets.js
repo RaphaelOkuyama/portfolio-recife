@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { gouache, MARBLE, shared, SOFT, tones } from './gouache.js'
 import { afar, thin } from './crowds.js'
 import { ball, build, part, sweep, V } from './shapes.js'
-import { colliders, floor, random, SECRETS } from './world.js'
+import { colliders, floor, random, SECRETS, steep } from './world.js'
 
 const { smoothstep } = MathUtils
 const rand = random(59)
@@ -45,7 +45,7 @@ function createOyster() {
       }
     `,
   })
-  const bowl = new Mesh(half(1), shell), lid = new Mesh(half(-1), shell)
+  const bowl = new Mesh(half(1), shell), lining = new Mesh(half(1), shell), lid = new Mesh(half(-1), shell)
   const pearl = new Mesh(ball(0.98, 0, 0, 0, 1, 1, 1, 40), gouache({
     uniforms: { uTone: tones('foam') }, head: 'uniform vec3 uTone[3];',
     paint: /* glsl */ `
@@ -57,12 +57,21 @@ function createOyster() {
   }))
   lid.userData.noShade = true
   pearl.position.set(0, 0.25, 1.95)
-  group.add(bowl, lid, pearl)
+  group.add(bowl, lid, pearl, lining)
   group.scale.setScalar(1.25)
   group.position.copy(onFloor(SECRETS.pearl, 0.7))
   // Opens toward the ship.
-  group.rotation.set(0, -Math.PI / 2, 0.06)
+  group.quaternion.setFromUnitVectors(V(0, 1, 0), steep(...SECRETS.pearl, 2))
+  group.rotateY(-Math.PI / 2)
   group.updateMatrixWorld()
+  // The bowl goes into the sand, which would show inside: a second bottom lies on top of it.
+  const { position } = lining.geometry.attributes, p = V(0, 0, 0)
+  for (let i = 0; i < position.count; i++) {
+    lining.localToWorld(p.fromBufferAttribute(position, i))
+    p.y = Math.max(p.y, floor(p.x, p.z) + 0.06)
+    position.setXYZ(i, ...lining.worldToLocal(p))
+  }
+  lining.geometry.computeVertexNormals()
   const heart = group.localToWorld(V(0, 0.2, 1.9))
   colliders.push({ c: heart, r: 1.7, small: true })
   let open = 0.3

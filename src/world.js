@@ -90,6 +90,9 @@ export function floor(x, z) {
   return lerp(CAVE_FLOOR, y, smoothstep(caveDistance(x, z), 9, 18))
 }
 
+// Which way is up for something that lies on the ground there and reaches r to every side.
+export const steep = (x, z, r, out = new Vector3()) => out.set(floor(x - r, z) - floor(x + r, z), 2 * r, floor(x, z - r) - floor(x, z + r)).normalize()
+
 export const cave = {
   ...CAVE,
   mouth: new Vector3(CAVE.x, CAVE_FLOOR + 2, CAVE.z),
@@ -128,7 +131,7 @@ for (const [r, n] of [[0, 1], [4.2, 7]]) {
 export const ship = {
   frame: new Matrix4().compose(SHIP, new Quaternion().setFromEuler(new Euler(0, -0.243, 0.06, 'YXZ')), new Vector3(1, 1, 1)),
   // The bow broke off and leans on the sand, its ram turned to whoever comes down the path. In its own frame +z runs from the break to the stem.
-  bow: new Matrix4().compose(new Vector3(SHIP.x - 17.5, floor(SHIP.x - 17.5, SHIP.z - 4) + 0.4, SHIP.z - 4), new Quaternion().setFromEuler(new Euler(...LIST, 'YXZ')), new Vector3(1, 1, 1)),
+  bow: new Matrix4().compose(new Vector3(SHIP.x - 17.5, floor(SHIP.x - 17.5, SHIP.z - 4) + 0.2, SHIP.z - 4), new Quaternion().setFromEuler(new Euler(...LIST, 'YXZ')), new Vector3(1, 1, 1)),
   mouth: -9, stern: 15,
   walls: [-1, 7],
   doors: [[1.2, 2.7, 2.4], [-1.2, 2.7, 2.4]], // x, y, radius
