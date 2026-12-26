@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { carving, halves } from './carvings.js'
 import { gouache, SIGHT, SOFT, tones } from './gouache.js'
 import { ball, block, both, build, curve, indexed, lathe, part, piece, sweep, V, withGrow } from './shapes.js'
-import { BONES, chimneys, colliders, floor, random, TEMPLE } from './world.js'
+import { BONES, chimneys, colliders, floor, LAMPS, random, templeFrame as frame } from './world.js'
 
 const { lerp } = MathUtils
 const rand = random(71)
@@ -116,9 +116,7 @@ function glyph() {
 }
 const ECHINUS = [[0.5, -0.02], [0.53, 0], [0.53, 0.03], [0.505, 0.045], [0.55, 0.06], [0.55, 0.09], [0.525, 0.105], [0.575, 0.12], [0.575, 0.15], [0.6, 0.17], [0.7, 0.24], [0.8, 0.32], [0.85, 0.38], [0.86, 0.42], [0.83, 0.45]]
 function temple() {
-  const parts = [], frame = new Matrix4(), base = Math.max(...[-7, 0, 7].flatMap((x) => [-5, 0, 5].map((z) => floor(TEMPLE[0] + x, TEMPLE[1] + z)))) + 0.25
-  // Its front looks at the way down.
-  frame.makeRotationY(Math.atan2(-1, 0.05)).setPosition(TEMPLE[0], base, TEMPLE[1])
+  const parts = [], base = frame.elements[13]
   const put = (g, x, y, z, turn = 0, tip = 0) => parts.push(g.rotateZ(tip).rotateY(turn).translate(x, y, z))
   const hold = (x, y, z, r) => solid(V(x, y, z).applyMatrix4(frame), r)
   for (const [i, [w, d]] of [[13.4, 17.4], [12.2, 16.2], [11, 15]].entries()) parts.push(masonry(w, i ? 0.5 : 2.5, d, 0, i ? i * 0.5 - 0.25 : -1.25, 0))
@@ -187,6 +185,17 @@ function temple() {
   }
   put(capital(), ...fallen(8, 6.6, 0.75), 0.4, 2.5)
   for (const [up, thick, deep] of [[0.2, 0.22, 1.85], [0.37, 0.12, 2.05]]) put(hewn(block(1.594, thick, deep)), ...fallen(-7.9, 6, up), 0.7, 0.35)
+
+  // Lamps: a pearl that shines by itself, in a bowl of gold on a stand of marble. What they light is worked out in gouache.js.
+  for (const [x, z, k] of LAMPS) {
+    const y = z > 8 ? fallen(x, z, 0)[1] - 0.2 : 1
+    for (const [g, kind] of [
+      [lathe([[0.55, 0], [0.55, 0.16], [0.44, 0.22], [0.4, 0.32], [0.26, 0.46], [0.21, 1.3], [0.24, 1.42], [0.36, 1.5], [0.4, 1.6], [0.4, 1.7], [0, 1.72]], 14), 9],
+      [lathe([[0.16, 1.68], [0.24, 1.76], [0.6, 1.92], [0.86, 2.22], [0.95, 2.26], [0.95, 2.34], [0.84, 2.34], [0.6, 2.06], [0, 1.94]], 20), 3],
+      [ball(0.52, 0, 2.42, 0, 1, 1, 1, 16), 5],
+    ]) put(hewn(g, kind === 5 ? () => 2 : null, kind).scale(k, k, k), x, y, z)
+    for (let up = 0.4; up < 2.6; up += 0.7) hold(x, y + up * k, z, 0.55 * k)
+  }
 
   // The throne on two steps, its blocks here and its carvings in halves; beside it a trident of stone, as tall as the columns.
   const K = 1.3, Z = -3.2, seat = (w, h, d, x, y, z) => put(hewn(block(w, h, d, 0, 0, 0, 0.03).scale(K, K, K)), x * K, 2 + y * K, Z + z * K)
@@ -361,6 +370,8 @@ function bones() {
       float green = N.y * 0.3 + broad * 0.5 + mid * 0.25 + (fine - 0.5) * 0.3;
       col = mix(col, soft3(uMoss, light * 0.7 + (green - 0.75) * 0.9), smoothstep(0.76, 0.84, green) * 0.85);
       glow = col * 0.08 + max(colonies(vWorld * 1.6) * 0.5, sparks(vWorld * 3.0, vWorld));
+      // What feeds on them shines at night: a film over the bone, thicker at its ends and in its hollows.
+      glow += alive(vec3(0.05, 0.62, 0.52), vWorld) * (0.10 + 0.55 * smoothstep(0.42, 0.68, broad * 0.45 + mid * 0.55 + 0.16 * ends + 0.14 * hollow)) * (0.55 + 0.45 * fine);
     `,
   })
   geometry.setAttribute('aShade', new Float32BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(1), 1))

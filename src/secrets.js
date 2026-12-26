@@ -2,7 +2,7 @@
 import { BufferGeometry, Color, Float32BufferAttribute, FrontSide, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Object3D, Quaternion } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { gouache, MARBLE, shared, SOFT, tones } from './gouache.js'
-import { afar, thin } from './reef.js'
+import { afar, thin } from './crowds.js'
 import { ball, build, part, sweep, V } from './shapes.js'
 import { colliders, floor, random, SECRETS } from './world.js'
 

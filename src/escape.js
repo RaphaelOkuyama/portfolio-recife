@@ -7,11 +7,10 @@ import { RING, trident } from './deep.js'
 import { celled, CELLS, gouache, night, shared, SOFT, tones } from './gouache.js'
 import { ground, level, room, STEP, trail } from './passage.js'
 import { ball, both, curve, lathe, line, part, sweep, V, withGrow } from './shapes.js'
-import { angleDiff } from './swim.js'
+import { angleDiff, ease } from './swim.js'
 import { ABYSS, colliders, edge, EDGE, floor, LIMIT, NAME_Z, SURFACE } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
-const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
 // Rounder than the three flat tones of the reef: these two are seen up close and have to feel alive.
 export const outward = (p, out = new Vector3()) => out.set(p.x / EDGE.rx ** 2, 0, (p.z - EDGE.z) / EDGE.rz ** 2).normalize()
 // Open water inside the bay, as close as possible to where the visitor tried to leave.

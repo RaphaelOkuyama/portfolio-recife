@@ -1,0 +1,115 @@
+// What a visitor does, in a real Chrome, on the finished build: npm run test:browser. The shapes and the rules of the reef are in src/swim.test.js.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test, { after } from 'node:test'
+import { chromium } from 'playwright-core'
+import { preview } from 'vite'
+import { contacts, projects } from '../src/content.js'
+
+// With the headers of the published site, so whatever its policy would refuse fails here first.
+const headers = Object.fromEntries(JSON.parse(readFileSync('vercel.json')).headers.slice(0, 2).flatMap((rule) => rule.headers.map(({ key, value }) => [key, value])))
+const server = await preview({ preview: { port: 4199, headers } })
+// A computer without a graphics card, such as those of GitHub, draws in software.
+const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
+after(async () => { await browser.close(); await server.close() })
+
+// Opens an address as a visitor who has never been here. errors: all that the page and the browser complain about.
+async function visit(path, { before, ...how } = {}) {
+  const context = await browser.newContext({ viewport: { width: 640, height: 400 }, ...how }), page = await context.newPage(), errors = []
+  // In software the reef moves at two pictures a second, and a dive takes a minute.
+  page.setDefaultTimeout(180000)
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  // Only the published site has the counter of visits.
+  await page.route('**/_vercel/**', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }))
+  if (before) await page.addInitScript(before)
+  await page.goto(new URL(path, server.resolvedUrls.local[0]).href)
+  return { page, errors, leave: () => context.close() }
+}
+const ready = (page) => page.locator('.loader').waitFor({ state: 'detached' })
+// The card with the keys comes when the visitor is the fish, and goes once the fish has swum for a while.
+const swimming = (page) => page.locator('.card:not(.gone)').waitFor(), swum = (page) => page.locator('.card.gone').waitFor({ state: 'attached' })
+
+test('one can dive, swim and open a project from the map', async () => {
+  const { page, errors, leave } = await visit('/?qualidade=3&hora=12')
+  await ready(page)
+  await page.getByRole('button', { name: 'Mergulhar' }).click()
+  await swimming(page)
+  await page.keyboard.down('KeyW')
+  await swum(page)
+  await page.keyboard.up('KeyW')
+  await page.keyboard.press('KeyC')
+  await page.getByRole('button', { name: 'IMACARDIOS' }).click()
+  await page.getByRole('heading', { name: 'IMACARDIOS' }).waitFor()
+  assert.equal(new URL(page.url()).hash, '#imacardios')
+  await page.goBack()
+  await page.locator('dialog').waitFor({ state: 'hidden' })
+  assert.deepEqual(errors, [])
+  await leave()
+})
+
+test('whoever asks for less motion gets below without the plunge', async () => {
+  const { page, errors, leave } = await visit('/?qualidade=3&hora=12', { reducedMotion: 'reduce' })
+  await ready(page)
+  await page.getByRole('button', { name: 'Mergulhar' }).click()
+  await swimming(page)
+  assert.deepEqual(errors, [])
+  await leave()
+})
+
+test('each project has an address that opens its card, and closing it leads to the reef', async () => {
+  const { page, errors, leave } = await visit('/en/#aether')
+  await page.getByRole('heading', { name: 'AETHER' }).waitFor()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.waitForURL((address) => !address.hash)
+  await page.locator('dialog').waitFor({ state: 'hidden' })
+  await ready(page)
+  assert.ok(await page.getByRole('button', { name: 'Dive' }).isVisible())
+  assert.deepEqual(errors, [])
+  await leave()
+})
+
+test('a phone shows two buttons, upright and sideways, and "Mais" brings the rest, all within the screen', async () => {
+  const { page, errors, leave } = await visit('/?qualidade=3', { hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 390, height: 844 } })
+  const shown = () => page.locator('.tools :is(button, a)').evaluateAll((all) => all.filter((b) => b.checkVisibility()).map((b) => {
+    const { left, top, right, bottom } = b.getBoundingClientRect()
+    return b.innerText + (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight ? ', cut off' : '')
+  }))
+  await ready(page)
+  await page.getByRole('button', { name: 'Mergulhar' }).tap()
+  for (const [width, height] of [[390, 844], [844, 390], [360, 640], [640, 360]]) {
+    await page.setViewportSize({ width, height })
+    assert.deepEqual(await shown(), ['Ver tudo', 'Mais'], `${width} x ${height}`)
+    await page.getByRole('button', { name: 'Mais' }).tap()
+    assert.deepEqual(await shown(), ['Ver tudo', 'Mais', 'Som desligado', 'Foto', 'Personagem', 'English'], `${width} x ${height}`)
+    await page.getByRole('button', { name: 'Mais' }).tap()
+  }
+  assert.deepEqual(errors, [])
+  await leave()
+})
+
+test('without JavaScript every project and contact can still be read', async () => {
+  const { page, errors, leave } = await visit('/projetos/', { javaScriptEnabled: false })
+  const words = await page.locator('body').innerText()
+  for (const { name } of projects) assert.ok(words.includes(name), name)
+  for (const { url } of contacts) assert.ok(await page.locator(`a[href="${url}"]`).count(), url)
+  assert.deepEqual(errors, [])
+  await leave()
+})
+
+test('without a graphics card the reef gives way to the page with every project', async () => {
+  const { page, leave } = await visit('/', { before: () => { HTMLCanvasElement.prototype.getContext = () => null } })
+  await ready(page)
+  await page.getByRole('heading', { name: 'IMACARDIOS' }).waitFor()
+  await leave()
+})
+
+test('an address that does not exist leads back', async () => {
+  const { page, errors, leave } = await visit('/404.html')
+  await page.getByRole('heading', { name: 'fora do mapa' }).waitFor()
+  assert.equal(await page.getByRole('link', { name: 'Voltar ao recife' }).getAttribute('href'), '/')
+  await page.getByRole('link', { name: 'Ver projetos' }).click()
+  await page.getByRole('heading', { name: 'IMACARDIOS' }).waitFor()
+  assert.deepEqual(errors, [])
+  await leave()
+})

@@ -198,6 +198,10 @@ export const LIMIT = 1.25, ABYSS = -42
 
 // What lies in the deep, past the ship. A temple, chimneys (x, z, height, width) and the bones of a whale.
 export const TEMPLE = [39, 199], BONES = [-14, 170]
+// The temple looks at the way down. Two lamps stand before its steps and two by the throne, in its own frame; y = 0 is the sand.
+export const templeFrame = new Matrix4().makeRotationY(Math.atan2(-1, 0.05)).setPosition(TEMPLE[0], Math.max(...[-7, 0, 7].flatMap((x) => [-5, 0, 5].map((z) => floor(TEMPLE[0] + x, TEMPLE[1] + z)))) + 0.25, TEMPLE[1])
+export const LAMPS = [[-6.6, 9.8, 1.25], [6.6, 9.8, 1.25], [-3.3, -1.1, 0.95], [3.3, -1.1, 0.95]] // x, z, size
+export const templeLamps = [[-6.6, 3, 9.8], [6.6, 3, 9.8], [0, 4, -0.6]].map((p) => new Vector3(...p).applyMatrix4(templeFrame))
 export const chimneys = (() => {
   const rand = random(83)
   return [[-54, 168], [52, 181], [-42, 205]].flatMap(([x, z]) => Array.from({ length: 5 }, (_, i) => {

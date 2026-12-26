@@ -18,6 +18,7 @@ Portfólio de Raphael Okuyama, desenvolvedor full-stack. O visitante é Aka, um 
 npm install
 npm run dev
 npm test
+npm run test:browser   # monta o site e mergulha nele num Chrome de verdade
 npm run sculpt   # refaz as esculturas (src/*.bin) depois de mudar uma forma em tools/
 ```
 

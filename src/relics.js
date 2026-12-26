@@ -35,7 +35,7 @@ function vessel(kind, points, r0, r1, sides = 12) {
   ]
 }
 // One beat on the paper: a small wave, the spike, a slow wave. The spike comes a quarter into it, when the heart closes.
-const beat = (x) => [[0.09, 0.032, 0.11], [0.212, 0.014, -0.1], [0.25, 0.018, 0.62], [0.288, 0.014, -0.2], [0.5, 0.055, 0.17]].reduce((y, [at, wide, high]) => y + high * Math.exp(-(((x - at) / wide) ** 2)), 0)
+export const beat = (x) => [[0.09, 0.032, 0.11], [0.212, 0.014, -0.1], [0.25, 0.018, 0.62], [0.288, 0.014, -0.2], [0.5, 0.055, 0.17]].reduce((y, [at, wide, high]) => y + high * Math.exp(-(((x - at) / wide) ** 2)), 0)
 export function createHeart() {
   const left = chamber([[0.08, 0.62, 0.06], [0, 0.2, 0.05], [-0.16, -0.35, 0], [-0.36, -1.02, -0.1]], 0.56, 0.92)
   const right = chamber([[0.3, 0.62, -0.1], [0.28, 0.2, -0.2], [0.12, -0.3, -0.26], [-0.2, -0.8, -0.22]], 0.47, 0.85)
@@ -200,6 +200,10 @@ export function createPlanets() {
 }
 
 // ——— The flat: cut at the height of a table, on the plan it was read from. Everything stands on y = FLAT.
+// Four hours of the day, as in the project: morning from the side, noon, a low red sun, and night with the lamps on. The drawings on the wall keep
+// the same clock, see murals.js.
+export const HOURS = `const vec3 TINT[4] = vec3[4](vec3(1.0, 0.80, 0.56), vec3(1.0, 0.96, 0.88), vec3(1.0, 0.46, 0.20), vec3(0.10, 0.16, 0.34));
+      float hourNow() { return fract(uTime / 32.0) * 4.0; }`
 const PLAN = 0, WALL = 1, BOARDS = 2, TILES = 3, CLOTH = 4, LINEN = 6, WOOD = 7, DARK = 8, GREEN = 9, LIGHT = 10, RUG = 11, PANE = 12, STEEL = 13
 const FLAT = -1.2, X = 1.08, Z = 0.73, HIGH = 0.34, SILL = 0.1
 // Openings to the light: on which side, and from where to where.
@@ -237,18 +241,16 @@ export function createFlat() {
     vertexHead: PART.vertexHead,
     move: PART.move,
     fixed: { uChalk: tones('foam'), uFloor: tones('flesh'), uWood: tones('wood'), uLagoon: tones('lagoon'), uCoral: tones('coral'), uInk: tones('ink'), uLeaf: tones('lime'), uSteel: tones('stone'), uAzure: tones('azure') },
-    head: `${PART_IN} ${SOFT}
+    head: `${PART_IN} ${SOFT} ${HOURS}
       // Does the sun reach this point through the window? a, b: from where to where it is open, along the wall.
       float through(float gone, float side, float high, vec2 open) {
         return gone > 0.0 && high > ${(FLAT + SILL).toFixed(3)} && high < ${(FLAT + HIGH + 0.2).toFixed(3)} ? smoothstep(open.x - 0.01, open.x + 0.01, side) * (1.0 - smoothstep(open.y - 0.01, open.y + 0.01, side)) : 0.0;
       }`,
     paint: /* glsl */ `
       ${LOOK}
-      // Four hours of the day, as in the project: morning from the side, noon, a low red sun, and night with the lamps on.
-      float hour = fract(uTime / 32.0) * 4.0, part = smoothstep(0.75, 1.0, fract(hour));
+      float hour = hourNow(), part = smoothstep(0.75, 1.0, fract(hour));
       int now = int(hour), next = (now + 1) % 4;
       const vec3 FROM[4] = vec3[4](vec3(-0.85, 0.42, -0.22), vec3(-0.28, 0.85, -0.6), vec3(0.5, 0.34, -0.8), vec3(0.6, 0.12, -0.8));
-      const vec3 TINT[4] = vec3[4](vec3(1.0, 0.80, 0.56), vec3(1.0, 0.96, 0.88), vec3(1.0, 0.46, 0.20), vec3(0.10, 0.16, 0.34));
       vec3 from = normalize(mix(FROM[now], FROM[next], part)), tint = mix(TINT[now], TINT[next], part);
       float evening = mix(float(now == 3), float(next == 3), part), t1 = (${(-Z).toFixed(3)} - vObj.z) / from.z, t2 = (${(-X).toFixed(3)} - vObj.x) / from.x;
       vec3 a = vObj + from * t1, b = vObj + from * t2;

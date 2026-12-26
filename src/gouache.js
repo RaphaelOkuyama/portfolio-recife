@@ -1,6 +1,6 @@
 import { Color, Data3DTexture, DoubleSide, LinearFilter, MathUtils, Matrix4, RedFormat, RepeatWrapping, RGFormat, ShaderMaterial, UniformsGroup, Vector2, Vector3, Vector4 } from 'three'
 import { LANTERN } from './anatomy.js'
-import { cave, caveRing, current, EDGE, gems, inShip, MACHINE, random, ship, START, SURFACE } from './world.js'
+import { BONES, cave, caveRing, chimneys, current, EDGE, floor, gems, inShip, MACHINE, NAME_Z, random, SHIP, ship, START, SURFACE, TEMPLE, templeLamps } from './world.js'
 
 export const PALETTE = {
   purple: ['#4A1C74', '#8E3FA8', '#C07AD6'],
@@ -213,6 +213,8 @@ export const lane = [LANE, shared.uSun.value.clone().cross(LANE)]
 
 // What never changes is written into the shader, so it is not sent again with every draw.
 const vec3 = (v) => `vec3(${(v.isColor ? [v.r, v.g, v.b] : [v.x, v.y, v.z]).map((n) => n.toFixed(5)).join()})`
+// Where the sun finds a way down to the deep, and half how wide: the name, the temple and the bones.
+const pools = [[0, NAME_Z, 27, 11], [...TEMPLE, 15, 15], [...BONES, 16, 9]]
 const constant = (name, v) => (Array.isArray(v) ? `const vec3 ${name}[${v.length}] = vec3[${v.length}](${v.map(vec3).join()});` : `const vec3 ${name} = ${vec3(v)};`)
 
 export const HASH = /* glsl */ `
@@ -239,6 +241,10 @@ export const common = /* glsl */ `
   ${constant('uMachine', MACHINE)}
   ${constant('uLane', lane)}
   ${constant('uLamp', [inShip(-2.2, 4.6, -5), inShip(2.2, 4.6, 3), inShip(0, 6.4, 10.6), new Vector3(...LANTERN).applyMatrix4(ship.bow)])}
+  ${constant('uPool', pools.map(([x, z]) => new Vector3(x, floor(x, z), z)))}
+  ${constant('uPoolWide', pools.map(([, , x, z]) => new Vector3(1 / x, 0, 1 / z)))}
+  // What burns in the deep: the chimneys, then the lamps of the temple.
+  ${constant('uFire', [...[0, 5, 10].map((i) => new Vector3(chimneys[i].x, floor(chimneys[i].x, chimneys[i].z) + 4, chimneys[i].z)), ...templeLamps])}
 
   ${HASH}
   // Looked up instead of computed: it runs a dozen times per pixel.
@@ -337,12 +343,25 @@ export const common = /* glsl */ `
     q.z -= shadeBias / ${(SHADE.deep - 1).toFixed(1)};
     vec2 r = vec2(0.4 / ${(SHADE.x * 2).toFixed(1)}, 0.4 / ${(SHADE.y * 2).toFixed(1)});
     float lit = texture(uShade, q);
-    // In the haze one look is enough.
-    if (distance(world, cameraPosition) > 60.0) return smoothstep(0.1, 0.9, 1.0 - lit + (noise(world * 2.6) - 0.5) * 0.25);
+    // In the haze one look is enough, and it is thicker in the deep.
+    if (distance(world, cameraPosition) > (world.y < -20.0 ? 26.0 : 60.0)) return smoothstep(0.1, 0.9, 1.0 - lit + (noise(world * 2.6) - 0.5) * 0.25);
     lit += texture(uShade, q + vec3(r.x, r.y * 0.4, 0.0)) + texture(uShade, q + vec3(-r.x * 0.4, r.y, 0.0))
       + texture(uShade, q - vec3(r.x, r.y * 0.4, 0.0)) + texture(uShade, q - vec3(-r.x * 0.4, r.y, 0.0));
     return smoothstep(0.1, 0.9, 1.0 - lit / 5.0 + (noise(world * 2.6) - 0.5) * 0.25);
   }
+  // Past the ship, and not inside it: the lights below reach nothing else.
+  bool inDeep(vec3 world) { vec2 off = world.xz - vec2(${SHIP.x.toFixed(1)}, ${SHIP.z.toFixed(1)}); return world.y < -14.0 && world.z > 150.0 && dot(off, off) > 310.0; }
+  // How near a point is to the middle of one of the shafts that reach the deep: 0 there, 1 at their edge, which the waves above move.
+  float shaftAt(vec3 world) {
+    float far = 9.0;
+    for (int i = 0; i < ${pools.length}; i++) {
+      vec2 off = (world.xz - uPool[i].xz - uBeam.xz / uBeam.y * (world.y - uPool[i].y)) * uPoolWide[i].xz;
+      far = min(far, dot(off, off));
+    }
+    return far;
+  }
+  float pooled(float far, float waves) { return smoothstep(1.0, 0.45, far + (waves - 0.5) * 0.8); }
+  float pool = 0.0;
   // Depth, night and the cave take the light away; the fish carries a little of it.
   vec3 shade(vec3 c, vec3 world) {
     float dark = caveDark(world);
@@ -356,7 +375,7 @@ export const common = /* glsl */ `
     if (dark < 1.0) {
       dim *= mix(vec3(1.0), vec3(0.50, 0.56, 0.72), kite * step(world.y, uRay.y - 1.5) * (0.35 + 0.65 * uSunny));
       dim *= mix(vec3(1.0), vec3(0.58, 0.63, 0.80), shaded(world) * (0.3 + 0.7 * uSunny) * mix(1.0, 0.6, smoothstep(-8.0, -30.0, world.y)));
-      dim = mix(dim, dim * vec3(0.30, 0.46, 0.62), smoothstep(-9.0, -32.0, world.y));
+      dim *= mix(vec3(1.0), mix(vec3(0.22, 0.38, 0.56), vec3(0.86, 0.96, 0.90), pool), smoothstep(-9.0, -32.0, world.y));
     }
     dim = mix(dim, uWater[0] * 0.35 + c * vec3(0.03, 0.05, 0.08), dark);
     if (dark > 0.0) {
@@ -378,6 +397,11 @@ export const common = /* glsl */ `
     float near = min(min(distance(world, uLamp[0]), distance(world, uLamp[1])), min(distance(world, uLamp[2]), distance(world, uLamp[3]) + 9.9 * (1.0 - NIGHT)));
     // Each light is only worked out where it can reach.
     if (near < 9.9) dim = mix(dim, c * vec3(1.0, 0.84, 0.62), (1.0 - smoothstep(1.5, 9.0, near + (noise(world * 1.2) - 0.5) * 1.6)) * 0.9);
+    if (abs(world.x) > 17.0 && inDeep(world)) {
+      float heat = 999.0;
+      for (int i = 0; i < 6; i++) { vec3 v = world - uFire[i]; heat = min(heat, dot(v, v)); }
+      if (heat < 141.0) dim = mix(dim, c * vec3(1.0, 0.66, 0.36), (1.0 - smoothstep(1.0, 11.0, sqrt(heat) + (noise(world * 0.9) - 0.5) * 1.8)) * mix(0.4, 0.8, NIGHT) * (0.92 + 0.08 * sin(uTime * 1.3 + world.x * 0.1)));
+    }
     // Jellyfish light the way in the deep and at night.
     if (uJelly[0].w + uJelly[1].w + uJelly[2].w + uJelly[3].w > 0.0) {
       vec4 far = vec4(distance(world, uJelly[0].xyz), distance(world, uJelly[1].xyz), distance(world, uJelly[2].xyz), distance(world, uJelly[3].xyz));
@@ -554,8 +578,12 @@ export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head =
         float light = dot(N, uSun) * 0.5 + 0.5;
         // Slide along the sun direction so the web wraps around shapes.
         vec2 beam = vWorld.xz - uSun.xz / uSun.y * vWorld.y;
+        if (inDeep(vWorld)) {
+          float far = shaftAt(vWorld);
+          if (far < 1.4) pool = pooled(far, noise(vec3(vWorld.xz * 0.22, uTime * 0.16)));
+        }
         float web = edge(0.62, texture(uWeb, beam / 9.0).r) * uSunny
-          * smoothstep(-24.0, -8.0, vWorld.y) * smoothstep(0.0, 0.5, N.y) * (1.0 - caveDark(vWorld));
+          * max(smoothstep(-24.0, -8.0, vWorld.y), pool) * smoothstep(0.0, 0.5, N.y) * (1.0 - caveDark(vWorld));
         vec3 col, glow = vec3(0.0);
         ${paint}
         #ifdef FISH
