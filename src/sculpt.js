@@ -2,6 +2,12 @@
 // anglerfish, in sculpt.bin. All sculpted by tools/sculpt.js.
 import { BufferAttribute, BufferGeometry } from 'three'
 
+// Stands in until a sculpture arrives. It already has positions and normals, or three.js would build the same shader once for it and again
+// for the sculpture, while the visitor watches.
+export const BLANK = new BufferGeometry()
+  .setAttribute('position', new BufferAttribute(new Float32Array(0), 3))
+  .setAttribute('normal', new BufferAttribute(new Int8Array(0), 3, true))
+
 export const STREAMS = ['index', 'pos', 'normal', 'shade', 'grow', 'more', 'kind']
 export const SIZE = { index: Int32Array, pos: Uint16Array, normal: Int8Array, shade: Uint8Array, grow: Uint8Array, more: Uint8Array, kind: Uint8Array }
 
@@ -32,7 +38,8 @@ export function* pieces(bytes) {
     g.setAttribute('aShade', new BufferAttribute(read.shade, 1, true))
     g.setAttribute('aGrow', new BufferAttribute(read.grow, 1, true))
     g.setAttribute('aMore', new BufferAttribute(read.more, 1, true))
-    g.setAttribute('aPart', new BufferAttribute(read.kind, 1))
+    // As bytes, the card would have to build the vertex shader again when it first draws the piece.
+    g.setAttribute('aPart', new BufferAttribute(Float32Array.from(read.kind), 1))
     g.setIndex(new BufferAttribute(order, 1))
     yield [name, g]
   }

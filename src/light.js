@@ -135,10 +135,12 @@ export function createBloom(renderer) {
       vec3 p = cameraPosition + dir * t;
       float up = SURFACE - p.y;
       vec2 top = p.xz + uBeam.xz / uBeam.y * up;
-      float gap = smoothstep(0.56, 0.66, noise(vec3(top * 0.2, uTime * 0.14)) * 0.65 + noise(vec3(top * 0.7, uTime * 0.3)) * 0.35);
+      float waves = noise(vec3(top * 0.2, uTime * 0.14)) * 0.65 + noise(vec3(top * 0.7, uTime * 0.3)) * 0.35, gap = smoothstep(0.56, 0.66, waves);
       float lit = textureLod(uShade, (uShadeAt * vec4(p, 1.0)).xyz - vec3(0.0, 0.0, 0.003), 0.0);
       // Less the light of an average stretch: a long look would add up to a white veil instead of shafts.
       sum += (gap * lit - 0.15) * exp(-max(up, 0.0) * 0.045 - t * 0.04) * step(0.0, up) * smoothstep(5.0, 14.0, t);
+      // The three shafts that reach the deep, in strands.
+      if (cameraPosition.y < -12.0 && cameraPosition.z > 115.0) sum += pooled(shaftAt(p), waves) * smoothstep(0.3, 0.68, waves) * 0.3 * exp(-t * 0.03) * smoothstep(5.0, 14.0, t);
     }
     float a = smoothstep(0.02, 0.35, 1.0 - exp(-sum * reach * 0.0086)) * 0.5;
     gl_FragColor = vec4(a * uSunny * (1.0 - uMurk) * (1.0 - caveDark(cameraPosition)), deep / 64.0, 0.0, 1.0); }`)

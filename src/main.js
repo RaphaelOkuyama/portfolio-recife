@@ -1,7 +1,9 @@
 import { Euler, MathUtils, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three'
-import { angleDiff, createSwim, heading, SPEED, stepSwim } from './swim.js'
+import { angleDiff, createSwim, ease, heading, SPEED, stepSwim } from './swim.js'
 import { createFish, KINDS } from './fish.js'
-import { createReef, cullPlants, lighten, tend } from './reef.js'
+import { createReef } from './reef.js'
+import { cullPlants, lighten } from './crowds.js'
+import { tend } from './ground.js'
 import { createRelief } from './bed.js'
 import { createSea } from './sea.js'
 import { createAnimals } from './animals.js'
@@ -12,6 +14,7 @@ import { createWreck } from './wreck.js'
 import { createSecrets } from './secrets.js'
 import { createDeep } from './deep.js'
 import { createEscape } from './escape.js'
+import { createArrival } from './arrival.js'
 import { loadSculpt } from './sculpt.js'
 import { t } from './lang.js'
 import { progress } from './loader.js'
@@ -25,7 +28,6 @@ import { onPanel, openAbout, openAll, openContact, openFind, openFishes, openLos
 import { caveDark, edge, indoors, START, SURFACE, world } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
-const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
 await progress(0.3)
@@ -56,12 +58,14 @@ const sea = createSea()
 const speech = document.querySelector('.speech')
 let hush = 0
 await progress(0.4)
-const animals = createAnimals((text) => {
+const quiet = () => speech.classList.remove('on')
+const say = (text, stay) => {
   speech.textContent = text
   speech.classList.add('on')
   clearTimeout(hush)
-  hush = setTimeout(() => speech.classList.remove('on'), 6500)
-})
+  if (!stay) hush = setTimeout(quiet, 6500)
+}
+const animals = createAnimals(say)
 await progress(0.5)
 const wreck = createWreck()
 const secrets = createSecrets()
@@ -89,6 +93,9 @@ card.querySelector('.got-it').addEventListener('click', () => { swum = Infinity;
 // 'above' the water, 'diving' through the surface, then 'swimming'.
 let stage = 'above'
 let dive = 0
+// Whether the reef can be drawn without a wait, whether at least the sand and the fish can, and for how many seconds a dive has been hanging
+// over the water because of it.
+let awake = false, firm = false, held = 0
 // The pointer stays in sight until the visitor is the fish.
 function arrive() {
   stage = 'swimming'
@@ -98,11 +105,7 @@ function startDive() {
   if (stage !== 'above') return
   document.body.classList.add('under')
   canvas.focus()
-  if (calm.matches) {
-    foam.animate({ opacity: [0, 1, 1, 0] }, { duration: 1400, easing: 'ease-in-out' })
-    stage = 'waiting'
-    setTimeout(arrive, 700)
-  } else stage = 'diving'
+  stage = calm.matches ? 'waiting' : 'diving'
 }
 document.querySelector('.intro button').addEventListener('click', () => {
   startDive()
@@ -179,7 +182,8 @@ canvas.addEventListener('webglcontextrestored', () => {
   stale = true
   // Pictures drawn once by the card itself are the only ones that do not come back alone.
   relief()
-  for (const o of unseen.splice(0)) o.visible = true
+  arrival.reveal()
+  wake()
   shade(casters)
   document.querySelector('dialog.lost')?.close()
 })
@@ -497,11 +501,26 @@ function update(dt) {
 
 // Overrides the camera until the dive ends, landing exactly on the swimming camera.
 const PLUNGE = 3.4
+// Until the reef is awake the lens hangs at the top of its hop, this far into the dive. After so many seconds it goes down with whoever came.
+const HANG = 0.225, PATIENCE = 4, BREATH = t('Respire fundo. O recife está acordando.', 'Take a deep breath. The reef is waking up.')
+let pace = 1
 const shore = new Vector3(0, SURFACE + 2.1, -17)
 const horizon = new Quaternion().setFromEuler(new Euler(0.16, Math.PI, 0))
 const under = new Vector3()
 function plunge(dt) {
-  if (stage === 'diving') dive = Math.min(1, dive + dt / PLUNGE)
+  if (stage !== 'above' && !awake) {
+    if (held < 0.6 && held + dt >= 0.6) say(BREATH, true)
+    if ((held += dt) > PATIENCE && firm) wake()
+  }
+  if (stage === 'waiting' && awake) {
+    stage = 'sinking'
+    foam.animate({ opacity: [0, 1, 1, 0] }, { duration: 1400, easing: 'ease-in-out' })
+    setTimeout(arrive, 700)
+  }
+  if (stage === 'diving') {
+    pace = awake ? lerp(pace, 1, ease(4, dt)) : Math.min(1, (HANG - dive) / 0.12)
+    dive = Math.min(1, dive + (dt * pace) / PLUNGE)
+  }
   const t = dive * dive * (3 - 2 * dive)
   const wasAbove = under.y > SURFACE
   under.copy(shore)
@@ -523,46 +542,45 @@ const shade = createShade(renderer, scene, weak ? 1024 : 2048)
 const casters = [reef, ...landmarks]
 shade(casters)
 
-// From above, the water hides the whole reef, so the first screen comes without it. The graphics driver goes on building shaders
-// for a second or two after it calls them ready, and whatever is drawn meanwhile waits: the pieces join later, one per frame,
-// or when the lens comes to the water.
-// The last one here comes first: the visitor is never without a fish.
-const unseen = [fauna.group, animals.group, deep, secrets.group, wreck.group, reef, fish.mesh]
-for (const o of unseen) o.visible = false
-let joining = false
-const built = () => renderer.compileAsync(scene, camera).then(() => new Promise((go) => setTimeout(go, 1500)))
+// What is under the water joins once it is ready, see arrival.js: first what the visitor dives into, then what is far from there.
+const entrance = [fauna.group, fish.mesh, animals.group, reef], beyond = [deep, wreck.group, secrets.group]
+const arrival = createArrival(renderer, scene, camera)
+arrival.hide([...entrance, ...beyond])
+function wake() {
+  if (awake) return
+  awake = true
+  if (held > 0.6) quiet()
+}
 await renderer.compileAsync(sea.group, camera, scene)
 update(0)
 draw()
 await progress(1)
 
 // The sculptures weigh more than all the rest, so they come after the first screen: the animals, soon met, then the carvings and only
-// then the big ones, which nobody sees in the first seconds. The shaders include those of the animals still without a shape and of whoever is hidden,
-// the ray and the whale, so their first visit does not stutter.
+// then the big ones, which nobody sees in the first seconds.
 const herd = loadSculpt('animals').then(animals.arm).catch(console.warn)
 // An empty mesh with its name waits for each carving.
 const hung = []
 const carved = herd.then(() => loadSculpt('carvings')).then((made) => scene.traverse((o) => { if (o.isMesh && made[o.name]) { o.geometry = made[o.name]; hung.push(o) } })).catch(console.warn)
-Promise.all([carved.then(() => loadSculpt('sculpt')), built().then(() => { joining = true })]).then(async ([sculpt]) => {
-  const face = secrets.arm(sculpt)
-  // Drawn before its shader is ready, it would hold the frame.
-  face.visible = false
+const last = carved.then(() => loadSculpt('sculpt'))
+arrival.call([fish.mesh, reef.getObjectByName('sand')]).then(() => { firm = true })
+arrival.call(entrance, herd).then(wake).then(() => arrival.call(beyond, carved)).then(async () => {
+  const sculpt = await last, face = secrets.arm(sculpt), late = [face, escape.group]
   escape.arm(sculpt)
-  await built()
-  // A hidden page may not have called everyone in yet, and the sun only draws what is there.
-  face.visible = true
-  for (const o of unseen.splice(0)) o.visible = true
+  arrival.hide(late)
+  await arrival.call(late)
   shade([face, ...hung])
   // Lighter shapes for what is heavy, one per picture.
   const heavy = []
   for (const group of alone) group.traverse((o) => { if (o.userData.swap && o.geometry.index) heavy.push(o) })
   for (const o of heavy) { await new Promise(requestAnimationFrame); lighten(o) }
-}).catch(console.warn)
+}).catch(console.warn).finally(arrival.reveal)
 
-let last = performance.now()
+let then = performance.now()
 renderer.setAnimationLoop((now) => {
-  const dt = (now - last) / 1000
-  last = now
+  const dt = (now - then) / 1000
+  then = now
+  if (arrival.step()) stale = true
   // Nothing moves in photo mode, so it only draws when the lens does.
   if (photo.on()) {
     if (stale) { stale = false; photo.aim() }
@@ -572,9 +590,8 @@ renderer.setAnimationLoop((now) => {
   const still = panelOpen() && level > 0 && !document.querySelector('dialog.secret')
   if (still && !stale) return
   stale = false
-  if (unseen.length && (joining || camera.position.y < SURFACE + 1)) unseen.pop().visible = true
   update(clamp(dt, 0, 0.05))
-  if (!panelOpen() && asked === undefined && !unseen.length) govern(dt)
+  if (!panelOpen() && asked === undefined && awake) govern(dt)
   draw()
 })
 

@@ -90,6 +90,7 @@ body:has(.loader:not(.done)) :is(.intro, .tools) { visibility: hidden; animation
   width: fit-content; margin-top: 1rem; padding: .6rem 1.1rem .7rem; font-size: clamp(1.125rem, 2vw, 1.5rem); line-height: 1.35;
   background: var(--ink); border-radius: 1rem .85rem 1.1rem .8rem; text-wrap: balance;
 }
+.intro p span { display: block; margin-top: .3em; font-size: .85em; text-wrap: balance; }
 .intro div { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.75rem; }
 .intro :is(button, a) {
   padding: .85rem 1.8rem 1rem;

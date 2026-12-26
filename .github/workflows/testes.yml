@@ -1,4 +1,4 @@
-# Runs the tests and builds the site on every push and pull request.
+# Runs the tests, builds the site and visits it in a real Chrome on every push and pull request.
 name: Testes
 on: [push, pull_request]
 permissions:
@@ -6,7 +6,7 @@ permissions:
 jobs:
   testes:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -16,3 +16,4 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: npm run test:browser

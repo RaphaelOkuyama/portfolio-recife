@@ -9,14 +9,15 @@ import { createBottle, createKey, FINDS } from './finds.js'
 import { GILT, gouache, PART, PART_IN, shared, SIGHT, tones } from './gouache.js'
 import { t as say } from './lang.js'
 import { createName } from './name.js'
+import { createMurals } from './murals.js'
 import { createFlat, createHeart, createPlanets } from './relics.js'
 import { build, lathe, piece as part, sweep } from './shapes.js'
+import { ease } from './swim.js'
 import { arches, cave, colliders, DEN, floor, inShip, MACHINE, NAME_Z, NOTES, random, SHIP, ship } from './world.js'
 
 const { lerp } = MathUtils
 const rand = random(43)
 const range = (a, b) => a + rand() * (b - a)
-const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
 const V = (x, y, z) => new Vector3(x, y, z)
 const onFloor = (x, z, up = 0) => V(x, floor(x, z) + up, z)
 
@@ -330,7 +331,7 @@ const CABINS = [[-2.7, -4.6], [2.7, 3], [0, 11.6]]
 export function createWreck() {
   const group = new Group()
   const hull = createShip()
-  group.add(...hull.meshes, createName())
+  group.add(...hull.meshes, createMurals(), createName())
   const places = [], spin = [], chests = []
   const add = (id, kind, pos, r, label, onMap = true) => places.push({ id, kind, pos, r, label, onMap })
 

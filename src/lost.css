@@ -1,0 +1,22 @@
+/* 404.html, for an address that leads nowhere: the dark water past the edge of the map, and what waits there, see escape.js.
+   It needs no script. */
+@import '@fontsource/bagel-fat-one/latin-400.css';
+@import '@fontsource/atkinson-hyperlegible/latin-400.css';
+@import './style.css';
+
+html:has(.adrift) { background: #020608; }
+/* The same moment twice: in the dark, and lit by the lure. */
+.lure, .lure::after { position: fixed; inset: 0; background: url(./lost-wide.webp) 60% 25% / cover; }
+.lure::after { content: ''; background-image: url(./lost-wide-lit.webp); animation: beckon 6s ease-in-out infinite; }
+@media (max-aspect-ratio: 4/5) {
+  .lure, .lure::after { background-image: url(./lost-tall.webp); background-position: top; }
+  .lure::after { background-image: url(./lost-tall-lit.webp); }
+}
+@keyframes beckon { 0%, 22% { opacity: 0; } 34%, 50% { opacity: 1; } 56% { opacity: .7; } 62%, 72% { opacity: 1; } 88%, to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lure::after { animation: none; } }
+
+.adrift h1 { font-size: clamp(2.4rem, 6vw, 4.75rem); }
+.adrift .intro p { padding: 0; background: none; }
+.adrift .also { margin-top: 1.5rem; font-size: 1.0625rem; }
+.adrift .also a { padding: 0; font: inherit; color: var(--yellow); background: none; text-decoration: underline; }
+@media (max-height: 32rem) { .adrift h1 { font-size: clamp(2rem, 11vh, 3rem); } .adrift .also { margin-top: .75rem; } }

@@ -6,7 +6,7 @@ import { celled, FISHY, gouache, shared, tones } from './gouache.js'
 import { ball, both, build, leaf, part, sweep, V, withGrow } from './shapes.js'
 import { barracuda, clown, dress, eagle, glimmer, hermit, lion, mandarin, napoleon, parrot, puffer, squid, sunfish } from './shoal.js'
 import { angleDiff } from './swim.js'
-import { thin } from './reef.js'
+import { thin } from './crowds.js'
 import { BURROWS, caveRing, DEN, floor, mounds, pathX, random, STATION, SURFACE, tour, WIDE } from './world.js'
 
 const { clamp, lerp } = MathUtils
@@ -423,7 +423,7 @@ const den = (i) => {
   const k = rocks[(i * 5 + 2) % rocks.length], a = i * 2.4, x = k.x + Math.cos(a) * k.r * 0.95, z = k.z + Math.sin(a) * k.r * 0.95
   return { pos: V(x, floor(x, z) + 0.12, z), turn: level(Math.atan2(Math.cos(a), Math.sin(a))), path: [1, 0.2, 0.55, rand()] }
 }
-// Looks out of its hole, see burrow() in reef.js.
+// Looks out of its hole, see burrow() in ground.js.
 const inHole = (i) => {
   const { at, yaw } = BURROWS[i]
   return { pos: V(at.x + Math.sin(yaw) * 0.1, at.y + 0.66, at.z + Math.cos(yaw) * 0.1), turn: level(yaw), path: [1, 0.27, 0.55, rand()] }

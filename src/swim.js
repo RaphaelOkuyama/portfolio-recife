@@ -19,6 +19,9 @@ export const angleDiff = (to, from) => {
   return Math.atan2(Math.sin(d), Math.cos(d))
 }
 
+// How much of the way to its goal something covers in this frame.
+export const ease = (rate, dt) => 1 - Math.exp(-rate * dt)
+
 export const createSwim = (pos) => ({
   pos: pos.clone(),
   vel: new Vector3(),

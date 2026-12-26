@@ -1,9 +1,10 @@
 // The figures of the ship, old paint over wood: the ram of the Going Merry at the bow and gold on the stern. And those of the temple, in marble:
 // horses of the sea on its gable, a throne. Sculpted by tools/carvings.js, which also says what each kind of surface is; the shapes arrive
 // after the first screen, see main.js.
-import { BufferGeometry, FrontSide, Mesh } from 'three'
+import { FrontSide, Mesh } from 'three'
 import { RINGS } from './anatomy.js'
 import { gouache, GILT, MARBLE, SIGHT, SOFT, tones } from './gouache.js'
+import { BLANK } from './sculpt.js'
 import { ship } from './world.js'
 
 const paint = () => gouache({
@@ -90,7 +91,8 @@ const paint = () => gouache({
     col = mix(col, threeTones(uWood, light + (grain - 0.5) * 0.35), edge(old, age));
     col = mix(col, threeTones(uMoss, light), edge(0.83, noise(vWorld * 1.5) * 0.75 + N.y * 0.2 + 0.1 * (1.0 - vShade)) * step(old, 0.82));
     col += sheen * (0.35 + 0.65 * uSunny);
-    glow = kind == 5 ? vec3(1.0, 0.72, 0.36) * (0.25 + 0.75 * NIGHT) * (0.6 + 0.4 * facing) : (col * 1.3 + 0.03) * vec3(1.0, 0.70, 0.40) * torch * (0.12 + 0.75 * NIGHT) + col * 0.05;
+    // The pearls of the temple, whose shade is 2, shine by day too.
+    glow = kind == 5 ? vec3(1.0, 0.72, 0.36) * (0.25 + 0.75 * max(NIGHT, step(1.5, vShade) * 0.7)) * (0.6 + 0.4 * facing) : (col * 1.3 + 0.03) * vec3(1.0, 0.70, 0.40) * torch * (0.12 + 0.75 * NIGHT) + col * 0.05;
     if (living > 0.0) glow += alive(uPlankton * 0.4, vWorld) * living;
     if (kind == 4) glow += col * 0.25 * NIGHT;
   `,
@@ -98,9 +100,9 @@ const paint = () => gouache({
 
 let material = null
 export const carving = () => (material ??= paint())
-// How far away a lighter shape will do, see lighten in reef.js.
+// How far away a lighter shape will do, see lighten in crowds.js.
 const SWAP = { ram: 45, stern: 35, pediment: 35, throne: 30, skull: 38 }
-const hung = (name) => Object.assign(new Mesh(new BufferGeometry(), carving()), { name, userData: { swap: SWAP[name], line: name === 'ram' ? 2 : -1 } })
+const hung = (name) => Object.assign(new Mesh(BLANK, carving()), { name, userData: { swap: SWAP[name], line: name === 'ram' ? 2 : -1 } })
 // One half and its image in the mirror.
 export const halves = (name, x, y, z) => [1, -1].map((s) => { const half = hung(name); half.position.set(x, y, z); half.scale.x = s; return half })
 export const createCarvings = () => ({ ram: hung('ram'), stern: halves('stern', 0, 0, ship.stern + 0.12) })

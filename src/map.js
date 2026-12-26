@@ -1,5 +1,5 @@
 // The painted chart: a porthole that follows the fish, and the whole reef on a sheet with a numbered key.
-import { arches, BONES, cave, caveRing, chimneys, current, EDGE, edge, floor, gems, mounds, NAME_Z, outer, random, SHIP, TEMPLE, tour, WIDE } from './world.js'
+import { arches, BONES, caveRing, chimneys, current, EDGE, edge, floor, gems, mounds, NAME_Z, outer, random, SHIP, TEMPLE, tour, WIDE } from './world.js'
 
 const K = 4.4 // pixels per unit on the painting
 const W = Math.ceil(EDGE.rx * 2 + 8), H = Math.ceil(EDGE.rz * 2 + 8), FAR = EDGE.z + EDGE.rz + 4

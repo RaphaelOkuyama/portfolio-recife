@@ -170,7 +170,9 @@ export function createName() {
         col = mix(mix(col * 0.72, col, edge(0.085, off)), threeTones(uGold, light + 0.25), gold);
       }
       col = mix(threeTones(uSand, light), col, edge(-0.7, grown));
-      glow = col * mix(0.05, 0.36 - 0.1 * panel, face) * smoothstep(-12.0, -28.0, vWorld.y) + vec3(1.0, 0.62, 0.22) * gold * (0.12 + 0.5 * NIGHT);
+      glow = col * mix(0.05, 0.36 - 0.1 * panel, face) * smoothstep(-12.0, -28.0, vWorld.y) + vec3(1.0, 0.62, 0.22) * gold * (0.12 + 0.75 * NIGHT)
+        // At night the gold is warm, and the stone around it lets that through.
+        + vec3(1.0, 0.46, 0.14) * exp(-abs(seam) * 15.0) * (0.75 + 0.25 * sin(uTime * 0.6 + vWorld.x * 0.35)) * 0.42 * NIGHT * smoothstep(-0.7, 1.0, grown);
     `,
   }))
   mesh.name = 'name'

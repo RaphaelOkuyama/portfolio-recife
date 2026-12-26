@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "test": "node --test",
+    "test:browser": "vite build && node --test tools/browser.js",
     "sculpt": "node tools/sculpt.js"
   },
   "dependencies": {
@@ -14,6 +15,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "playwright-core": "^1.66.1",
     "vite": "^8.4.5"
   }
 }
