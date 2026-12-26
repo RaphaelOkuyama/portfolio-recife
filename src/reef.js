@@ -1,14 +1,15 @@
 import {
   Box3, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, FrontSide, Frustum, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, LatheGeometry,
-  MathUtils, Matrix4, Mesh, PlaneGeometry, QuadraticBezierCurve3, Quaternion, Sphere, TorusGeometry, Vector2, Vector3,
+  MathUtils, Matrix4, Mesh, PlaneGeometry, QuadraticBezierCurve3, Quaternion, Sphere, SplineCurve, TorusGeometry, Vector2, Vector3,
 } from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BED, bed, cover, FOOT, publish, SAND, stamp, survey, TURF } from './bed.js'
+import { createCave, lip as caveLip, skylight } from './cave.js'
 import { CORALS } from './corals.js'
 import { build, lathe, sweep, V, withGrow } from './shapes.js'
 import { gouache, SOFT, tones } from './gouache.js'
 import { ledges } from './name.js'
-import { arches, BONES, cave, caveDark, caveRing, chimneys, colliders, current, DEN, edge, EDGE, floor, inShip, mounds, NAME_Z, NOTES, pathX, random, rockiness, SECRETS, SHIP, ship, STATION, TEMPLE, WIDE } from './world.js'
+import { arches, BONES, BURROWS, cave, caveDark, chimneys, colliders, current, DEN, edge, EDGE, floor, inShip, mounds, NAME_Z, NOTES, pathX, random, rockiness, SECRETS, SHIP, ship, STATION, TEMPLE, WIDE } from './world.js'
 
 const { lerp, smoothstep } = MathUtils
 const rand = random(29)
@@ -645,10 +646,20 @@ const frustum = new Frustum(), sight = new Matrix4(), one = new Matrix4(), ball 
 // Where the lighter shape takes over, sooner for small things, and where the haze hides the sand.
 const FAR = 32, SMALL = 20, HAZE = 170, LOST = 130
 const was = { at: new Vector3(Infinity), turn: new Quaternion(), zoom: 0, detail: 0 }
+// From deep inside the cave the reef only shows through its mouth and the crack in its ceiling. way, half: where each opens, seen from the lens.
+const HOLES = [[cave.mouth, cave.radius + 2.5], [skylight, 3]].map(([at, r]) => ({ at, r, way: new Vector3(), half: 0 }))
+let buried = false, walls = null
+function walled(x, y, z, r) {
+  if (!buried) return false
+  const a = x - cave.mouth.x, b = z - cave.mouth.z, along = a * cave.dx + b * cave.dz, l = was.at
+  if (along > -r - 3 && along < cave.length + r + 3 && Math.hypot(a * cave.dz - b * cave.dx, y - cave.mouth.y) < cave.radius + r) return false
+  const d = Math.hypot(x - l.x, y - l.y, z - l.z), wide = Math.asin(Math.min(1, r / d))
+  return !HOLES.some(({ way, half }) => Math.acos(MathUtils.clamp(((x - l.x) * way.x + (y - l.y) * way.y + (z - l.z) * way.z) / d, -1, 1)) < half + wide)
+}
 // For what moves: where the lens is and whether it sees this ball. Each mover is called again whenever the lens has moved.
 export const view = {
   at: was.at, movers: [],
-  sees: (x, y, z, r) => frustum.planes.every(({ normal: f, constant }) => f.x * x + f.y * y + f.z * z + constant > -r - 1),
+  sees: (x, y, z, r) => frustum.planes.every(({ normal: f, constant }) => f.x * x + f.y * y + f.z * z + constant > -r - 1) && !walled(x, y, z, r),
 }
 // landmarks: groups of single things far apart, which drown in the haze as the sand does.
 export function cullPlants(camera, detail, landmarks = []) {
@@ -659,20 +670,24 @@ export function cullPlants(camera, detail, landmarks = []) {
   was.at.copy(camera.position)
   was.turn.copy(camera.quaternion)
   Object.assign(was, { zoom, detail })
+  buried = caveDark(was.at) > 0.2
+  // Its walls come first there, so what they hide costs nothing.
+  if (walls) walls.renderOrder = buried ? -2 : 0
+  for (const h of HOLES) { h.half = Math.asin(Math.min(1, h.r / h.way.copy(h.at).sub(was.at).length())); h.way.normalize() }
   frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
   const { x, y, z } = camera.position, faces = frustum.planes
   // The fine sheet follows in whole steps, so its points never slide over the ground. From high up nobody sees the relief.
   bed.uFine.value.set(Math.round(x), Math.round(z), sheet.allowed && y - floor(x, z) < NEAR ? 1 : 0)
   sheet.mesh.visible = bed.uFine.value.z > 0
   // Beyond the haze the sand has the colour of the water.
-  for (const { mesh, ball: b } of ground) mesh.visible = b.distanceToPoint(camera.position) < HAZE
+  for (const { mesh, ball: b } of ground) mesh.visible = b.distanceToPoint(camera.position) < HAZE && !walled(b.center.x, b.center.y, b.center.z, b.radius)
   // By layer, because some of them are shown and hidden for reasons of their own.
   for (const group of landmarks) group.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh) return
     const { shapes, swap } = o.userData, whole = shapes?.[0] ?? o.geometry
     if (!whole.boundingBox) whole.computeBoundingBox()
-    const d = box.copy(whole.boundingBox).applyMatrix4(o.matrixWorld).distanceToPoint(camera.position)
-    o.layers.set(d < LOST ? 0 : 31)
+    const d = box.copy(whole.boundingBox).applyMatrix4(o.matrixWorld).distanceToPoint(camera.position), { center: c, radius } = box.getBoundingSphere(ball)
+    o.layers.set(d < LOST && !walled(c.x, c.y, c.z, radius) ? 0 : 31)
     if (shapes) o.geometry = shapes[d > swap * detail ? 1 : 0]
   })
   for (const { mesh, far, all, balls, near: swap, reach, light, extra, kept } of plants) {
@@ -685,6 +700,7 @@ export function cullPlants(camera, detail, landmarks = []) {
       const d = Math.sqrt((bx - x) ** 2 + (by - y) ** 2 + (bz - z) ** 2), grown = Math.min(1, (end - d) / (end * 0.2))
       if (grown <= 0) continue
       for (const { normal: f, constant } of faces) if (f.x * bx + f.y * by + f.z * bz + constant < -r - 0.5 - d * 0.03) continue search
+      if (walled(bx, by, bz, r)) continue
       const to = distant && d > swap ? distant : near, a = i * 16, b = to.n++ * 16
       if (d < to.d) to.d = d
       for (let k = 0; k < 16; k++) to.out[b + k] = all[a + k] * (k < 12 ? grown : 1)
@@ -775,6 +791,8 @@ function claims() {
   }
 }
 let garden = []
+// What grows around the mouth of the cave, and how many. Few of the heavy ones: all of them are near the lens at once.
+const MOUTH = Object.entries({ lace: 5, fan: 6, torch: 5, hammer: 3, sun: 5, anemone: 1, firework: 5, cloud: 6, carnation: 12, whips: 6, sponges: 8, folds: 12, zoas: 12, button: 12, mushroom: 13, crust: 30 })
 function scatter(group) {
   const at = new Vector3(), q = new Quaternion(), tilt = new Quaternion(), normal = new Vector3(), m = new Matrix4(), scale = new Vector3(), spot = new Vector3(), aboard = ship.frame.clone().invert()
   const kinds = { ...KINDS, ...CORALS }, shapes = {}, prints = {}, planted = {}, spots = []
@@ -882,8 +900,9 @@ function scatter(group) {
   for (let z = 0; z < 8.5; z += 1.2) { at.set(0, 1, z).applyMatrix4(ship.bow); take([at.x, at.z, 4.6 * Math.sqrt(1 - (z / 9.5) ** 2)]) }
   // So do the bones of the whale.
   for (let x = -10; x < 13; x += 2) take([BONES[0] + x, BONES[1], 4])
-  // Nothing hides a bottle with a message.
+  // Nothing hides a bottle with a message, nor stands before a moray.
   for (const [, x, z] of NOTES) take([x, z, 1.3])
+  for (const { at: { x, z }, yaw } of BURROWS) take([x + Math.sin(yaw) * 0.8, z + Math.cos(yaw) * 0.8, 0.9])
   garden = []
   const size = ({ name, s, first }) => (first ? 1000 : name === 'grass' ? -1000 : 0) + prints[name][0][3] * s
   // Seen from above once it leans with the ground: its middle moves, and its height shows a little.
@@ -918,6 +937,21 @@ function scatter(group) {
     if (LAWN.includes(name)) stamp(TURF, spot, 2.6, (a, _, b) => 1 - smoothstep(Math.hypot(a - spot.x, b - spot.z), 0.4, 2.6))
     if (kind.solid && may) colliders.push({ c: spot.clone().setY(spot.y + kind.solid[0] * s), r: kind.solid[1] * s, small: true })
   }
+  // The mouth of the cave wears a garden of its own, up its sides and over the top. With a dice of its own, so nothing else moves.
+  const own = random(73), ring = [], front = new Vector3(-cave.dx, 0, -cave.dz)
+  for (const [name, many] of MOUTH) for (let i = 0; i < many; i++) {
+    const s = lerp(...kinds[name].size, own()) * 0.75, r = prints[name][0][3] * s
+    for (let tries = 0; tries < 40; tries++) {
+      const fan = name === 'fan' || name === 'lace', { at: root, up, out } = caveLip(own() * (fan ? 0.2 : 0.95), lerp(0.12, 3.02, own()))
+      if (ring.some((o) => o.root.distanceTo(root) < (o.r + r) * 0.6)) continue
+      ring.push({ root, r })
+      q.setFromUnitVectors(UP, up).multiply(tilt.setFromAxisAngle(UP, own() * 6.28))
+      // Fans crown the rock and show their face to whoever arrives.
+      if (fan) { up.lerp(out, 0.6).normalize(); at.crossVectors(up, front).normalize(); q.setFromRotationMatrix(m.makeBasis(at, up, spot.crossVectors(at, up))) }
+      planted[name].push(m.compose(root, q, scale.setScalar(s)).clone())
+      break
+    }
+  }
   for (const [name, kind] of Object.entries(kinds)) {
     const mesh = Object.assign(new InstancedMesh(shapes[name], kind.paint(), planted[name].length), { name, frustumCulled: false })
     planted[name].forEach((place, i) => mesh.setMatrixAt(i, place))
@@ -935,7 +969,7 @@ function scatter(group) {
 
 // Layers of old sea floor, bent a little: the same lines in the shape of a rock and in its paint.
 const strata = (x, y, z) => y * 0.9 + Math.sin(x * 0.31 + z * 0.23) * 0.7 + Math.sin(z * 0.53 - x * 0.17) * 0.35
-// Rock and what grows on it, the same for mounds, arches, boulders and the cave.
+// Rock and what grows on it, the same for mounds, arches and boulders. The cave has its own, see cave.js.
 const GROWTH = { uRock: tones('rock'), uMoss: tones('moss'), uPink: tones('anemone'), uRuby: tones('wine'), uOrange: tones('coral'), uGold: tones('yellow') }
 const CRAG = /* glsl */ `${SOFT}
   float strata(vec3 at) { return at.y * 0.9 + sin(at.x * 0.31 + at.z * 0.23) * 0.7 + sin(at.z * 0.53 - at.x * 0.17) * 0.35; }
@@ -983,10 +1017,10 @@ const stone = () => gouache({
   head: CRAG,
   fixed: GROWTH,
   paint: /* glsl */ `
-    float inside = caveDark(vWorld);
-    vec4 made = crag(N, light, web, 1.0 - inside);
-    col = made.rgb;
-    glow = colonies(vWorld) * max(inside * 0.8, NIGHT * 0.5) + alive(uGold[1], vWorld) * made.w;
+    vec4 made = crag(N, light, web, 1.0);
+    // Only the holes of the morays have an inside.
+    col = made.rgb * (1.0 - 0.97 * vGrow);
+    glow = (colonies(vWorld) * NIGHT * 0.5 + alive(uGold[1], vWorld) * made.w) * (1.0 - vGrow);
   `,
 })
 // Weathers a smooth rock that already stands in its place: each layer sticks out its own way, with a groove between one and the next.
@@ -1009,6 +1043,20 @@ function arch(R) {
     p.setXYZ(i, x + (p.getX(i) - x) * k, y + (p.getY(i) - y) * k, p.getZ(i) * k)
   }
   return lumpy(g, 0.35)
+}
+// A rock with a hole, out of which a moray looks along +z. aGrow: how deep in the hole a point lies. own: no two are alike.
+function burrow(own) {
+  // Turned round its axis: from the back over the crown and the rim, then down to the end of the hole.
+  const outline = new SplineCurve([[0, -2.4], [0.9, -2.2], [1.3, -1.6], [1.36, -0.9], [1.18, -0.3], [0.88, 0.05], [0.62, 0.1], [0.46, -0.04], [0.42, -0.28], [0.38, -0.5], [0.22, -0.62], [0, -0.65]].map(([r, z]) => new Vector2(r, z)))
+  const g = mergeVertices(new LatheGeometry(outline.getPoints(30), 30).deleteAttribute('uv').deleteAttribute('normal').rotateX(Math.PI / 2)), p = g.attributes.position
+  withGrow(g, (x, y, z) => (Math.hypot(x, y) < 0.5 && z > -1 ? smoothstep(-z, 0, 0.45) : 0))
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), out = smoothstep(Math.hypot(x, y), 0.4, 1.1)
+    const k = 1 + (Math.sin(x * 2.1 + own) * Math.cos(y * 2.4 + own * 1.7) + 0.5 * Math.sin(z * 2.9 + x + own * 2.3)) * (0.05 + 0.15 * out)
+    p.setXYZ(i, x * k * (1 + 0.22 * out), y * k, z)
+  }
+  g.computeVertexNormals()
+  return g
 }
 
 // Splits the floor in squares that share its vertices, so what is behind the camera is skipped.
@@ -1149,36 +1197,13 @@ export function tend({ halo, specks }) {
   turf.geometry.instanceCount = Math.round(TUFTS * specks)
 }
 
-// A thick tube: outer wall, rim, inner wall, closed at the far end.
-function caveRock() {
-  const L = cave.length, R = cave.radius
-  const wall = [[L + 7, 0], [L + 6.5, 4]]
-  for (let i = 0; i <= 14; i++) wall.push([lerp(L + 4, -0.5, i / 14), R + 3.6 + (i === 0 ? -1.2 : 0)])
-  wall.push([-1.6, R + 2.4], [-1.2, R + 0.9])
-  for (let i = 0; i <= 14; i++) wall.push([lerp(0, L, i / 14), R])
-  wall.push([L + 1.5, R * 0.6], [L + 1.8, 0])
-  const pos = [], index = [], p = new Vector3(), SIDES = 40
-  wall.forEach(([along, r], i) => {
-    for (let j = 0; j < SIDES; j++) {
-      const a = (j / SIDES) * Math.PI * 2
-      caveRing(along, r, a, p)
-      const k = (Math.sin(p.x * 0.7) * Math.cos(p.y * 0.9 + p.z * 0.3) + 0.5 * Math.sin(p.z * 1.3 + p.y)) * 0.6
-      caveRing(along + k * 0.4, r && r + k, a, p)
-      pos.push(p.x, p.y, p.z)
-      if (i < wall.length - 1) {
-        const q = i * SIDES + j, w = i * SIDES + ((j + 1) % SIDES)
-        index.push(q, w, q + SIDES, w, w + SIDES, q + SIDES)
-      }
-    }
-  })
-  return build(pos, pos.slice(0, pos.length / 3).fill(0), index)
-}
-
 export function createReef() {
   const group = new Group()
   const rock = stone()
-  const floorTiles = sand()
-  group.add(floorTiles, new Mesh(caveRock(), rock))
+  const floorTiles = sand(), grotto = createCave()
+  walls = grotto[0]
+  group.add(floorTiles, ...grotto)
+  for (const mesh of grotto) { mesh.geometry.computeBoundingSphere(); ground.push({ mesh, ball: mesh.geometry.boundingSphere }) }
   for (const [x, z, R, turn] of [[...arches[0], 6, 0.2], [...arches[1], 8, -0.3], [...arches[2], 6, 1]]) {
     const m = new Mesh(arch(R), rock)
     m.position.set(x, floor(x, z) - 0.8, z)
@@ -1200,6 +1225,15 @@ export function createReef() {
     group.add(m)
     colliders.push({ c: m.position, r })
   }
+  BURROWS.forEach(({ at, yaw }, i) => {
+    const m = new Mesh(burrow(i * 1.9), rock)
+    m.rotation.set(-0.26, yaw, 0, 'YXZ')
+    m.position.copy(at).y += 0.8
+    m.name = 'burrow'
+    weathered(m, 0.1)
+    group.add(m)
+    colliders.push({ c: m.localToWorld(new Vector3(0, 0, -1.05)), r: 1.4 })
+  })
   scatter(group)
   darkenFeet()
   publish()

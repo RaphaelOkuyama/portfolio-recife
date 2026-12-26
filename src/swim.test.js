@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FrontSide, Matrix4, PerspectiveCamera, Vector3 } from 'three'
+import { FrontSide, Matrix4, PerspectiveCamera, Raycaster, Vector3 } from 'three'
 import { createSwim, stepSwim, SPEED } from './swim.js'
 import { createFish, KINDS } from './fish.js'
-import { BONES, cave, caveDark, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
+import { BONES, BURROWS, cave, caveDark, caveRing, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
 import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
 import { shared } from './gouache.js'
 import { CORALS } from './corals.js'
-import { coarse, createReef, cullPlants, sparse } from './reef.js'
+import { coarse, createReef, cullPlants, sparse, view } from './reef.js'
 import { cover, FOOT, SAND } from './bed.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createAnimals } from './animals.js'
@@ -154,6 +154,10 @@ test('the ship can be crossed from the mouth, cabin by cabin, and left by the st
   assert.ok(wall.pos.distanceTo(inShip(0, 3, -4)) < 8, 'the hull must hold')
 })
 
+test('what hangs and stands in the cave leaves the way open to its machine', () => {
+  follow(createSwim(caveRing(-6, 0, 0)), [caveRing(6, 0, 0), caveRing(12, 0, 0), caveRing(17.5, 1, 0)])
+})
+
 test('every place has its text, is within reach, and the three keys can be taken', () => {
   const texts = new Set([...projects, ...about, ...contacts, ...finds].map((c) => c.id).concat('secret', 'habilidades'))
   assert.deepEqual(new Set(wreck.places.map((p) => p.id)), texts)
@@ -201,6 +205,20 @@ test('fauna: everyone lives above the sand, under the surface and inside the bay
   let close = 0
   for (let i = 0; i < 60 * 60; i++) { fauna.update(1 / 60, s); close += fauna.dolphins.mesh.visible && fauna.dolphins.mesh.position.distanceTo(s.pos) < 12 }
   assert.ok(close > 60 * 4 && !fauna.dolphins.mesh.visible, `company for ${close / 60} s`)
+})
+
+test('fauna: every moray looks out of the hole of its own rock, with nothing before it', () => {
+  const moray = createFauna(reef).group.children.find((o) => o.name === 'moray'), m = new Matrix4(), ray = new Raycaster()
+  assert.equal(moray.count, BURROWS.length)
+  reef.updateMatrixWorld()
+  for (let i = 0; i < moray.count; i++) {
+    moray.getMatrixAt(i, m)
+    const from = new Vector3(0, -0.03, -0.2).applyMatrix4(m)
+    // The rock is within reach on every side but the front.
+    const met = (x, y, z, far) => { ray.set(from, new Vector3(x, y, z).transformDirection(m)); ray.far = far; return ray.intersectObject(reef)[0]?.object.name }
+    for (const side of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, -1]]) assert.equal(met(...side, 1.2), 'burrow', `moray ${i} toward ${side}`)
+    assert.equal(met(0, 0, 1, 2.5), undefined, `something before moray ${i}`)
+  }
 })
 
 test('fauna: the dolphins jump whenever the fish does, then go back under', () => {
@@ -490,6 +508,8 @@ test('no coral stands on another', () => {
     const at = mesh.geometry.attributes.position, step = Math.ceil(at.count / 400)
     for (let i = 0; i < mesh.count; i++, id++) {
       mesh.getMatrixAt(i, m)
+      // Around the mouth of the cave they grow on a wall, one above the other.
+      if (p.setFromMatrixPosition(m).distanceTo(cave.mouth) < 11) continue
       const mine = new Set()
       for (let k = 0; k < at.count; k += step) {
         // Kelp sways far above its neighbours: only its foot counts.
@@ -618,4 +638,14 @@ test('animals: only the jellyfish the lens sees are drawn, and the far ones with
   camera.lookAt(camera.position.x, 500, camera.position.z + 1)
   cullPlants(camera, 1)
   assert.equal(drawn()[1], 0)
+})
+
+test('from inside the cave only what shows through its mouth is drawn', () => {
+  const camera = new PerspectiveCamera(55, 1.6, 0.1, 600), sees = (...at) => { const { x, y, z } = caveRing(...at); return view.sees(x, y, z, 1) }
+  const from = (along) => { camera.position.copy(caveRing(along, 0, 0)); camera.lookAt(caveRing(along - 50, 0, 0)); cullPlants(camera, 1) }
+  from(18)
+  assert.ok(sees(-20, 0, 0) && !sees(-20, 26, 0))
+  // The same view from open water has no wall in it.
+  from(-4)
+  assert.ok(sees(-42, 0, 0) && sees(-42, 26, 0))
 })

@@ -1,6 +1,6 @@
-import { Color, Data3DTexture, DoubleSide, LinearFilter, MathUtils, Matrix4, RedFormat, RepeatWrapping, ShaderMaterial, UniformsGroup, Vector2, Vector3, Vector4 } from 'three'
+import { Color, Data3DTexture, DoubleSide, LinearFilter, MathUtils, Matrix4, RedFormat, RepeatWrapping, RGFormat, ShaderMaterial, UniformsGroup, Vector2, Vector3, Vector4 } from 'three'
 import { LANTERN } from './anatomy.js'
-import { cave, current, EDGE, inShip, random, ship, START, SURFACE } from './world.js'
+import { cave, caveRing, current, EDGE, gems, inShip, MACHINE, random, ship, START, SURFACE } from './world.js'
 
 export const PALETTE = {
   purple: ['#4A1C74', '#8E3FA8', '#C07AD6'],
@@ -36,7 +36,13 @@ export const PALETTE = {
   bars: ['#050609', '#17171C', '#3E3638'],
   lips: ['#1C0F12', '#54302F', '#9A6A5C'],
   gullet: ['#24060F', '#75202F', '#C86A68'],
+  belly: ['#24060F', '#81232F', '#DB7A70'],
   horn: ['#3C282B', '#8E6B5F', '#DDBDA2'],
+  slate: ['#26304F', '#616E8C', '#CDC3B6'],
+  turf: ['#17474A', '#3F8462', '#A3C77C'],
+  rosy: ['#64304F', '#B26784', '#F0BDBD'],
+  rust: ['#74332C', '#C76A44', '#F4B587'],
+  jade: ['#17595C', '#4FB59C', '#C4F3DA'],
   plankton: '#B9F5D0',
 }
 
@@ -55,6 +61,30 @@ function lattice() {
   map.needsUpdate = true
   return map
 }
+
+// Cells packed like polyps, scales or pebbles. Red: how far a point is from the middle of its cell. Green: a number of the cell's own.
+function honeycomb() {
+  const C = 8, K = 4, N = C * K, rand = random(37), near = new Float32Array(N ** 3).fill(1), out = new Uint8Array(N ** 3 * 2).fill(255)
+  for (let c = 0; c < N; c += K) for (let b = 0; b < N; b += K) for (let a = 0; a < N; a += K) {
+    const x = a + (0.15 + rand() * 0.7) * K, y = b + (0.15 + rand() * 0.7) * K, z = c + (0.15 + rand() * 0.7) * K, own = rand() * 255
+    for (let k = Math.ceil(z - K); k < z + K; k++) for (let j = Math.ceil(y - K); j < y + K; j++) {
+      const row = ((k & (N - 1)) * N + (j & (N - 1))) * N, yz = (j - y) * (j - y) + (k - z) * (k - z)
+      for (let i = Math.ceil(x - K); i < x + K; i++) {
+        const at = row + (i & (N - 1)), d = ((i - x) * (i - x) + yz) / (K * K)
+        if (d < near[at]) { near[at] = d; out[at * 2] = Math.sqrt(d) * 255; out[at * 2 + 1] = own }
+      }
+    }
+  }
+  const map = new Data3DTexture(out, N, N, N)
+  map.format = RGFormat
+  map.minFilter = map.magFilter = LinearFilter
+  map.wrapS = map.wrapT = map.wrapR = RepeatWrapping
+  map.needsUpdate = true
+  return map
+}
+// For the few that ask for them: `uniforms: celled`, and CELLS in the head.
+export const celled = { uCells: { value: honeycomb() } }
+export const CELLS = 'uniform highp sampler3D uCells; vec2 cells(vec3 x) { return textureLod(uCells, x / 8.0, 0.0).rg; }\n'
 
 // Shared by reference: updating one value updates every material.
 export const shared = {
@@ -135,6 +165,8 @@ export const PART = { vertexHead: 'attribute float aPart; varying float vRaw;', 
 export const PART_IN = 'varying float vRaw;\n#define vPart floor(vRaw + 0.5)\n'
 // Three tones without edges, for what is looked at from close by.
 export const SOFT = 'vec3 soft3(vec3 t[3], float l) { return mix(mix(t[0] * 0.55, t[1], smoothstep(0.08, 0.55, l)), t[2], smoothstep(0.5, 1.0, l)); }'
+// The same three with a crisp edge halfway, like a brush that ran out of water.
+export const WASHES = 'vec3 washes(vec3 t[3], float l) { return mix(mix(t[0], t[1], 0.5 * edge(0.42, l) + 0.5 * smoothstep(0.10, 0.66, l)), t[2], 0.5 * edge(0.80, l) + 0.5 * smoothstep(0.52, 1.06, l)); }\n'
 // Old white stone, veined and overgrown. damp: 1 where moss likes to begin, in joints and corners. Its w is 1 inside a crack, where tiny
 // things live. Wants SOFT before it.
 export const MARBLE = /* glsl */ `
@@ -173,6 +205,12 @@ export const SIGHT = /* glsl */ `
 // 0 from dawn to dusk, 1 at night. The shaders have the same formula.
 export const night = () => MathUtils.smoothstep(shared.uGlow.value, 0.7, 1)
 
+// The crystals of the cave: every one in `gems` picks one of these.
+export const GEMS = ['#6FF0E0', '#FF86AE', '#86BEFF', '#FFAE74'].map((c) => new Color(c))
+// The two directions across the sunbeam that falls on the machine: along the crack in the ceiling, which follows the cave, and across it.
+const LANE = new Vector3(cave.dx, 0, cave.dz).addScaledVector(shared.uSun.value, -new Vector3(cave.dx, 0, cave.dz).dot(shared.uSun.value)).normalize()
+export const lane = [LANE, shared.uSun.value.clone().cross(LANE)]
+
 // What never changes is written into the shader, so it is not sent again with every draw.
 const vec3 = (v) => `vec3(${(v.isColor ? [v.r, v.g, v.b] : [v.x, v.y, v.z]).map((n) => n.toFixed(5)).join()})`
 const constant = (name, v) => (Array.isArray(v) ? `const vec3 ${name}[${v.length}] = vec3[${v.length}](${v.map(vec3).join()});` : `const vec3 ${name} = ${vec3(v)};`)
@@ -196,6 +234,10 @@ export const common = /* glsl */ `
   ${constant('uPlankton', shared.uPlankton.value)}
   ${constant('uMouth', cave.mouth)}
   ${constant('uEnd', cave.end)}
+  ${constant('uGem', gems.map(([along, turn, , far = cave.radius - 1.1]) => caveRing(along, far, turn)))}
+  ${constant('uGemTone', gems.map(([, , tone]) => GEMS[tone]))}
+  ${constant('uMachine', MACHINE)}
+  ${constant('uLane', lane)}
   ${constant('uLamp', [inShip(-2.2, 4.6, -5), inShip(2.2, 4.6, 3), inShip(0, 6.4, 10.6), new Vector3(...LANTERN).applyMatrix4(ship.bow)])}
 
   ${HASH}
@@ -309,10 +351,29 @@ export const common = /* glsl */ `
     vec2 q = world.xz - uRay.xz + uSun.xz / uSun.y * (uRay.y - world.y);
     q = vec2(q.x * cos(uRay.w) - q.y * sin(uRay.w), q.x * sin(uRay.w) + q.y * cos(uRay.w));
     float kite = abs(q.x) / 4.6 + abs(q.y + abs(q.x) * 0.25) / 2.3;
-    dim *= mix(vec3(1.0), vec3(0.50, 0.56, 0.72), (1.0 - edge(1.0, kite)) * step(world.y, uRay.y - 1.5) * (0.35 + 0.65 * uSunny));
-    dim *= mix(vec3(1.0), vec3(0.58, 0.63, 0.80), shaded(world) * (0.3 + 0.7 * uSunny) * mix(1.0, 0.6, smoothstep(-8.0, -30.0, world.y)));
-    dim = mix(dim, dim * vec3(0.30, 0.46, 0.62), smoothstep(-9.0, -32.0, world.y));
+    kite = 1.0 - edge(1.0, kite);
+    // Whatever lies deep in the cave gets none of the light outside.
+    if (dark < 1.0) {
+      dim *= mix(vec3(1.0), vec3(0.50, 0.56, 0.72), kite * step(world.y, uRay.y - 1.5) * (0.35 + 0.65 * uSunny));
+      dim *= mix(vec3(1.0), vec3(0.58, 0.63, 0.80), shaded(world) * (0.3 + 0.7 * uSunny) * mix(1.0, 0.6, smoothstep(-8.0, -30.0, world.y)));
+      dim = mix(dim, dim * vec3(0.30, 0.46, 0.62), smoothstep(-9.0, -32.0, world.y));
+    }
     dim = mix(dim, uWater[0] * 0.35 + c * vec3(0.03, 0.05, 0.08), dark);
+    if (dark > 0.0) {
+      // Crystals light the cave, each in its own colour, and the sun falls through the crack on the machine.
+      float soft = (noise(world * 1.3) - 0.5) * 1.8;
+      vec3 lit = vec3(0.0);
+      for (int i = 0; i < ${gems.length}; i++) {
+        vec3 off = world - uGem[i];
+        float k = max(0.0, 1.0 - dot(off, off) * (0.018 + 0.009 * soft));
+        k *= k;
+        lit += uGemTone[i] * k * k;
+      }
+      dim += c * lit * (0.66 + 0.14 * sin(uTime * 0.6 + world.x * 0.4)) * dark;
+      vec3 v = world - uMachine;
+      float beam = 1.0 - smoothstep(0.55, 1.05, length(vec2(dot(v, uLane[0]) / 2.1, dot(v, uLane[1]) / 1.15)) + soft * 0.12);
+      dim = mix(dim, c * mix(vec3(0.42, 0.60, 0.92), vec3(1.02, 0.98, 0.88), uSunny), beam * dark * (0.35 + 0.60 * uSunny));
+    }
     // Warm lanterns inside the ship, and at night the one on the bow.
     float near = min(min(distance(world, uLamp[0]), distance(world, uLamp[1])), min(distance(world, uLamp[2]), distance(world, uLamp[3]) + 9.9 * (1.0 - NIGHT)));
     // Each light is only worked out where it can reach.

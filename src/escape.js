@@ -2,10 +2,11 @@
 // blinks far out; Aka swims to see it, and the giant anglerfish that carries it swallows Aka and spits it back into the reef.
 // Past the name, in the deep, Poseidon himself sends it home. No text, no penalty; the second time is shorter.
 import { CatmullRomCurve3, Float32BufferAttribute, Group, MathUtils, Mesh, SphereGeometry, Vector3 } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RING, trident } from './deep.js'
-import { gouache, night, shared, SOFT, tones } from './gouache.js'
+import { celled, CELLS, gouache, night, shared, SOFT, tones } from './gouache.js'
 import { ground, level, room, STEP, trail } from './passage.js'
-import { V, withGrow } from './shapes.js'
+import { ball, both, curve, lathe, line, part, sweep, V, withGrow } from './shapes.js'
 import { angleDiff } from './swim.js'
 import { ABYSS, colliders, edge, EDGE, floor, LIMIT, NAME_Z, SURFACE } from './world.js'
 
@@ -130,20 +131,73 @@ function createGulper(sculpt) {
   return { mesh, ...u }
 }
 
+// The inside of the anglerfish: slack folds that never hold still, and what it swallowed before.
 function createBelly() {
-  return new Mesh(withGrow(new SphereGeometry(8.6, 48, 32), () => 0), gouache({
-    fixed: { uFlesh: tones('wine') },
+  const group = new Group(), at = (i) => V(Math.sin(i * 2.1 + 0.5) * 4.6, [0.9, 1.7, -1.3][i], Math.cos(i * 2.1 + 0.5) * 4.6)
+  group.add(new Mesh(withGrow(new SphereGeometry(8.6, 96, 64), () => 0), gouache({
+    uniforms: celled, fixed: { uFlesh: tones('belly') },
     move: 'p *= 1.0 + 0.035 * sin(uTime * 4.2) + 0.05 * sin(p.y * 1.3 + uTime * 2.0);',
+    head: /* glsl */ `
+      ${SOFT} ${CELLS}
+      // Tilts the light as if the surface rose by h.
+      vec3 emboss(vec3 N, vec3 world, float h) {
+        vec3 across = dFdx(world), down = dFdy(world), a = cross(down, N), b = cross(N, across);
+        float det = dot(across, a);
+        return normalize(abs(det) * N - sign(det) * (dFdx(h) * a + dFdy(h) * b));
+      }`,
     paint: /* glsl */ `
-      float fold = sin(vObj.y * 2.1 + noise(vObj * 0.5) * 7.0);
-      col = mix(uFlesh[0] * 0.5, uFlesh[1] * 0.7, edge(0.2, fold));
-      col = mix(col, uFlesh[2] * 0.6, edge(0.88, fold));
+      vec3 d = normalize(vObj), eye = normalize(cameraPosition - vWorld), lamp = uFish + vec3(0.0, 2.5, 0.0) - vWorld;
+      // Folds round on top and deep between, all from sines so that their relief stays smooth.
+      vec3 w = d * 3.0 + 0.40 * sin(d.yzx * 4.3 + vec3(uTime * 0.6, 1.3, 2.1)) + 0.15 * sin(d.zxy * 9.7 + vec3(0.7, uTime * 0.9, 4.0));
+      float run = w.y * 3.6 + 0.9 * sin(w.x * 1.6) + 0.5 * sin(w.z * 2.3), top = pow(abs(sin(run)), 0.6);
+      vec2 villi = cells(vObj * 1.7);
+      vec3 plain = N;
+      N = emboss(N, vWorld, top * 0.8);
+      light = (0.22 + 0.78 * max(0.0, dot(N, normalize(lamp)))) * mix(0.3, 1.0, top) * 24.0 / (20.0 + dot(lamp, lamp) * 0.5) - (villi.x - 0.3) * 0.16 * top;
+      col = soft3(uFlesh, light) * mix(0.35, 1.0, smoothstep(0.05, 0.6, top));
+      // The bait passes outside, and its light comes through the wall with the veins drawn on it.
+      float vein = smoothstep(0.03, 0.004, abs(noise(vec3(w.x * 3.4, run * 0.45, w.z * 3.4)) * 0.8 + noise(vObj * 1.6) * 0.2 - 0.5));
+      float seep = pow(max(0.0, dot(d, normalize(vec3(sin(uTime * 1.1), 0.5, cos(uTime * 1.1))))), 7.0);
+      col = mix(col, uFlesh[0], max(seep * 0.8, vein * 0.25));
+      glow = vec3(0.02, 0.30, 0.29) * seep * (0.1 + 0.9 * top * light * 1.6) * (1.0 - 0.75 * vein);
+      // The lantern warms the wall behind it, by night as by day.
+      vec3 flame = vec3(${at(1).toArray().map((n) => n.toFixed(2))}) - vObj;
+      glow += uFlesh[2] * vec3(1.0, 0.52, 0.22) * max(0.0, dot(N, normalize(flame))) * (0.2 + 0.8 * top) * 5.0 / (4.0 + dot(flame, flame)) * (1.0 - 0.5 * vein);
       // Everything it ever swallowed that knew how to shine.
       vec3 g = vObj * 1.5 + vec3(0.0, uTime * 0.12, 0.0), id = floor(g);
-      float dot1 = 1.0 - edge(0.1 + 0.16 * hash(id), length(fract(g) - 0.5));
-      glow = mix(uPlankton, vec3(1.0, 0.6, 0.85), step(0.7, hash(id + 3.0))) * dot1 * step(0.6, hash(id + 1.0)) * (0.6 + 0.4 * sin(uTime * 3.0 + hash(id) * 40.0));
+      float bead = smoothstep(0.10 + 0.14 * hash(id), 0.02, length(fract(g) - 0.5)) * step(0.66, hash(id + 1.0));
+      glow += mix(uPlankton, vec3(1.0, 0.6, 0.85), step(0.7, hash(id + 3.0))) * bead * (0.6 + 0.4 * sin(uTime * 3.0 + hash(id) * 40.0));
+      col += vec3(1.0, 0.80, 0.78) * pow(max(0.0, dot(N, normalize(normalize(lamp) + eye))), 50.0) * 0.5 * smoothstep(0.12, 0.4, distance(N, plain)) * smoothstep(0.3, 0.7, noise(vObj * 1.8));
     `,
-  }))
+  })))
+  // The bones of a fish, a lantern still lit and somebody's boot. aPart: 0 bone, 1 metal, 2 flame, 3 black, 4 leather, 5 its darker parts.
+  const material = gouache({
+    fixed: { uBone: tones('sand'), uGold: tones('bronze'), uHide: tones('shell') },
+    vertexHead: 'attribute float aPart; varying float vRaw;', move: 'vRaw = aPart;', head: `varying float vRaw; ${SOFT}`,
+    paint: /* glsl */ `
+      float id = floor(vRaw + 0.5);
+      light = 0.35 + 0.65 * max(0.0, dot(N, normalize(uFish + vec3(0.0, 3.0, 0.0) - vWorld))) + (noise(vObj * 7.0) - 0.5) * 0.3;
+      col = id < 0.5 ? soft3(uBone, light) : id < 1.5 ? soft3(uGold, light) : id < 3.5 ? vec3(0.02, 0.01, 0.02) : soft3(uHide, light - (id - 4.0) * 0.25);
+      if (id == 2.0) { col = vec3(1.0, 0.72, 0.36); glow = vec3(0.75, 0.42, 0.12) * (0.75 + 0.25 * sin(uTime * 9.0 + sin(uTime * 23.0))); }
+    `,
+  })
+  const bar = (id, points, r, sides, bends = points.length - 1) => part(id, sweep(curve(points, bends), typeof r === 'function' ? r : () => r, sides))
+  const loose = [
+    [bar(0, [[-1.1, 0, 0], [-0.3, 0.1, 0], [0.5, 0, 0], [0.95, 0.02, 0]], 0.05, 6, 14),
+      ...Array.from({ length: 9 }, (_, i) => both((s) => bar(0, [[-0.75 + i * 0.16, 0.05, 0], [-0.83 + i * 0.16, s * 0.3 * Math.sin(0.5 + i * 0.27), 0.1], [-0.98 + i * 0.16, s * 0.5 * Math.sin(0.5 + i * 0.27), 0.02]], (t) => 0.034 * (1.2 - t), 5, 6))).flat(),
+      ...both((s) => bar(0, [[-1.05, 0, 0], [-1.35, s * 0.24, 0], [-1.62, s * 0.46, 0]], (t) => 0.05 * (1.2 - t), 5)),
+      part(0, ball(0.3, 1.1, 0.02, 0, 1.25, 0.9, 0.55, 14)), ...both((s) => part(3, ball(0.085, 1.18, 0.1, s * 0.14, 1, 1, 0.5, 10))), bar(0, [[0.95, -0.14, 0], [1.25, -0.26, 0], [1.45, -0.14, 0]], 0.05, 5)],
+    [part(1, lathe([[0, 0.72], [0.16, 0.7], [0.2, 0.58], [0.42, 0.46], [0.46, 0.38], [0.3, 0.36]], 14)), part(1, lathe([[0.3, -0.42], [0.46, -0.44], [0.46, -0.56], [0, -0.6]], 14)), part(2, lathe([[0.26, 0.38], [0.34, 0.2], [0.36, -0.1], [0.27, -0.42]], 14)),
+      ...Array.from({ length: 5 }, (_, i) => { const x = Math.cos(i * 1.2566), z = Math.sin(i * 1.2566); return bar(1, [[x * 0.42, 0.42, z * 0.42], [x * 0.44, 0, z * 0.44], [x * 0.42, -0.5, z * 0.42]], 0.028, 5) }),
+      bar(1, Array.from({ length: 13 }, (_, i) => [Math.cos(i * 0.2618) * 0.22, 0.56 + Math.sin(i * 0.2618) * 0.46, 0]), 0.03, 5)],
+    [bar(4, [[0, 0.85, 0], [0, 0.4, 0.02], [0.02, 0, 0], [0.18, -0.3, 0], [0.52, -0.4, 0], [0.86, -0.43, 0]], line(0.36, 0.33, 0.29, 0.32, 0.27, 0.13), 14, 18), part(5, ball(0.5, 0.36, -0.62, 0, 1.25, 0.16, 0.6, 16)), part(5, lathe([[0.38, 0.92], [0.42, 0.88], [0.4, 0.74], [0.35, 0.72]], 16)), part(3, ball(0.33, 0, 0.88, 0, 1, 0.12, 1, 14))],
+  ].map((shapes) => new Mesh(mergeGeometries(shapes), material))
+  // They tumble slowly with it.
+  const stir = (t) => loose.forEach((m, i) => {
+    m.rotation.set(Math.sin(t * 0.9 + i) * 0.7, t * (0.5 + i * 0.2) + i, Math.cos(t * 0.7 + i * 2) * 0.6)
+    m.position.copy(at(i)).y -= Math.cos(t * 2 + i * 2) * 0.18
+  })
+  return Object.assign(group.add(...loose), { stir })
 }
 
 // Poseidon, from the hips up; the rest is lost in the dark. The origin is between his eyes, looking toward +z.
@@ -459,6 +513,7 @@ export function createEscape({ swim, look, rig, sea, sound, dusk, calm, hide = [
       sound.gulp()
       swim.pos.copy(home)
       belly.position.copy(home)
+      belly.stir(0)
       belly.visible = true
       murk = 0
       show(false)
@@ -468,6 +523,7 @@ export function createEscape({ swim, look, rig, sea, sound, dusk, calm, hide = [
     } else if (stage === 1) {
       dark = Math.max(1 - t / 0.35, smoothstep(t, inside - 0.2, inside))
       swim.pos.copy(home).add(p.set(Math.sin(t * 2) * 0.5, Math.sin(t * 3.1) * 0.4, 0))
+      belly.stir(t)
       swim.roll = Math.sin(t * 2.6) * 0.5
       swim.yaw += dt * 0.8
       carried(dt, 0.3)
