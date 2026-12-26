@@ -19,4 +19,15 @@ const hints = {
     }),
   },
 }
-export default { plugins: [words, hints], build: { rolldownOptions: { input: ['index.html', 'en/index.html', 'projetos/index.html', 'en/projects/index.html', '404.html'] } } }
+const pages = ['index.html', 'en/index.html', 'projetos/index.html', 'en/projects/index.html', '404.html']
+// An address that does not exist leads to 404.html on the published site. On this computer Vite would show the reef instead.
+const lost = ({ middlewares }) => () => middlewares.use((req, _, next) => {
+  const path = req.url.slice(1).split('?')[0]
+  if (req.headers.accept?.includes('text/html')) req.url = '/' + (pages.find((page) => page === path || page === `${path}/index.html`) ?? '404.html')
+  next()
+})
+export default {
+  appType: 'mpa',
+  plugins: [words, hints, { name: 'lost', configureServer: lost, configurePreviewServer: lost }],
+  build: { rolldownOptions: { input: pages } },
+}
