@@ -315,13 +315,14 @@ a.close { width: fit-content; text-decoration: none; }
   .speech, .prompt { font-size: 1.125rem; }
   .card { padding: .9rem 1.1rem 1rem; }
   .card h2 { font-size: 1.35rem; margin-bottom: .5rem; }
-}
-@media (max-width: 40rem) {
-  .tools { flex-direction: column; align-items: flex-start; z-index: 1; }
+  .tools { z-index: 1; }
   .under .more { display: block; }
   .under .tools:not(.open) :is(#sound, #photo, #fish, a) { display: none; }
-  .touch .card { top: calc(var(--top) + 8.75rem); }
   .tools.open ~ .card { visibility: hidden; transition: none; }
+}
+@media (max-width: 40rem) {
+  .tools { flex-direction: column; align-items: flex-start; }
+  .touch .card { top: calc(var(--top) + 8.75rem); }
   .touch .prompt { bottom: calc(var(--bottom) + 9.75rem); }
   .touch .speech { bottom: calc(var(--bottom) + 13.75rem); }
   #keys:not(:empty) { max-width: 10rem; }
