@@ -156,7 +156,7 @@ export function chest(size) {
     shapes = [[...body(), ...spilt], lid(), inside].map((parts) => mergeGeometries(parts))
   }
   paint ??= material()
-  const [base, cover, inside] = shapes.map((g) => Object.assign(new Mesh(g, paint), { userData: { swap: 16 } }))
+  const [base, cover, inside] = shapes.map((g) => Object.assign(new Mesh(g, paint), { userData: { folds: true } }))
   cover.position.set(0, H, D / 2)
   // Nobody sees it through the lid.
   inside.visible = false

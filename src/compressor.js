@@ -251,6 +251,6 @@ export function createCompressor() {
   needle.position.set(x, y, 0.815)
   mesh.add(needle)
   mesh.name = 'compressor'
-  mesh.userData.swap = 22
+  mesh.userData.folds = true
   return { mesh, needle }
 }

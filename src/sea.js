@@ -14,12 +14,12 @@ export const DULL = {
   transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor,
   blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
 }
-const VIEW = 'gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);'
+const VIEW = 'gl_Position = projectionMatrix * (viewMatrix * vec4(p, 1.0));'
 
 // Open water with two ranges of far reefs, cut out in flat colour, that slide a little as the visitor swims.
 const distant = /* glsl */ `
   vec3 distantWater(vec3 dir) {
-    vec3 c = waterColor(dir);
+    vec3 c = behind();
     // Below them there is only water, the same the deep ground fades into: whoever hangs over it must not see where it ends.
     float feet = smoothstep(-0.5, -0.1, dir.y) * (1.0 - uMurk);
     if (feet <= 0.0) return c;
@@ -134,7 +134,7 @@ const surface = () => loose(new Mesh(rings(), new ShaderMaterial({
       // From below the sky fits in a round window overhead; around it the surface mirrors the deep.
       float look = dir.y + dot(wave.yz, dir.xz) * 0.55 + wave.x * 0.10;
       vec3 sky = mix(uWater[2], vec3(1.0, 0.98, 0.9), 0.25 + 0.45 * uSunny) * (1.0 - 0.35 * uStorm) + uFlash * 0.5;
-      c = mix(waterColor(dir), uWater[2], 0.35 * edge(0.18, look) + 0.45 * edge(0.42, look));
+      c = mix(behind(), uWater[2], 0.35 * edge(0.18, look) + 0.45 * edge(0.42, look));
       c = mix(c, sky, 0.55 * edge(0.60, look) + 0.45 * edge(0.72, look));
       // Folds of the waves draw thin bright lines.
       float fold = 1.0 - abs(wave.x * 1.3 + wave.y * 0.6) * 9.0;
@@ -196,7 +196,7 @@ function rays() {
       float a = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x) * smoothstep(0.38, 0.62, brush);
       a *= smoothstep(0.0, 0.75, vUv.y) * vFade * uSunny * 0.26 * (1.0 - uMurk) * step(cameraPosition.y, SURFACE);
       // The deeper the visitor, the less sun is left.
-      a *= mix(0.3, 1.0, smoothstep(-28.0, -5.0, cameraPosition.y)) * (1.0 - caveDark(cameraPosition));
+      a *= mix(0.3, 1.0, smoothstep(-28.0, -5.0, cameraPosition.y)) * (1.0 - uInCave);
       gl_FragColor = vec4(mix(uWater[2], vec3(1.0, 0.97, 0.85), 0.45), a); ${OUT} }`,
   })))
 }
@@ -309,7 +309,8 @@ function createDust() {
       float puff = 1.0 - length(q) - (noise(vec3(q * 2.2, vOwn * 40.0)) - 0.3) * 0.9 - vAge * 0.3;
       float a = edge(0.05, puff) * (1.0 - vAge) * 0.75 * smoothstep(0.8, 3.0, distance(vWorld, cameraPosition));
       vec3 c = mix(uSand[1], uSand[2], edge(0.35, puff - q.y * 0.3));
-      gl_FragColor = vec4(fogged(shade(c, vWorld), vWorld), a); ${OUT} }`,
+      float cavern = caveDark(vWorld);
+      gl_FragColor = vec4(fogged(shade(c, vWorld, cavern), vWorld, cavern), a); ${OUT} }`,
   })))
   let next = 0, owed = 0
   return {
@@ -465,6 +466,9 @@ export function createSea() {
       for (const w of wakes) w.w *= Math.exp(-2.6 * dt)
       if ((clock += dt) > 0.16) { clock = 0; slot = (slot + 1) % WAKES }
       wakes[slot].set(swim.pos.x, swim.pos.y, swim.pos.z, 0.5 + Math.min(0.8, speed / 9))
+      let far = 0
+      for (const w of wakes) if (w.w > 0.001) far = Math.max(far, swim.pos.distanceTo(w))
+      shared.uStirred.value = far + 2.8
     },
   }
 }

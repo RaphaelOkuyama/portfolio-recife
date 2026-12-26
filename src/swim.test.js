@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FrontSide, Matrix4, PerspectiveCamera, Raycaster, Vector3 } from 'three'
+import { Box3, FrontSide, Matrix4, PerspectiveCamera, Raycaster, Vector3 } from 'three'
 import { createSwim, stepSwim, SPEED } from './swim.js'
 import { createFish, KINDS } from './fish.js'
 import { BONES, BURROWS, cave, caveDark, caveRing, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
@@ -8,7 +8,8 @@ import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
 import { shared } from './gouache.js'
 import { CORALS } from './corals.js'
 import { createReef } from './reef.js'
-import { coarse, cullPlants, sparse, view } from './crowds.js'
+import { coarse, cullPlants, known, view } from './crowds.js'
+import { fold } from './fold.js'
 import { cover, FOOT, SAND } from './bed.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createAnimals } from './animals.js'
@@ -267,9 +268,9 @@ test('animals: the turtle leads, the school opens, jellyfish push without trappi
 })
 
 test('quality steps down only as far as a slow device needs', () => {
-  const settle = (frameTime, start = 0) => {
+  const settle = (frameTime, start = 0, best) => {
     let level, clock = 0
-    const tick = createGovernor(start, (_, n) => { level = n })
+    const tick = createGovernor(start, (_, n) => { level = n }, best)
     while (clock < 90) { const dt = frameTime(level, clock); tick(dt); clock += dt }
     return level
   }
@@ -280,6 +281,10 @@ test('quality steps down only as far as a slow device needs', () => {
   assert.equal(settle((n, t) => (t < 9 ? [0.05, 0.03, 0.016, 0.012][n] : 1 / 60)), 0)
   // A battery saver holds every level at 30 fps, so quality is not to blame.
   assert.equal(settle(() => 1 / 30, 1), 1)
+  // From a careful start up to the best that is allowed, and back if that is too much.
+  assert.equal(settle(() => 1 / 60, 1), 1)
+  assert.equal(settle(() => 1 / 60, 1, 0), 0)
+  assert.equal(settle((n) => [0.03, 0.016, 0.012, 0.01][n], 1, 0), 1)
 })
 
 test('a fast climb leaps out of the water and falls back in, a cruise does not', () => {
@@ -545,8 +550,8 @@ test('distant corals keep their size with far fewer triangles', () => {
   }
 })
 
-test('what is heavy has a lighter shape from afar, of the same size, with every paint apart and thin lines whole', () => {
-  const g = deep.getObjectByName('temple').geometry, light = sparse(g, 0.11, 3)
+test('what is heavy has a lighter shape from afar, of the same size and with every paint apart', () => {
+  const g = deep.getObjectByName('temple').geometry, light = g.clone().setIndex([...fold({ index: g.index.array, reads: known(g), limit: 0.0084 })])
   const paints = ({ index, attributes: { aPart } }) => {
     const found = {}
     for (let i = 0; i < index.count; i += 3) {
@@ -558,9 +563,9 @@ test('what is heavy has a lighter shape from afar, of the same size, with every 
   }
   const all = paints(g), few = paints(light)
   assert.deepEqual(Object.keys(few), Object.keys(all))
-  assert.ok(few[3] === all[3] && light.index.count < g.index.count * 0.5, `${light.index.count} of ${g.index.count}`)
-  for (const h of [g, light]) h.computeBoundingBox()
-  for (const end of ['min', 'max']) assert.ok(light.boundingBox[end].distanceTo(g.boundingBox[end]) < 0.2, end)
+  assert.ok(light.index.count < g.index.count * 0.5, `${light.index.count} of ${g.index.count}`)
+  const ends = ({ index, attributes: { position } }) => new Box3().setFromPoints([...index.array].map((i) => new Vector3().fromBufferAttribute(position, i)))
+  for (const end of ['min', 'max']) assert.ok(ends(light)[end].distanceTo(ends(g)[end]) < 0.05, end)
 })
 
 test('every sculpture that arrives is whole and has its place, and the octopus lies on its rock', () => {

@@ -4,14 +4,14 @@ import {
   SplineCurve, TorusGeometry, Vector2, Vector3,
 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { bed, BED, cover, FOOT, SAND, stamp, survey } from './bed.js'
+import { bed, BED, cover, FOOT, SAND, stamp, survey, TURF } from './bed.js'
 import { flat, ground, view } from './crowds.js'
 import { gouache, SOFT, tones } from './gouache.js'
 import { withGrow } from './shapes.js'
 import { clump, late, lumpy, range, ribbon } from './species.js'
 import { colliders, floor } from './world.js'
 
-const { smoothstep } = MathUtils
+const { clamp, euclideanModulo, smoothstep } = MathUtils
 // Layers of old sea floor, bent a little: the same lines in the shape of a rock and in its paint.
 const strata = (x, y, z) => y * 0.9 + Math.sin(x * 0.31 + z * 0.23) * 0.7 + Math.sin(z * 0.53 - x * 0.17) * 0.35
 // Rock and what grows on it, the same for mounds, arches and boulders. The cave has its own, see cave.js.
@@ -65,7 +65,7 @@ export const stone = () => gouache({
     vec4 made = crag(N, light, web, 1.0);
     // Only the holes of the morays have an inside.
     col = made.rgb * (1.0 - 0.97 * vGrow);
-    glow = (colonies(vWorld) * NIGHT * 0.5 + alive(uGold[1], vWorld) * made.w) * (1.0 - vGrow);
+    if (uGlow > 0.7) glow = (colonies(vWorld) * NIGHT * 0.5 + alive(uGold[1], vWorld) * made.w) * (1.0 - vGrow) + apart();
   `,
 })
 // Weathers a smooth rock that already stands in its place: each layer sticks out its own way, with a groove between one and the next.
@@ -181,7 +181,7 @@ export function sand() {
         glow += SEA_FIRE * NIGHT * stirred(vWorld) * (0.3 + 1.6 * edge(0.55, texture(uRelief, q * 4.0).b));
       }
       col = mix(col, rock.rgb, stony);
-      glow += alive(uGold[1], vWorld) * rock.w * stony;
+      if (uGlow > 0.7) glow += alive(uGold[1], vWorld) * rock.w * stony + apart();
       // Less light reaches the sand around the foot of things.
       col *= mix(vec3(1.0), vec3(0.56, 0.58, 0.74), smoothstep(0.05, 1.0, lies.a + (relief.a - 0.5) * 0.2));
       shadeBias = 0.08;
@@ -214,9 +214,9 @@ export function sand() {
 }
 
 // Turf sown by the graphics card: a box of tufts that wraps around the lens, always in the same spots, and each one looks at
-// the bed to see whether anything grows where it stands. Nothing has to be placed, sorted or sent.
+// the bed to see how tall it grows where it stands. Only those that grow at all and are in sight are sent there.
 const TUFTS = 2600, BOX = 34
-let turf = null
+let turf = null, tufts = TUFTS
 export function lawn() {
   const g = new InstancedBufferGeometry(), blades = flat(clump(4, 0.17, () => ribbon(range(0.2, 0.42), 0.03, 2, 0.05)), 3, [0, 1, 2])
   Object.assign(g.attributes, blades.attributes)
@@ -240,10 +240,27 @@ export function lawn() {
       glow = alive(uLit, vWorld) * smoothstep(0.5, 1.0, vGrow) * 0.5;
     `,
   }))
+  const own = g.attributes.aSeed, seeds = own.array.slice(), wide = SAND.x * 2 + 1
+  const around = (seed, eye) => (euclideanModulo(seed - eye / BOX + 0.5, 1) - 0.5) * BOX + eye
+  view.movers.push(() => {
+    const { x, y, z } = view.at
+    let n = 0
+    for (let i = 0; i < tufts * 4; i += 4) {
+      const a = around(seeds[i], x), b = around(seeds[i + 1], z)
+      const c = ((clamp(Math.floor(b), SAND.z0, SAND.z1 - 1) - SAND.z0) * wide + clamp(Math.floor(a), -SAND.x, SAND.x - 1) + SAND.x) * 4, d = c + wide * 4
+      if (Math.max(cover[c + TURF], cover[c + 4 + TURF], cover[d + TURF], cover[d + 4 + TURF]) <= seeds[i + 3] * 0.8) continue
+      if (Math.hypot(a - x, cover[c] - y, b - z) > BOX / 2 + 2 || !view.sees(a, cover[c], b, 2)) continue
+      for (let k = 0; k < 4; k++) own.array[n * 4 + k] = seeds[i + k]
+      n++
+    }
+    g.instanceCount = n
+    turf.visible = n > 0
+    own.needsUpdate = true
+  })
   return Object.assign(turf, { frustumCulled: false, name: 'turf', userData: { noShade: true } })
 }
 // How much of the ground each level of quality gets.
 export function tend({ halo, specks }) {
   sheet.allowed = !!halo
-  turf.geometry.instanceCount = Math.round(TUFTS * specks)
+  tufts = Math.round(TUFTS * specks)
 }

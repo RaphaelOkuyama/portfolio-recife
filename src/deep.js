@@ -207,7 +207,7 @@ function temple() {
 
   const mesh = new Mesh(mergeGeometries(parts), carving()), throne = halves('throne', 0, 2, Z)
   mesh.name = 'temple'
-  Object.assign(mesh.userData, { swap: 45, line: 3 })
+  mesh.userData.folds = true
   for (const half of throne) half.scale.multiplyScalar(K)
   const group = new Group().add(mesh, ...halves('pediment', 0, TOP, 6.65), ...throne)
   group.applyMatrix4(frame)
@@ -254,7 +254,7 @@ function smoke(mouths) {
       if (dot(N, eye / far) < 0.14 + 0.62 * vLife + (billow - 0.5) * 1.7 + smoothstep(5.0, 2.5, far)) discard;
       light += (billow - 0.5) * 1.3 + 0.05;
       // It takes the colour of the water as it thins out.
-      col = mix(mix(soft3(uTone, light), soft3(uPale, light), 0.18 + 0.4 * vLife), waterColor(-eye / far), smoothstep(0.15, 1.0, vLife) * 0.75);
+      col = mix(mix(soft3(uTone, light), soft3(uPale, light), 0.18 + 0.4 * vLife), behind(), smoothstep(0.15, 1.0, vLife) * 0.75);
       glow = vec3(1.0, 0.42, 0.12) * smoothstep(0.2, 0.0, vLife) * 0.6 * (1.2 - light);
     `,
   }), mouths.length * PUFFS), m = new Matrix4()
@@ -378,7 +378,7 @@ function bones() {
   const skull = halves('skull', 5.5, sand(8.4) - 0.12, 0)
   for (const half of skull) { half.material = material; half.rotation.y = Math.PI / 2 }
   for (const [x, y, r] of [[6, 1, 1.3], [7.4, 1, 1.35], [8.8, 0.6, 1.2], [10.2, 0.4, 0.9], [11.4, 0.25, 0.5]]) solid(V(BONES[0] + x, sand(x) + y, BONES[1]), r)
-  const rest = Object.assign(new Mesh(geometry, material), { name: 'bones', userData: { swap: 45 } }), group = new Group().add(rest, ...skull)
+  const rest = Object.assign(new Mesh(geometry, material), { name: 'bones', userData: { folds: true } }), group = new Group().add(rest, ...skull)
   group.position.set(BONES[0], 0, BONES[1])
   return group
 }

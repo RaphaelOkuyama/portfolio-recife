@@ -488,7 +488,7 @@ export function createFish() {
       look.uSnout.value = body[0][2]
     },
     // Every fish in profile, painted on the canvas of the sea by the shader that is already there. The next frame covers them.
-    portraits(renderer) {
+    portraits(renderer, veil) {
       const canvas = renderer.domElement, k = renderer.getPixelRatio(), width = Math.min(360, canvas.width), height = Math.round(width / 1.5)
       const lens = new PerspectiveCamera(18.5, width / height, 0.1, 20), worn = fish.kind, clear = renderer.getClearColor(new Color())
       mesh.visible = true // right after the dive it may still be waiting for its turn, see main.js
@@ -496,6 +496,7 @@ export function createFish() {
       mesh.rotation.set(0, 2.75, 0)
       lens.position.set(START.x + 6.4, START.y + 0.5, START.z + 0.2)
       lens.lookAt(START.x, START.y, START.z + 0.2)
+      veil(lens, width, height)
       renderer.setClearColor(shared.uWater.value[1])
       renderer.setViewport(0, 0, width / k, height / k)
       const all = Object.keys(KINDS).map((kind) => {

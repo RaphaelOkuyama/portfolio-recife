@@ -6,7 +6,7 @@ import { celled, FISHY, gouache, shared, tones } from './gouache.js'
 import { ball, both, build, leaf, part, sweep, V, withGrow } from './shapes.js'
 import { barracuda, clown, dress, eagle, glimmer, hermit, lion, mandarin, napoleon, parrot, puffer, squid, sunfish } from './shoal.js'
 import { angleDiff } from './swim.js'
-import { thin } from './crowds.js'
+import { thin, wear } from './crowds.js'
 import { BURROWS, caveRing, DEN, floor, mounds, pathX, random, STATION, SURFACE, tour, WIDE } from './world.js'
 
 const { clamp, lerp } = MathUtils
@@ -469,13 +469,12 @@ function populate(name, { make, n, size, home, look, radius, reach = 60 }) {
     path.set(h.path, i * 4)
     mesh.setMatrixAt(i, m.compose(h.pos, h.turn ?? q.identity(), V(s, s, s)))
   }
-  const extra = new InstancedBufferAttribute(path, 4)
-  mesh.geometry.setAttribute('aPath', extra)
+  mesh.geometry.setAttribute('aPath', new InstancedBufferAttribute(path, 4))
   mesh.name = name
   mesh.frustumCulled = false
   const widest = look.way ? 0 : Math.max(...Array.from({ length: n }, (_, i) => path[i * 4]))
   // Only the plentiful ones are halved on weak devices.
-  if (reach) thin(mesh, (radius ?? widest + 1.5) / size[0] + 1, reach, extra, n > 20)
+  if (reach) thin(mesh, (radius ?? widest + 1.5) / size[0] + 1, reach, n > 20, { size: size[1] })
   return mesh
 }
 
@@ -619,6 +618,7 @@ function createStation() {
     home: (i) => ({ pos: base.clone().add(V(0, 0.3 + i * 0.25, 0)), path: [1.5 + i * 0.35, i % 2 ? -0.7 : 0.8, 0.45, i / 3] }),
     look: { colors: ['azure', 'ink', 'foam'], skin: 8, beat: 11, shy: 1.2 },
   })
+  helpers.userData.folds = 0.8
   mesh.add(helpers)
   const group = new Group().add(mesh, wrasses)
   return {
@@ -626,6 +626,7 @@ function createStation() {
     update(dt, swim) {
       const away = swim.pos.distanceTo(base)
       group.visible = away < 75
+      wear(helpers, away - 3)
       // Shuts its mouth when someone gets too close, and opens again once they back off.
       uOpen.value += ((away < 3.6 ? 0 : 1) - uOpen.value) * (1 - Math.exp(-2.5 * dt))
       mesh.position.y = base.y + Math.sin(shared.uTime.value * 0.55) * 0.12

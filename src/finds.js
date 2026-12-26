@@ -277,6 +277,6 @@ const find = (make, more) => {
   if (!shapes.has(make)) shapes.set(make, mergeGeometries(make()))
   return Object.assign(new Mesh(shapes.get(make), material), { userData: { ...more } })
 }
-export const createBottle = () => find(bottle, { swap: 30 })
+export const createBottle = () => find(bottle, { folds: true })
 export const createKey = () => find(key, { noShade: true })
 export const FINDS = { cadeado: () => find(lock), bussola: () => find(compass), engrenagem: () => find(gears), pergaminho: () => find(scroll), vitral: () => find(stone) }

@@ -32,8 +32,7 @@ const carved = (name, { vertexHead = '', move = '', head = '', ...rest }) => Obj
     float blink(float up) { return edge(1.05 - 2.4 * smoothstep(0.992, 1.0, sin(uTime * 1.1)), up); }
     ${head}`,
   ...rest,
-  // See lighten in crowds.js.
-})), { name, userData: { swap: name === 'whale' ? 60 : 36 } })
+})), { name, userData: { folds: true } })
 const vec3 = (v) => `vec3(${v.map((n) => n.toFixed(4))})`
 const pairs = (name, list) => `const vec2 ${name}[${list.length}] = vec2[${list.length}](${list.map((v) => `vec2(${v.map((n) => n.toFixed(4))})`)});`
 
@@ -421,6 +420,7 @@ function createRay() {
       mesh.rotation.x = dt ? clamp(-climb / dt / SPEED, -0.4, 0.4) : 0
       mesh.rotation.z = Math.sin(shared.uTime.value * 0.4) * 0.12
       shared.uRay.value.set(mesh.position.x, mesh.position.y, mesh.position.z, mesh.rotation.y)
+      shared.uRayTurn.value.set(Math.cos(mesh.rotation.y), Math.sin(mesh.rotation.y))
       if (travelled > HALF * 2) {
         mesh.visible = false
         wait = 35 + Math.random() * 25
