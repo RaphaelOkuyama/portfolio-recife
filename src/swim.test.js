@@ -4,7 +4,7 @@ import { Box3, FrontSide, Matrix4, PerspectiveCamera, Raycaster, Vector3 } from 
 import { createSwim, stepSwim, SPEED } from './swim.js'
 import { createFish, KINDS } from './fish.js'
 import { createHunt } from './hunt.js'
-import { BONES, BURROWS, cave, caveDark, caveRing, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
+import { BONES, BURROWS, cave, caveDark, caveRing, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, random, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
 import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
 import { shared } from './gouache.js'
 import { CORALS } from './corals.js'
@@ -338,14 +338,15 @@ test('a school that meets the visitor keeps up with a cruise', () => {
   assert.ok(school.center.distanceTo(s.pos) < 16, `school is ${school.center.distanceTo(s.pos)} away`)
 })
 
-test('the shark pup bites only when it may, burps once it is full and gives everyone back', () => {
+test('the shark pup bites only when it may, burps once it is full and gives everyone back', (t) => {
+  t.mock.method(Math, 'random', random(5))
   const animals = createAnimals(() => {}), s = createSwim(animals.schools[0].center.clone()), belly = { value: 0 }, jaw = { value: 0 }, told = { bite: 0, burp: 0 }, dir = new Vector3()
   let waits = 0
   const hunt = createHunt(animals.schools, { belly, jaw, gulp: { value: 1 } }, { bite: () => told.bite++, ready: () => ++waits > 60, churn() {}, breath() {}, burp: () => told.burp++ })
-  const swimOn = (seconds, shark, free, done = () => false, far = false) => {
+  const swimOn = (seconds, shark, free, done = () => false, rests = false) => {
     for (let i = 0; i < seconds * 60 && !done(); i++) {
       const all = animals.schools.flatMap((k) => k.fish.slice(0, k.mesh.count)).filter((f) => !f.eaten)
-      dir.copy(all.reduce((a, b) => (a.pos.distanceTo(s.pos) < b.pos.distanceTo(s.pos) ? a : b)).pos).sub(s.pos).multiplyScalar(far ? -1 : 1).normalize()
+      dir.copy(all.reduce((a, b) => (a.pos.distanceTo(s.pos) < b.pos.distanceTo(s.pos) ? a : b)).pos).sub(s.pos).multiplyScalar(rests ? 0 : 1).normalize()
       stepSwim(s, { dir, speed: SPEED.fast }, 1 / 60, world)
       hunt.update(1 / 60, s, shark, free)
       animals.update(1 / 60, s, lens(s))
@@ -353,6 +354,8 @@ test('the shark pup bites only when it may, burps once it is full and gives ever
   }
   const back = (why) => {
     assert.equal(hunt.eaten.length, 0, why)
+    // It waits high above, in nobody's way home.
+    s.pos.y = 12
     swimOn(12, false, true, undefined, true)
     assert.ok(Math.abs(belly.value) < 0.01 && jaw.value < 0.01, `${why}: belly at ${belly.value}, mouth at ${jaw.value}`)
     for (const { fish, center } of animals.schools) for (const f of fish) assert.ok(!f.eaten && f.shown === 1 && f.pos.distanceTo(center) < 13, `${why}: a fish ${f.pos.distanceTo(center)} away, ${f.shown} of it left`)
