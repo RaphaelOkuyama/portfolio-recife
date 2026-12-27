@@ -82,6 +82,33 @@ export function createSound() {
       o.stop(t + 0.85)
     },
     gulp: () => rumble(700, 60, 0.8, 3),
+    bite: () => rumble(1900, 260, 0.16, 2.4),
+    // A full belly turns over, with a hiccup halfway.
+    churn() {
+      for (const [from, to, long, wait] of [[90, 200, 0.45, 0], [900, 260, 0.14, 0.45], [220, 80, 0.5, 0.55], [100, 320, 0.5, 0.95]]) rumble(from, to, long, 2.2, wait)
+    },
+    // A low note that flutters on its way down, slower and slower, through a throat that closes.
+    burp(long) {
+      if (!on) return
+      rumble(260, 70, long * 1.1, 2.4)
+      const o = ctx.createOscillator(), flutter = ctx.createOscillator(), much = ctx.createGain(), throat = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime
+      o.type = 'sawtooth'
+      o.frequency.setValueAtTime(125, t)
+      o.frequency.exponentialRampToValueAtTime(58, t + long * 0.9)
+      flutter.frequency.setValueAtTime(24, t)
+      flutter.frequency.linearRampToValueAtTime(24 - 4 * long, t + long)
+      much.gain.value = 26
+      flutter.connect(much).connect(o.frequency)
+      throat.Q.value = 6
+      throat.frequency.setValueAtTime(760, t)
+      throat.frequency.exponentialRampToValueAtTime(260, t + long * 0.9)
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.exponentialRampToValueAtTime(0.22, t + 0.05)
+      g.gain.setValueAtTime(0.22, t + long * 0.6)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + long)
+      o.connect(throat).connect(g).connect(master)
+      for (const source of [o, flutter]) { source.start(t); source.stop(t + long) }
+    },
     blow() { rumble(420, 40, 2.6, 3.4); rumble(1800, 200, 1.6, 1.4, 0.05) },
     thunder: () => rumble(160, 45, 3.5, 2.6, 1.1),
     // The whale: three long, sliding notes, far away.

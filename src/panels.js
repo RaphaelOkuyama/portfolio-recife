@@ -206,7 +206,7 @@ export function openMap({ big, list }) {
 // The characters to swim as, each with its name, its picture, whether it is the one in the water, and what choosing it does.
 export const openFishes = (all) => show(el('article', { className: 'letter' },
   el('h2', { textContent: t('Escolha o seu personagem', 'Choose your character') }),
-  el('p', { textContent: t('Só a aparência muda: todos nadam igual.', 'Only the looks change: they all swim alike.') }),
+  el('p', { textContent: t('Todos nadam igual. Só o tubarão morde.', 'They all swim alike. Only the shark bites.') }),
   el('ul', { className: 'fishes' }, ...all.map(([name, picture, current, choose]) =>
     el('li', {}, el('button', { type: 'button', ariaPressed: current, onclick() { choose(); dialog.close() } }, picture, name))))), 'wide', '/personagem')
 export const openSkills = () => show(el('article', { className: 'letter' }, el('h2', { textContent: t('O que sei usar', 'What I work with') }), skillList()), 'paper', '/habilidades')

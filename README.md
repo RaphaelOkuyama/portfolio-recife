@@ -1,6 +1,6 @@
 # Portfólio subaquático
 
-Portfólio de Raphael Okuyama, desenvolvedor full-stack. O visitante é Aka, um peixe, e nada por um recife em 3D onde cada lugar guarda um projeto. Aka começa como grama-brasileiro e pode virar outros cinco peixes ou um axolote rosa.
+Portfólio de Raphael Okuyama, desenvolvedor full-stack. O visitante é Aka, um peixe, e nada por um recife em 3D onde cada lugar guarda um projeto. Aka começa como grama-brasileiro e pode virar outros cinco peixes, um axolote rosa ou um filhote de tubarão, que come os peixes dos cardumes e devolve todos vivos num arroto.
 
 **[Mergulhar](https://portfolio-recife.vercel.app)** · **[In English](https://portfolio-recife.vercel.app/en/)**
 

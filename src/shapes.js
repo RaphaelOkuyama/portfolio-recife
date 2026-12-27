@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferGeometry, CatmullRomCurve3, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry, MathUtils, Path, Shape, SphereGeometry, Vector2, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, CatmullRomCurve3, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry, MathUtils, Path, QuadraticBezierCurve3, Shape, SphereGeometry, Vector2, Vector3 } from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
 const { lerp, smoothstep } = MathUtils
@@ -61,6 +61,22 @@ export function cog(teeth, out, root, depth, holes = 0, cut = 0) {
   for (let k = 0; k < teeth; k++) [[-0.3, root], [-0.15, out], [0.15, out], [0.3, root]].forEach(([a, r], i) => shape[k || i ? 'lineTo' : 'moveTo'](...at(((k + a) / teeth) * full, r)))
   for (let k = 0; k < holes; k++) shape.holes.push(new Path().absarc(...at((k / holes) * full, root * 0.6), root * 0.22, 0, full, true))
   return new ExtrudeGeometry(shape, { depth, bevelEnabled: cut > 0, bevelSize: cut, bevelThickness: cut, bevelSegments: 1, curveSegments: 5 })
+}
+// A fin with a round front edge and a thin back one: root in front, bend of the front edge, tip, bend of the back edge, root behind. out: the way it is thick.
+// U, N: how many steps across it and toward its tip.
+export function blade(points, out, thick = 0.011, U = 4, N = 6) {
+  const [a, b, tip, c, d] = points.map((p) => V(...p)), lead = new QuadraticBezierCurve3(a, b, tip), trail = new QuadraticBezierCurve3(d, c, tip)
+  const turned = d.clone().sub(a).cross(tip.clone().sub(a)).dot(out)
+  return part(1, mergeGeometries([1, -1].map((s) => {
+    const pos = [], grow = [], index = []
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= U; j++) {
+      const v = i / N, u = j / U, q = i * (U + 1) + j, w = q + U + 1
+      pos.push(...lead.getPoint(v).lerp(trail.getPoint(v), u).addScaledVector(out, s * thick * Math.sin(Math.PI * u ** 0.6) * (1 - v * v)).toArray())
+      grow.push(v)
+      if (i < N && j < U) index.push(...(turned * s > 0 ? [q, q + 1, w, w, q + 1, w + 1] : [q, w, q + 1, w, w + 1, q + 1]))
+    }
+    return build(pos, grow, index)
+  })))
 }
 // Marks every vertex with the body part it belongs to.
 export function part(id, g) {

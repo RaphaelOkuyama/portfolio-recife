@@ -46,12 +46,15 @@ const plants = []
 // Every piece of the floor and of the cave, with the ball around it.
 export const ground = []
 const frustum = new Frustum(), sight = new Matrix4(), one = new Matrix4(), ball = new Sphere(), box = new Box3()
+// The six faces of what the lens sees as plain numbers, x, y, z and constant of each, because they are asked about thousands of times a frame.
+const faces = new Float64Array(24)
 // Where the lighter shape takes over, sooner for small things, and where the haze hides the sand.
 export const FAR = 32, SMALL = 20
 const HAZE = 170, LOST = 130
 // Where what has a folded shape puts it on, on a screen of 1080 lines. There the two lie less than half a point apart, in the mean.
 const FOLDED = 14, HALF = 0.0005
 let folds = FOLDED
+const TURN = 0.06 // how far the lens may turn before the list is made again
 const was = { at: new Vector3(Infinity), turn: new Quaternion(), zoom: 0, detail: 0 }
 // From deep inside the cave the reef only shows through its mouth and the crack in its ceiling. way, half: where each opens, seen from the lens.
 const HOLES = [[cave.mouth, cave.radius + 2.5], [skylight, 3]].map(([at, r]) => ({ at, r, way: new Vector3(), half: 0 }))
@@ -66,15 +69,18 @@ function walled(x, y, z, r) {
 // For what moves: where the lens is and whether it sees this ball. Each mover is called again whenever the lens has moved. walls: those of the cave.
 export const view = {
   at: was.at, movers: [], walls: null,
-  sees: (x, y, z, r) => frustum.planes.every(({ normal: f, constant }) => f.x * x + f.y * y + f.z * z + constant > -r - 1) && !walled(x, y, z, r),
+  sees(x, y, z, r) {
+    for (let k = 0; k < 24; k += 4) if (faces[k] * x + faces[k + 1] * y + faces[k + 2] * z + faces[k + 3] <= -r - 1) return false
+    return !walled(x, y, z, r)
+  },
 }
 // landmarks: groups of single things far apart, which drown in the haze as the sand does.
 export function cullPlants(camera, detail, landmarks = []) {
   camera.updateMatrixWorld()
-  // The list has some room around the view, so it holds until the lens moves a little.
+  // The list has some room around the view, so it holds until the lens has moved or turned through it.
   const zoom = camera.projectionMatrix.elements[5]
   folds = FOLDED * detail * shared.uScale.value / 1080
-  if (camera.position.distanceTo(was.at) < 0.4 && camera.quaternion.angleTo(was.turn) < 0.015 && Math.abs(zoom - was.zoom) < 0.01 && was.detail === detail) return
+  if (camera.position.distanceTo(was.at) < 0.8 && camera.quaternion.angleTo(was.turn) < TURN - 0.005 && Math.abs(zoom - was.zoom) < 0.01 && was.detail === detail) return
   was.at.copy(camera.position)
   was.turn.copy(camera.quaternion)
   Object.assign(was, { zoom, detail })
@@ -83,7 +89,8 @@ export function cullPlants(camera, detail, landmarks = []) {
   if (view.walls) view.walls.renderOrder = buried ? -2 : 0
   for (const h of HOLES) { h.half = Math.asin(Math.min(1, h.r / h.way.copy(h.at).sub(was.at).length())); h.way.normalize() }
   frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-  const { x, y, z } = camera.position, faces = frustum.planes
+  frustum.planes.forEach(({ normal, constant }, i) => faces.set([normal.x, normal.y, normal.z, constant], i * 4))
+  const { x, y, z } = camera.position
   // Beyond the haze the sand has the colour of the water.
   for (const { mesh, ball: b } of ground) mesh.visible = b.distanceToPoint(camera.position) < HAZE && !walled(b.center.x, b.center.y, b.center.z, b.radius)
   // By layer, because some of them are shown and hidden for reasons of their own.
@@ -102,13 +109,15 @@ export function cullPlants(camera, detail, landmarks = []) {
     search: for (let i = 0; i < balls.length / 4; i += step) {
       const bx = balls[i * 4], by = balls[i * 4 + 1], bz = balls[i * 4 + 2], r = balls[i * 4 + 3]
       if (!r) continue
-      const d = Math.sqrt((bx - x) ** 2 + (by - y) ** 2 + (bz - z) ** 2), grown = Math.min(1, (end - d) / (end * 0.2))
-      if (grown <= 0) continue
-      for (const { normal: f, constant } of faces) if (f.x * bx + f.y * by + f.z * bz + constant < -r - 0.5 - d * 0.03) continue search
+      const dx = bx - x, dy = by - y, dz = bz - z, d = Math.sqrt(dx * dx + dy * dy + dz * dz)
+      if (d >= end) continue
+      const room = -r - 0.9 - d * TURN
+      for (let k = 0; k < 24; k += 4) if (faces[k] * bx + faces[k + 1] * by + faces[k + 2] * bz + faces[k + 3] < room) continue search
       if (walled(bx, by, bz, r)) continue
-      const to = distant && d > swap ? distant : near, a = i * 16, b = to.n++ * 16
+      const to = distant && d > swap ? distant : near, out = to.out, a = i * 16, b = to.n++ * 16, grown = Math.min(1, (end - d) / (end * 0.2))
       if (d < to.d) to.d = d
-      for (let k = 0; k < 16; k++) to.out[b + k] = all[a + k] * (k < 12 ? grown : 1)
+      for (let k = 0; k < 12; k++) out[b + k] = all[a + k] * grown
+      for (let k = 12; k < 16; k++) out[b + k] = all[a + k]
       if (kept) for (let k = 0; k < 4; k++) to.path.array[b / 4 + k] = kept[i * 4 + k]
     }
     for (const to of [near, distant]) {

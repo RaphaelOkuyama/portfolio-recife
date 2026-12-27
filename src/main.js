@@ -1,4 +1,4 @@
-import { Euler, MathUtils, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three'
+import { Euler, Line3, MathUtils, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three'
 import { angleDiff, createSwim, ease, heading, SPEED, stepSwim } from './swim.js'
 import { createFish, KINDS } from './fish.js'
 import { createReef } from './reef.js'
@@ -14,6 +14,7 @@ import { createWreck } from './wreck.js'
 import { createSecrets } from './secrets.js'
 import { createDeep } from './deep.js'
 import { createEscape } from './escape.js'
+import { createHunt } from './hunt.js'
 import { roomy } from './passage.js'
 import { createArrival } from './arrival.js'
 import { loadSculpt } from './sculpt.js'
@@ -245,7 +246,11 @@ function chooseFish() {
   const portraits = fish.portraits(renderer, veil)
   // They were painted over the sea.
   stale = true
-  openFishes(portraits.map(([kind, picture]) => [KINDS[kind].name, picture, kind === fish.kind, () => { become(kind); keep() }]))
+  openFishes(portraits.map(([kind, picture]) => [KINDS[kind].name, picture, kind === fish.kind, () => {
+    become(kind)
+    keep()
+    if (hunting()) say(t('Que fome! Siga as bolhas até um cardume e encoste o focinho nos peixes.', 'So hungry! Follow the bubbles to a school and touch the fish with your snout.'))
+  }]))
 }
 document.querySelector('#fish').addEventListener('click', chooseFish)
 addEventListener('keydown', (e) => {
@@ -279,6 +284,21 @@ function countKeys() {
 
 const spout = (i, p) => { sea.spout(i, p); sound.splash(0.7) }
 
+const hunting = () => fish.kind === 'tubarao'
+let fed = false // whether it has already filled its belly once
+const hunt = createHunt(animals.schools, fish, {
+  bite(mouth) { sea.bubble(mouth, 6); sound.bite() },
+  ready: () => (rig.turn = beside()) || calm.matches,
+  churn: sound.churn,
+  breath: sea.blow,
+  burp(mouth, long) {
+    fed = true
+    if (!long) sea.burst(mouth)
+    sound.burp(long ?? 1)
+    if (farewell === null) say(t('Buuuuurp! Todo mundo de volta para a água, são e salvo.', 'Buuuuurp! Everyone back into the water, safe and sound.'))
+  },
+})
+
 const unseen = () => wreck.places.filter((p) => p.onMap && !seen.has(p.id))
 // Once every place on the map has been read, the animals gather round the visitor and the whale comes by. Then a way to talk opens. Only once.
 const FAREWELL = 12
@@ -300,16 +320,13 @@ function part(dt) {
   openEnd()
 }
 
-// Bubbles that run ahead, toward the turtle, or toward what is still unseen once its tour is over.
+// Bubbles that run ahead, toward the turtle, or toward what is still unseen once its tour is over. The shark pup follows its hunger first.
 const guide = { lost: 0, at: 0, step: new Vector3(), from: new Vector3() }
 function leadOn(dt) {
-  const { turtle, tourDone } = animals
-  let to = turtle.position
-  if (tourDone()) {
-    const left = unseen()
-    if (!left.length) return
-    to = left.reduce((a, b) => (a.pos.distanceTo(swim.pos) < b.pos.distanceTo(swim.pos) ? a : b)).pos
-  }
+  const { turtle, tourDone, schools } = animals
+  const goals = hunting() && !fed ? schools.map((s) => s.center) : tourDone() ? unseen().map((p) => p.pos) : [turtle.position]
+  if (!goals.length) return
+  const to = goals.reduce((a, b) => (a.distanceTo(swim.pos) < b.distanceTo(swim.pos) ? a : b))
   const far = to.distanceTo(swim.pos)
   guide.lost = far > 19 ? guide.lost + dt : 0
   if (guide.lost < 2.5) return
@@ -402,7 +419,7 @@ addEventListener('resize', resize)
 new ResizeObserver(resize).observe(canvas)
 
 // Camera rig
-const rig = { yaw: look.yaw, pitch: look.pitch, distance: 5.4, focus: swim.pos.clone(), roll: 0, air: 0, room: 1, awe: 0 }
+const rig = { yaw: look.yaw, pitch: look.pitch, distance: 5.4, focus: swim.pos.clone(), roll: 0, air: 0, room: 1, awe: 0, aside: 0, turn: 0 }
 const escape = createEscape({
   swim, look, rig, sea, sound, dusk: document.querySelector('.dusk'), calm: () => calm.matches,
   hide: [sea.group, reef, wreck.group, secrets.group, deep, animals.group, fauna.group],
@@ -424,14 +441,36 @@ function hidden(much) {
   }
   return false
 }
+// While the pup burps the lens stands beside it, a little ahead, to see who comes out. This is the turn that takes it there, the shorter way
+// round if nothing is between it and them, or 0 where the reef leaves no such place.
+const sight = new Line3(), AHEAD = 1.2, aloof = () => (camera.aspect < 1 ? 6.4 : 4.3)
+function beside() {
+  if (calm.matches || caveDark(swim.pos) || indoors(swim.pos)) return 0
+  heading(swim.yaw, 0, forward)
+  const open = (turn) => {
+    heading(rig.yaw + turn, 0, view)
+    lens.copy(swim.pos).addScaledVector(swim.vel, 0.3).addScaledVector(forward, AHEAD)
+    sight.start.copy(lens).addScaledVector(view, -aloof()).setY(lens.y + 0.4)
+    return [-AHEAD, 3].every((on) => {
+      sight.end.copy(lens).addScaledVector(forward, on)
+      return world.colliders.every(({ c, r }) => sight.closestPointToPoint(c, true, away).distanceTo(c) > r + 0.5)
+        && [0, 0.3, 0.6, 1].every((u) => world.floor(sight.at(u, away).x, away.z) < away.y - 0.6)
+    })
+  }
+  for (const wide of [2.1, 1.8, 2.4, 1.5]) {
+    const turn = [wide, -wide].map((turn) => angleDiff(swim.yaw + turn, rig.yaw)).sort((a, b) => Math.abs(a) - Math.abs(b)).find(open)
+    if (turn) return turn
+  }
+  return 0
+}
 
 function update(dt) {
   shared.uTime.value += dt
   shared.uSway.value = calm.matches ? 0.35 : 1
   const below = stage === 'swimming'
-  const free = below && !panelOpen() && !framing.place && !escape.holds()
-  const ahead = free ? keys.has('KeyW') - keys.has('KeyS') + stick.y : 0
-  const strafe = free ? keys.has('KeyD') - keys.has('KeyA') + stick.x : 0
+  const free = below && !panelOpen() && !framing.place && !escape.holds(), steers = free && !hunt.burping()
+  const ahead = steers ? keys.has('KeyW') - keys.has('KeyS') + stick.y : 0
+  const strafe = steers ? keys.has('KeyD') - keys.has('KeyA') + stick.x : 0
   // The arrows turn the view, for whoever swims without a mouse.
   const turn = free ? keys.has('ArrowLeft') - keys.has('ArrowRight') : 0, tilt = free ? keys.has('ArrowUp') - keys.has('ArrowDown') : 0
   if (turn || tilt) {
@@ -452,6 +491,8 @@ function update(dt) {
   if (!escape.holds()) stepSwim(swim, input, dt, world)
   if (flew !== (swim.leap === 2)) breach(swim.pos)
   greet(dt)
+  // It keeps its mouth shut once the last place has been read, and lets everyone out for the farewell.
+  hunt.update(dt, swim, hunting() && !farewell, free && farewell === null)
   animals.update(below ? dt : 0, swim, camera.position)
   fauna.update(below ? dt : 0, swim, spout)
   if (animals.whale.mesh.visible !== singing) { singing = !singing; if (singing) sound.song() }
@@ -475,15 +516,17 @@ function update(dt) {
   const snug = Math.max(caveDark(swim.pos), indoors(swim.pos))
   rig.yaw += (look.yaw - rig.yaw) * ease(18, dt)
   rig.pitch += (look.pitch - rig.pitch) * ease(18, dt)
-  rig.focus.lerp(swim.pos, ease(8, dt))
-  rig.distance = lerp(rig.distance, lerp(5.2 + Math.min(1, v / SPEED.cruise) * 0.8, 3.8, snug), ease(2.5, dt))
+  rig.aside = clamp(rig.aside + (hunt.burping() && rig.turn ? dt : -dt) / 1.1, 0, 1)
+  const round = smoothstep(rig.aside, 0, 1)
+  rig.focus.lerp(away.copy(swim.pos).addScaledVector(forward, AHEAD * round), ease(8, dt))
+  rig.distance = lerp(rig.distance, lerp(lerp(5.2 + Math.min(1, v / SPEED.cruise) * 0.8, 3.8, snug), aloof(), round), ease(2.5, dt))
   // For the farewell the lens draws back, to take everyone in.
   rig.awe = lerp(rig.awe, farewell && !calm.matches ? 1 : 0, ease(1, dt))
   rig.roll = lerp(rig.roll, calm.matches || swim.leap === 2 || escape.holds() ? 0 : swim.roll * 0.12, ease(5, dt))
 
-  heading(rig.yaw, rig.pitch, view)
+  heading(rig.yaw + round * rig.turn, rig.pitch * (1 - round), view)
   camera.position.copy(rig.focus).addScaledVector(view, -rig.distance - 4 * rig.awe)
-  camera.position.y += lerp(1.5, 0.8, snug)
+  camera.position.y += lerp(lerp(1.5, 0.8, snug), 0.4, round)
   for (const { c, r } of solid) {
     away.copy(camera.position).sub(c)
     if (away.length() < r + 0.5) camera.position.copy(c).addScaledVector(away.normalize(), r + 0.5)

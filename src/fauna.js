@@ -1,10 +1,10 @@
 // Every other animal of the reef. One shader paints and moves them all, so a new species costs one draw call
 // and nothing per frame on the processor. aPart: 0 body, 1 fins, 2 legs or arms, 3 eye, 4 second colour, 5 ink.
-import { CatmullRomCurve3, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, QuadraticBezierCurve3, Quaternion, SphereGeometry, TorusGeometry, Vector3, Vector4 } from 'three'
+import { CatmullRomCurve3, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4, Mesh, Quaternion, SphereGeometry, TorusGeometry, Vector3, Vector4 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BED, bed, WALK } from './bed.js'
 import { celled, FISHY, gouache, shared, tones } from './gouache.js'
-import { ball, both, build, leaf, part, sweep, V, withGrow } from './shapes.js'
+import { ball, blade, both, build, leaf, part, sweep, V, withGrow } from './shapes.js'
 import { barracuda, clown, dress, eagle, glimmer, hermit, lion, mandarin, napoleon, parrot, puffer, squid, sunfish } from './shoal.js'
 import { angleDiff } from './swim.js'
 import { thin, wear } from './crowds.js'
@@ -68,22 +68,7 @@ const flying = () => mergeGeometries([
   fish({ tall: 0.09, wide: 0.8, tail: 0.17, top: 0.05, low: 0.03, side: 0, eye: 0.03 }),
   ...both((s) => fin([[s * 0.06, 0.02, 0.2], [s * 0.4, 0.07, 0.16], [s * 0.62, 0.06, 0], [s * 0.36, 0.03, -0.06], [s * 0.1, 0.02, 0]])),
 ])
-// The big ones. A fin with a round front edge and a thin back one: root in front, bend of the front edge, tip, bend of the back edge, root behind. out: the way it is thick.
-function blade(points, out, thick = 0.011) {
-  const [a, b, tip, c, d] = points.map((p) => V(...p)), lead = new QuadraticBezierCurve3(a, b, tip), trail = new QuadraticBezierCurve3(d, c, tip), U = 4, N = 6
-  const turned = d.clone().sub(a).cross(tip.clone().sub(a)).dot(out)
-  return part(1, mergeGeometries([1, -1].map((s) => {
-    const pos = [], grow = [], index = []
-    for (let i = 0; i <= N; i++) for (let j = 0; j <= U; j++) {
-      const v = i / N, u = j / U, q = i * (U + 1) + j, w = q + U + 1
-      pos.push(...lead.getPoint(v).lerp(trail.getPoint(v), u).addScaledVector(out, s * thick * Math.sin(Math.PI * u ** 0.6) * (1 - v * v)).toArray())
-      grow.push(v)
-      if (i < N && j < U) index.push(...(turned * s > 0 ? [q, q + 1, w, w, q + 1, w + 1] : [q, w, q + 1, w, w + 1, q + 1]))
-    }
-    return build(pos, grow, index)
-  })))
-}
-// Pectorals, back fin, the small second one, the two under the belly, the one before the tail, and the tail with its long upper half.
+// The big ones: pectorals, back fin, the small second one, the two under the belly, the one before the tail, and the tail with its long upper half.
 const sharkFins = ({ w, up, low, long = 0.2 }) => [
   ...both((s) => blade([[s * w * 0.8, -0.03, 0.22], [s * (w + long * 0.62), -0.05, 0.19], [s * (w + long), -0.1, 0.02], [s * (w + long * 0.35), -0.055, 0.08], [s * w * 0.75, -0.035, 0.1]], UP, 0.014)),
   blade([[0, up * 0.85, 0.12], [0, up + 0.07, 0.07], [0, up + 0.135, -0.055], [0, up + 0.035, -0.02], [0, up * 0.85, -0.05]], SIDE),

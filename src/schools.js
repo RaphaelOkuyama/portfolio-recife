@@ -8,7 +8,7 @@ import { FISHY, gouache, night, PART, PART_IN, shared, tones } from './gouache.j
 import { ground } from './passage.js'
 import { ball, both, build, leaf, part, sweep, V } from './shapes.js'
 import { angleDiff, ease } from './swim.js'
-import { DEN, floor, mounds, outer, random, SURFACE } from './world.js'
+import { colliders, DEN, floor, mounds, outer, random, SURFACE } from './world.js'
 
 const { clamp, lerp } = MathUtils
 // The dice of the animals.
@@ -295,7 +295,7 @@ export function createSchool({ count, body, tip, route, spread, size, side }) {
   const fish = Array.from({ length: count }, () => {
     const a = rand() * 6.28, r = Math.cbrt(rand()), y = range(-1, 1)
     const slot = V(Math.cos(a) * r * spread, y * spread * 0.42, Math.sin(a) * r * spread * 1.5)
-    return { slot, pos: center.clone().add(slot), vel: V(0, 0, 1), size: size * range(0.75, 1.25), drift: rand() * 6.28 }
+    return { slot, pos: center.clone().add(slot), vel: V(0, 0, 1), size: size * range(0.75, 1.25), shown: 1, drift: rand() * 6.28 }
   })
   let clock = 0, follow = 0, rest = 6, turn = 0, ring = null
   const tide = shared.uTide.value
@@ -316,7 +316,8 @@ export function createSchool({ count, body, tip, route, spread, size, side }) {
       rest -= dt
       sight.copy(eye).sub(swim.pos)
       const long = sight.lengthSq()
-      if (follow > 0) follow -= dt
+      if (swim.hunts) follow = 0
+      else if (follow > 0) follow -= dt
       // Now and then a school that meets the visitor tags along for a while.
       else if (rest < 0 && center.distanceTo(swim.pos) < 17) { follow = 30; rest = 45 }
       if (ring) center.copy(goal.copy(ring))
@@ -334,6 +335,9 @@ export function createSchool({ count, body, tip, route, spread, size, side }) {
       away.copy(center).sub(old)
       if (away.lengthSq() > 1e-7) turn += angleDiff(Math.atan2(away.x, away.z), turn) * ease(1.5, dt)
       wear(mesh, center.distanceTo(eye) - spread * 1.5)
+      // Nobody catches them, except the shark pup at speed: they flee from it a little slower than it comes, see hunt.js. When it burps, they
+      // make room for those who come out.
+      const speed = swim.vel.length(), [reach, fear] = swim.hunts > 0 ? [4.5, Math.max(30 - 8 * speed, 0.8 * speed * swim.hunts)] : swim.hunts ? [9, 45] : [4, 30]
       fish.forEach((f, i) => {
         if (i >= mesh.count) return
         // Those in front turn first and the turn travels back through the school.
@@ -357,19 +361,30 @@ export function createSchool({ count, body, tip, route, spread, size, side }) {
         want.multiplyScalar((Math.min(d * 1.5, ring ? 16 : 9) + 0.2) / (d + 0.01))
         away.copy(f.pos).sub(swim.pos)
         const near = away.length()
-        const scare = near < 4 ? (1 - near / 4) * 30 : 0
+        const scare = near < reach ? (1 - near / reach) * fear : 0
         want.addScaledVector(away, scare / (near + 0.01))
-        // Keep out of the line between the lens and the visitor.
-        away.addScaledVector(sight, -clamp(away.dot(sight) / long, 0, 1.3))
+        // Keep out of the line between the lens and the visitor, but not out of reach of the pup, at its end.
+        const k = clamp(away.dot(sight) / long, 0, 1.3)
+        away.addScaledVector(sight, -k)
         const off = away.length()
-        if (off < 3.4) want.addScaledVector(away, ((1 - off / 3.4) * 26) / (off + 0.01))
-        f.vel.lerp(want, ease(scare ? 9 : 3, dt))
+        if (off < 3.4) want.addScaledVector(away, ((1 - off / 3.4) * (swim.hunts > 0 ? Math.min(1, k * 3) : 1) * 26) / (off + 0.01))
+        // Into the mouth of the pup, see hunt.js. Out of it dizzy: it tumbles until the water stops it, and sways there before it swims home.
+        // shown: how much of it is to be seen.
+        const sway = f.dizzy > 0 ? Math.min(1, f.dizzy) : 0
+        if (f.eaten) f.vel.copy(f.eaten).sub(f.pos).multiplyScalar(25)
+        else if (sway) {
+          f.dizzy -= dt
+          f.vel.multiplyScalar(Math.exp(-1.7 * dt))
+          for (const { c, r } of colliders) if (away.copy(f.pos).sub(c).length() < r + 0.4) f.vel.addScaledVector(away.normalize(), 30 * dt)
+        } else f.vel.lerp(want, ease(scare ? 9 : 3, dt))
+        f.shown = clamp(f.shown + (f.eaten ? -8 : 4) * dt, 0, 1)
         f.pos.addScaledVector(f.vel, dt)
         f.pos.y = clamp(f.pos.y, floor(f.pos.x, f.pos.z) + 0.6, SURFACE - 0.6)
         const flat = Math.hypot(f.vel.x, f.vel.z)
         f.yaw = (f.yaw ?? turn) + angleDiff(flat > 0.4 ? Math.atan2(f.vel.x, f.vel.z) : turn, f.yaw ?? turn) * ease(7, dt)
-        q.setFromEuler(e.set(-Math.atan2(f.vel.y, flat + 1.5), f.yaw, 0))
-        mesh.setMatrixAt(i, m.compose(f.pos, q, scale.setScalar(f.size)))
+        if (f.roll) f.roll = sway || Math.abs(f.roll) > 0.01 ? f.roll * Math.exp(-2 * dt) + Math.cos(clock * 5 + f.drift) * 2 * sway * dt : 0
+        q.setFromEuler(e.set(-Math.atan2(f.vel.y, flat + 1.5), f.yaw + sway * Math.sin(clock * 3 + f.drift), f.roll || 0))
+        mesh.setMatrixAt(i, m.compose(f.pos, q, scale.setScalar(f.size * f.shown)))
       })
       mesh.instanceMatrix.needsUpdate = true
     },

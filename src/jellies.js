@@ -153,7 +153,7 @@ export function createJellies(count) {
     const used = [0, 0]
     list.forEach((j, i) => {
       const far = j.pos.distanceTo(view.at), w = clock * 0.24 + j.drift
-      if (far > 110 || !view.sees(j.pos.x, j.pos.y - j.size * 1.4, j.pos.z, j.size * 3.2)) return
+      if (far > 110 || !view.sees(j.pos.x, j.pos.y - j.size * 1.4, j.pos.z, j.size * 3.2 + far * 0.06)) return
       const k = far > 30 ? 1 : 0, at = used[k]++
       q.setFromEuler(e.set(Math.sin(w * 1.3) * 0.22, w, Math.cos(w) * 0.22))
       meshes[k].setMatrixAt(at, m.compose(j.pos, q, scale.setScalar(j.size)))

@@ -336,6 +336,9 @@ a.close { width: fit-content; text-decoration: none; }
   #keys:not(:empty) { max-width: 10rem; }
 }
 @media (max-height: 32rem) {
+  /* All the characters in one row. */
+  .fishes { grid-template-columns: repeat(auto-fit, minmax(4.6rem, 1fr)); }
+  .fishes button { font-size: .85rem; }
   /* A column would cover the stick. */
   .tools { flex-direction: row; }
   .touch .card { left: 50%; translate: -50% 0; top: calc(var(--top) + 3.6rem); }

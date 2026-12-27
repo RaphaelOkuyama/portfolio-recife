@@ -11,7 +11,7 @@ import { withGrow } from './shapes.js'
 import { clump, late, lumpy, range, ribbon } from './species.js'
 import { colliders, floor } from './world.js'
 
-const { clamp, euclideanModulo, smoothstep } = MathUtils
+const { clamp, smoothstep } = MathUtils
 // Layers of old sea floor, bent a little: the same lines in the shape of a rock and in its paint.
 const strata = (x, y, z) => y * 0.9 + Math.sin(x * 0.31 + z * 0.23) * 0.7 + Math.sin(z * 0.53 - x * 0.17) * 0.35
 // Rock and what grows on it, the same for mounds, arches and boulders. The cave has its own, see cave.js.
@@ -238,15 +238,14 @@ export function lawn() {
     `,
   }))
   const own = g.attributes.aSeed, seeds = own.array.slice(), wide = SAND.x * 2 + 1
-  const around = (seed, eye) => (euclideanModulo(seed - eye / BOX + 0.5, 1) - 0.5) * BOX + eye
   view.movers.push(() => {
-    const { x, y, z } = view.at
+    const { x, y, z } = view.at, east = x / BOX - 0.5, north = z / BOX - 0.5, reach = (BOX / 2 + 2) ** 2
     let n = 0
     for (let i = 0; i < tufts * 4; i += 4) {
-      const a = around(seeds[i], x), b = around(seeds[i + 1], z)
+      const u = seeds[i] - east, v = seeds[i + 1] - north, a = (u - Math.floor(u) - 0.5) * BOX + x, b = (v - Math.floor(v) - 0.5) * BOX + z
       const c = ((clamp(Math.floor(b), SAND.z0, SAND.z1 - 1) - SAND.z0) * wide + clamp(Math.floor(a), -SAND.x, SAND.x - 1) + SAND.x) * 4, d = c + wide * 4
       if (Math.max(cover[c + TURF], cover[c + 4 + TURF], cover[d + TURF], cover[d + 4 + TURF]) <= seeds[i + 3] * 0.8) continue
-      if (Math.hypot(a - x, cover[c] - y, b - z) > BOX / 2 + 2 || !view.sees(a, cover[c], b, 2)) continue
+      if ((a - x) ** 2 + (cover[c] - y) ** 2 + (b - z) ** 2 > reach || !view.sees(a, cover[c], b, 2)) continue
       for (let k = 0; k < 4; k++) own.array[n * 4 + k] = seeds[i + k]
       n++
     }

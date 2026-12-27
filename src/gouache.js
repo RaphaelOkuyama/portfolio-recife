@@ -39,6 +39,7 @@ export const PALETTE = {
   belly: ['#24060F', '#81232F', '#DB7A70'],
   horn: ['#3C282B', '#8E6B5F', '#DDBDA2'],
   slate: ['#26304F', '#616E8C', '#CDC3B6'],
+  dusk: ['#141F4C', '#2F5288', '#7FA9C6'],
   turf: ['#17474A', '#3F8462', '#A3C77C'],
   rosy: ['#64304F', '#B26784', '#F0BDBD'],
   rust: ['#74332C', '#C76A44', '#F4B587'],
@@ -521,7 +522,7 @@ const vertexShader = (head, move) => /* glsl */ `
   #ifdef FISH
     attribute vec3 aInfo; // part, u, v (v: 0 at the fin base, 1 at its edge)
     varying vec3 vInfo;
-    uniform float uPhase, uAmp, uBend, uPaddle;
+    uniform float uPhase, uAmp, uBend, uPaddle, uJaw;
   #else
     attribute float aGrow; // 0 at the root, 1 at the tip
     varying float vGrow;
@@ -551,7 +552,7 @@ const vertexShader = (head, move) => /* glsl */ `
         p.x += sign(p.x) * flap * 0.13;
         p.z += flap * 0.09;
       }
-      if (aInfo.x > 3.5) {
+      if (aInfo.x > 3.5 && aInfo.x < 5.5) {
         // Gills and legs of the axolotl: spread when slow, laid along the body when fast. y: -1 to 1, the turn of each leg.
         float fold = 1.0 - uPaddle, root = aInfo.z, side = sign(p.x);
         if (aInfo.x > 4.5) {
@@ -566,6 +567,22 @@ const vertexShader = (head, move) => /* glsl */ `
           p.y += 0.035 * wave - root * 0.08 * fold;
           p.z += 0.03 * wave + root * (0.16 * flick - 0.5 * fold);
         }
+      }
+      if (aInfo.x > 5.5) {
+        // The fins of the shark: the soft tips come after the stroke, and the pair at its sides opens as it slows down.
+        float tip = aInfo.z * aInfo.z, late = tip * uAmp * cos(uPhase - 2.6 * (0.75 - p.z));
+        if (abs(p.x) < 0.045) p.x += 0.5 * late;
+        else {
+          p.y += 0.3 * late * sign(p.x) + tip * (0.1 * uPaddle - 0.06);
+          p.z -= tip * 0.22 * (1.0 - uPaddle);
+          p.x *= 1.0 - tip * 0.14 * (1.0 - uPaddle);
+        }
+      }
+      // Its jaw hangs from a hinge under the eye. The lip above and the snout stay, and what is inside shows between them.
+      if (uJaw > 0.0 && aInfo.x == 0.0) {
+        float back = 0.8 - p.z, deep = min(0.6 * back * back - 0.058 - p.y, back), drop = uJaw * smoothstep(0.02, 0.09, deep) * clamp((0.36 - back) / 0.3, 0.0, 1.0);
+        p.y -= 0.17 * drop;
+        p.z -= 0.05 * drop;
       }
       // Bend the whole body along a travelling wave that grows toward the tail.
       float s = max(0.0, 0.75 - p.z);

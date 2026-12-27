@@ -240,7 +240,7 @@ function plankton() {
 
 function createBubbles() {
   const MAX = 420
-  const pos = new Float32Array(MAX * 3).fill(-999), size = new Float32Array(MAX), speed = new Float32Array(MAX)
+  const pos = new Float32Array(MAX * 3).fill(-999), push = new Float32Array(MAX * 3), size = new Float32Array(MAX), speed = new Float32Array(MAX)
   const g = new BufferGeometry()
   g.setAttribute('position', new BufferAttribute(pos, 3))
   g.setAttribute('aSize', new BufferAttribute(size, 1))
@@ -255,10 +255,14 @@ function createBubbles() {
       gl_FragColor = vec4(mix(uWater[2], vec3(0.93, 1.0, 0.97), max(rim, shine)), (0.16 + 0.7 * max(rim * smoothstep(-0.9, 0.5, -q.x - q.y + 0.6), shine)) * vFar * (1.0 - 0.75 * uMurk)); ${OUT} }`,
   })))
   let next = 0
-  const emit = (p, n, spread, big = 0.22) => {
+  // way: where they are blown before they rise.
+  const emit = (p, n, spread, big = 0.22, way = null) => {
     for (let i = 0; i < n; i++) {
-      const k = next++ % MAX
-      for (let j = 0; j < 3; j++) pos[k * 3 + j] = p.getComponent(j) + (Math.random() - 0.5) * spread
+      const k = next++ % MAX, blown = way ? 3 + Math.random() * 8 : 0
+      for (let j = 0; j < 3; j++) {
+        pos[k * 3 + j] = p.getComponent(j) + (Math.random() - 0.5) * spread
+        push[k * 3 + j] = way ? (way.getComponent(j) + (Math.random() - 0.5) * 0.8) * blown : 0
+      }
       size[k] = 0.05 + Math.random() ** 2 * big
       speed[k] = 1.2 + size[k] * 7
     }
@@ -275,8 +279,10 @@ function createBubbles() {
         if (v.distanceTo(eye) < 45 && Math.sin(shared.uTime.value * 0.7 + i * 2.4) > 0.35 && Math.random() < 0.6) emit(v, 1, 0.6, 0.26)
       })
     }
+    const slows = Math.exp(-2.2 * dt)
     for (let i = 0; i < MAX; i++) {
       if (pos[i * 3 + 1] < -900) continue
+      for (let j = i * 3; j < i * 3 + 3; j++) pos[j] += (push[j] *= slows) * dt
       pos[i * 3 + 1] += speed[i] * dt
       pos[i * 3] += shared.uTide.value.x * dt * 0.8
       pos[i * 3 + 2] += shared.uTide.value.y * dt * 0.8
@@ -385,13 +391,15 @@ function createTrail() {
 
 // Brush strokes that run with the current.
 function createStream() {
-  const N = 90
+  const N = 90, STOPS = 600
   const g = new InstancedBufferGeometry().copy(new PlaneGeometry(1, 1, 8, 1))
   g.instanceCount = N
   const at = new InstancedBufferAttribute(new Float32Array(N * 4), 4), dir = new InstancedBufferAttribute(new Float32Array(N * 3), 3)
   g.setAttribute('aAt', at)
   g.setAttribute('aDir', dir)
   const length = current.getLength()
+  // Where the current is and which way it runs, looked up between two stops instead of worked out for every stroke in every frame.
+  const line = current.getSpacedPoints(STOPS), ways = line.map((_, i) => current.getTangentAt(i / STOPS))
   const strokes = Array.from({ length: N }, () => ({ t: rand(), a: rand() * 6.28, r: 0.6 + Math.sqrt(rand()) * 3.6, v: 5 + rand() * 4 }))
   const mesh = loose(new Mesh(g, new ShaderMaterial({
     ...DULL, side: DoubleSide, ...wired,
@@ -410,8 +418,9 @@ function createStream() {
   const update = (dt) => {
     strokes.forEach((s, i) => {
       s.t = (s.t + (s.v * dt) / length) % 1
-      current.getPointAt(s.t, p)
-      current.getTangentAt(s.t, t)
+      const stop = Math.floor(s.t * STOPS), past = s.t * STOPS - stop
+      p.lerpVectors(line[stop], line[stop + 1], past)
+      t.lerpVectors(ways[stop], ways[stop + 1], past)
       u.set(-t.z, 0, t.x).normalize()
       v.crossVectors(t, u)
       const a = s.a + s.t * 2
@@ -444,7 +453,8 @@ export function createSea() {
     splash(p) { shared.uSplash.value.set(p.x, p.z, 0) },
     spout(i, p) { spouts[i].value.set(p.x, p.z, 0) },
     burst: (p) => bubbles.emit(p, 150, 5, 0.5),
-    bubble: (p) => bubbles.emit(p, 3, 0.5, 0.3),
+    bubble: (p, n = 3) => bubbles.emit(p, n, 0.5, 0.3),
+    blow: (p, way, n) => bubbles.emit(p, Math.floor(n + Math.random()), 0.3, 0.42, way),
     update(dt, swim, forward, eye, stern) {
       const speed = swim.vel.length()
       // One swell for the whole sea, so plants, specks, bubbles and animals lean together.

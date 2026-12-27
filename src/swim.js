@@ -16,7 +16,7 @@ export const heading = (yaw, pitch, out) =>
 
 export const angleDiff = (to, from) => {
   const d = to - from
-  return Math.atan2(Math.sin(d), Math.cos(d))
+  return d - Math.PI * 2 * Math.round(d / (Math.PI * 2))
 }
 
 // How much of the way to its goal something covers in this frame.
