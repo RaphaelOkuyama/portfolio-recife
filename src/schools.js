@@ -5,6 +5,7 @@ import { BED, bed, WALK } from './bed.js'
 import { afar, thin, wear } from './crowds.js'
 import { claw, COAT, shrimp } from './fauna.js'
 import { FISHY, gouache, night, PART, PART_IN, shared, tones } from './gouache.js'
+import { ground } from './passage.js'
 import { ball, both, build, leaf, part, sweep, V } from './shapes.js'
 import { angleDiff, ease } from './swim.js'
 import { DEN, floor, mounds, outer, random, SURFACE } from './world.js'
@@ -296,11 +297,18 @@ export function createSchool({ count, body, tip, route, spread, size, side }) {
     const slot = V(Math.cos(a) * r * spread, y * spread * 0.42, Math.sin(a) * r * spread * 1.5)
     return { slot, pos: center.clone().add(slot), vel: V(0, 0, 1), size: size * range(0.75, 1.25), drift: rand() * 6.28 }
   })
-  let clock = 0, follow = 0, rest = 6, turn = 0
+  let clock = 0, follow = 0, rest = 6, turn = 0, ring = null
   const tide = shared.uTide.value
   const goal = V(), sight = V(), want = V(), away = V(), old = V(), m = new Matrix4(), q = new Quaternion(), e = new Euler(0, 0, 0, 'YXZ'), scale = V()
   return {
     mesh, fish, center,
+    // They swim round this point instead, wherever it goes, until gather() lets them go. Those too far away to be seen come in from behind the lens.
+    gather(at, eye) {
+      ring = at
+      if (!ring || center.distanceTo(at) < 70) return
+      away.copy(eye).sub(at).setY(0).setLength(40).add(at).sub(center)
+      for (const f of fish) f.pos.add(away)
+    },
     update(dt, swim, eye) {
       // At night the school closes up, slows down and sleeps low over the corals.
       const sleep = night()
@@ -311,7 +319,8 @@ export function createSchool({ count, body, tip, route, spread, size, side }) {
       if (follow > 0) follow -= dt
       // Now and then a school that meets the visitor tags along for a while.
       else if (rest < 0 && center.distanceTo(swim.pos) < 17) { follow = 30; rest = 45 }
-      if (follow > 0) {
+      if (ring) center.copy(goal.copy(ring))
+      else if (follow > 0) {
         // Alongside and a little ahead, each school on its own side, so the way stays in sight.
         const a = Math.cos(swim.yaw), b = Math.sin(swim.yaw)
         goal.set(swim.pos.x + b * 5 + a * side, swim.pos.y + 0.6, swim.pos.z + a * 5 - b * side)
@@ -333,9 +342,19 @@ export function createSchool({ count, body, tip, route, spread, size, side }) {
         const w = clock * 0.5 + f.drift
         const tight = 1 - 0.3 * sleep
         const x = f.slot.x * tight + Math.sin(w) * 0.6, y = f.slot.y * tight + Math.sin(w * 1.3) * 0.4, z = f.slot.z * tight + Math.cos(w * 0.8) * 0.7
-        want.set(center.x + x * c + z * s + tide.x, center.y + y, center.z - x * s + z * c + tide.y).sub(f.pos)
+        want.set(center.x + x * c + z * s + tide.x, center.y + y, center.z - x * s + z * c + tide.y)
+        if (ring) {
+          // Each school at its own distance and its own way round.
+          const a = f.drift + (clock * 7) / side, r = 2 + Math.abs(side) * 0.6 + x * 0.35
+          want.set(goal.x + Math.sin(a) * r, goal.y + 1 + y * 2.2, goal.z + Math.cos(a) * r)
+          // On the way there, over the rocks.
+          want.y = Math.max(want.y, Math.min(SURFACE - 1, ground(f.pos.x, f.pos.z) + 1.5))
+        }
+        want.sub(f.pos)
+        // Those that come from afar climb first.
+        if (ring) { const far = Math.max(1, Math.hypot(want.x, want.z) / 11); want.x /= far; want.z /= far }
         const d = want.length()
-        want.multiplyScalar((Math.min(d * 1.5, 9) + 0.2) / (d + 0.01))
+        want.multiplyScalar((Math.min(d * 1.5, ring ? 16 : 9) + 0.2) / (d + 0.01))
         away.copy(f.pos).sub(swim.pos)
         const near = away.length()
         const scare = near < 4 ? (1 - near / 4) * 30 : 0

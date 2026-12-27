@@ -6,6 +6,7 @@ import { gouache, night, PART, PART_IN, shared, tones } from './gouache.js'
 import { createJellies } from './jellies.js'
 import { t } from './lang.js'
 import { crabs, createCurious, createResidents, createSchool, createShoal, shrimps } from './schools.js'
+import { clearing, ground } from './passage.js'
 import { BLANK } from './sculpt.js'
 import { ball, both, build, part, sweep, V } from './shapes.js'
 import { angleDiff, ease } from './swim.js'
@@ -490,26 +491,42 @@ function createWhale() {
   mesh.frustumCulled = false
   mesh.visible = false
   const from = V(), dir = V()
-  let wait = 50 + Math.random() * 40, travelled = 0
+  let wait = 50 + Math.random() * 40, travelled = 0, toward = null, height = 0
   return {
     mesh,
     pass() { wait = 0 },
+    // The same from nearer, a little over this point, for whoever looks that way. One that is already close just goes on.
+    salute(at, yaw) {
+      if (mesh.visible && mesh.position.distanceTo(at) < 60) return
+      mesh.visible = false
+      wait = 0
+      toward = yaw
+      height = at.y + 5
+    },
     update(dt, swim) {
       if (!mesh.visible) {
         if ((wait -= dt) > 0) return
         // Cross in front of where the visitor is heading, far enough to be seen whole.
-        const a = swim.yaw + (Math.random() - 0.5) * 0.5, s = Math.random() < 0.5 ? 1 : -1
-        dir.set(Math.cos(a) * s, 0, -Math.sin(a) * s)
-        from.set(swim.pos.x + Math.sin(a) * 36, clamp(swim.pos.y + 9, 1, SURFACE - 6), swim.pos.z + Math.cos(a) * 36).addScaledVector(dir, -75)
+        const a = toward ?? swim.yaw + (Math.random() - 0.5) * 0.5, ahead = toward === null ? 36 : 25
+        dir.set(Math.cos(a), 0, -Math.sin(a))
+        from.set(swim.pos.x + Math.sin(a) * ahead, clamp(swim.pos.y + 9, 1, SURFACE - 6), swim.pos.z + Math.cos(a) * ahead)
+        if (toward !== null) {
+          // From the side where less stands in its way, and over that.
+          const [one, other] = [1, -1].map((s) => Math.max(...[-50, -40, -30, -20, -10, 0, 10].map((k) => ground(from.x + dir.x * k * s, from.z + dir.z * k * s) + 2.5)))
+          if (other < one) dir.negate()
+          from.y = Math.min(SURFACE - 6, height + 4, Math.max(height, Math.min(one, other)))
+        } else if (Math.random() < 0.5) dir.negate()
+        from.addScaledVector(dir, -75)
         mesh.rotation.y = Math.atan2(dir.x, dir.z)
         mesh.visible = true
-        travelled = 0
+        travelled = toward === null ? 0 : 20
       }
-      travelled += dt * 4.2
+      travelled += dt * (toward === null ? 4.2 : 5.5)
       uBeat.value += dt * 0.9
       mesh.position.copy(from).addScaledVector(dir, travelled)
       if (travelled > 150) {
         mesh.visible = false
+        toward = null
         wait = 180 + Math.random() * 120
       }
     },
@@ -529,6 +546,9 @@ export function createAnimals(say, touched) {
     createSchool({ count: 60, body: 'coral', tip: 'foam', spread: 2.3, size: 0.62, side: -5.5, route: loop(-8 * WIDE, 66 * WIDE, 14 * WIDE, 14 * WIDE, -0.115, 4.5) }),
   ]
   group.add(turtle.mesh, octopus.mesh, octopus.pearl, ...jelly.meshes, ray.mesh, whale.mesh, ...createResidents(385), ...crabs(), ...shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
+  const stage = new Vector3()
+  let gathered = false
+  const raise = (swim) => stage.copy(swim.pos).setY(Math.min(SURFACE - 5.6, Math.max(swim.pos.y, clearing(swim.pos.x, swim.pos.z))))
   return {
     group, schools, ray, whale, shoal, curious: curious.list, turtle: turtle.mesh, tourDone: turtle.done, jellies: jelly.list,
     // The sculptures weigh more than the rest and arrive after it, see src/sculpt.js.
@@ -537,11 +557,19 @@ export function createAnimals(say, touched) {
       whale.mesh.geometry = sculpt.whale
       octopus.arm(sculpt.octopus)
     },
+    // The farewell, in open water over whatever stands around: the schools close a ring there, the sea carries the visitor up into it, until
+    // gather() lets everyone go, and the whale crosses ahead of the lens.
+    gather(swim, eye, yaw) {
+      gathered = !!swim
+      if (gathered) whale.salute(raise(swim), yaw)
+      for (const s of schools) s.gather(gathered ? stage : null, eye)
+    },
     crowd(share) {
       for (const s of schools) s.mesh.count = Math.round(s.fish.length * share)
       shoal.mesh.count = Math.round(shoal.count * share)
     },
     update(dt, swim, eye) {
+      if (gathered && raise(swim).y > swim.pos.y && swim.vel.y < 4) swim.vel.y += Math.min(1, stage.y - swim.pos.y) * 11 * dt
       turtle.update(dt, swim)
       octopus.update(dt, swim)
       jelly.update(dt, swim, touched)

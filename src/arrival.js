@@ -9,9 +9,25 @@ const LINE = Math.min(10, Math.max(2, Math.floor((navigator.hardwareConcurrency 
 // For about so long, in ms, the driver goes on with a shader that the browser already calls ready.
 const SETTLE = 1000
 
-export function createArrival(renderer, scene, camera) {
+// Firefox does not tell when a shader is ready, and three then takes each one for ready at once. It also builds them one after the other,
+// in the same line as the pictures, and whoever asks about one waits for the whole line: that held the page for twelve seconds. There a
+// fence behind each one tells without holding anybody, the next one gets in line only after that one was drawn, and in between the picture
+// runs for as many times as long as the last one took as rest says.
+export function createArrival(renderer, scene, camera, rest) {
   const asleep = new Set(), queue = []
-  const building = () => renderer.info.programs.filter((p) => !p.isReady()).length
+  const gl = renderer.getContext(), tells = renderer.extensions.has('KHR_parallel_shader_compile')
+  let fence = null, began = 0, took = 0, over = 0, waited = false
+  function through() {
+    if (fence && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.UNSIGNALED) {
+      fence = null
+      over = performance.now()
+      took = over - began
+    }
+    return !fence
+  }
+  const ready = (programs) => tells ? programs.every((p) => p.isReady()) : through()
+  const building = () => tells ? renderer.info.programs.filter((p) => !p.isReady()).length : queue.length + !through()
+  const room = () => tells ? building() < LINE : !building() && performance.now() - over >= took * rest()
   const looks = (groups) => {
     const found = new Map()
     for (const group of groups) group.traverse((o) => { if (o.material) found.set(o.material, [...(found.get(o.material) ?? []), o]) })
@@ -32,6 +48,8 @@ export function createArrival(renderer, scene, camera) {
     if (o.isInstancedMesh) o.count = count
   }
   return {
+    // For how many seconds a dive hangs over the water at most.
+    patience: tells ? 4 : 8,
     // By material, because many pieces come and go for reasons of their own.
     hide(groups) { for (const [look] of looks(groups)) { look.visible = false; asleep.add(look) } },
     reveal() { for (const look of asleep) look.visible = true; asleep.clear() },
@@ -39,22 +57,25 @@ export function createArrival(renderer, scene, camera) {
     async call(groups, shapes) {
       let armed = false
       Promise.resolve(shapes).then(() => { armed = true })
-      // The longest first, or a few slow ones would keep everyone waiting at the end.
-      const waiting = looks(groups).filter(([look]) => asleep.has(look)).sort(([a], [b]) => b.fragmentShader.length - a.fragmentShader.length)
+      const waiting = looks(groups).filter(([look]) => asleep.has(look))
+      // Side by side, the longest go first, or a few slow ones would keep everyone waiting at the end.
+      if (tells) waiting.sort(([a], [b]) => b.fragmentShader.length - a.fragmentShader.length)
       let built = []
       while (waiting.length || built.length) {
-        if (waiting.length && building() < LINE) {
-          const [look, pieces] = waiting.shift()
-          for (const o of pieces) renderer.compile(o, camera, scene)
-          built.push({ pieces, programs: [...renderer.properties.get(look).programs.values()], since: 0 })
-        }
         const now = performance.now(), busy = building()
         built = built.filter((b) => {
-          if (b.programs.some((p) => !p.isReady())) return true
+          if (!ready(b.programs)) return true
           b.since ||= now
           if (!armed || (busy && now - b.since < SETTLE)) return true
           queue.push(...b.pieces.map((o) => () => rehearse(o)))
         })
+        if (waiting.length && room()) {
+          const [look, pieces] = waiting.shift()
+          began = performance.now()
+          for (const o of pieces) renderer.compile(o, camera, scene)
+          if (!tells) { fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush() }
+          built.push({ pieces, programs: [...renderer.properties.get(look).programs.values()], since: 0 })
+        }
         await pause()
       }
       await new Promise((done) => { queue.push(done) })
@@ -64,6 +85,12 @@ export function createArrival(renderer, scene, camera) {
       const start = performance.now(), { length } = queue
       for (let i = 0; i < 12 && queue.length && performance.now() - start < 8; i++) queue.shift()()
       return queue.length < length
+    },
+    // Whether the last picture stood in line behind a shader, and so says nothing about how fast the card is.
+    waited() {
+      const before = waited
+      waited = !through()
+      return before || waited
     },
   }
 }

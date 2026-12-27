@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import test, { after } from 'node:test'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
-import { contacts, projects } from '../src/content.js'
+import { about, contacts, projects } from '../src/content.js'
 
 // With the headers of the published site, so whatever its policy would refuse fails here first.
 const headers = Object.fromEntries(JSON.parse(readFileSync('vercel.json')).headers.slice(0, 2).flatMap((rule) => rule.headers.map(({ key, value }) => [key, value])))
@@ -48,18 +48,33 @@ test('one can dive, swim and open a project from the map', async () => {
   await leave()
 })
 
-test('whoever asks for less motion gets below without the plunge', async () => {
-  const { page, errors, leave } = await visit('/?qualidade=3&hora=12', { reducedMotion: 'reduce' })
+// Firefox does not tell when a shader is ready, and there the reef joins in another way, see src/arrival.js.
+const silent = () => {
+  const { getExtension } = WebGL2RenderingContext.prototype
+  WebGL2RenderingContext.prototype.getExtension = function (name) { return name === 'KHR_parallel_shader_compile' ? null : getExtension.call(this, name) }
+}
+
+test('whoever asks for less motion gets below without the plunge, also where the browser does not tell when a shader is ready, and the last place read leads to a conversation', async () => {
+  // Every place on the map was read on an earlier visit, so the next panel to close brings the end of the walk.
+  const kept = JSON.stringify({ seen: [...projects, ...about, ...contacts, { id: 'habilidades' }].map(({ id }) => id), keys: [] })
+  const { page, errors, leave } = await visit('/?qualidade=3&hora=12', { reducedMotion: 'reduce', before: `(${silent})(); localStorage.recife = ${JSON.stringify(kept)}` })
   await ready(page)
   await page.getByRole('button', { name: 'Mergulhar' }).click()
   await swimming(page)
+  await page.keyboard.press('KeyC')
+  await page.getByText('Você visitou 13 de 13 lugares').waitFor()
+  await page.getByRole('button', { name: 'Fechar', exact: true }).click()
+  await page.getByRole('heading', { name: 'Vamos conversar?' }).waitFor()
   assert.deepEqual(errors, [])
   await leave()
 })
 
-test('each project has an address that opens its card, and closing it leads to the reef', async () => {
+test('each project has an address that opens its card, with a recording that plays, and closing it leads to the reef', async () => {
   const { page, errors, leave } = await visit('/en/#aether')
   await page.getByRole('heading', { name: 'AETHER' }).waitFor()
+  await page.getByRole('button', { name: 'See it moving' }).click()
+  await page.waitForFunction(() => document.querySelector('.shot video')?.currentTime > 0)
+  assert.match(await page.locator('.shot video').evaluate((v) => v.currentSrc), /-av1\.mp4$/)
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.waitForURL((address) => !address.hash)
   await page.locator('dialog').waitFor({ state: 'hidden' })

@@ -19,8 +19,9 @@ import { about, contacts, finds, projects } from './content.js'
 import { createSecrets, writing } from './secrets.js'
 import { createDeep } from './deep.js'
 import { createEscape, refuge } from './escape.js'
+import { roomy } from './passage.js'
 import { pieces } from './sculpt.js'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 
 const sculpt = Object.fromEntries(pieces(new Uint8Array(gunzipSync(readFileSync('src/sculpt.bin')))))
@@ -260,6 +261,22 @@ test('animals: the turtle leads, the school opens, jellyfish push without trappi
   const near = school.fish.filter((f) => f.pos.distanceTo(s.pos) < 1.5).length
   assert.ok(near < school.fish.length * 0.05, `${near} fish did not move away`)
 
+  // The farewell, beside an arch and even at the far end of the map: the sea carries the visitor up, both schools close a ring there with next
+  // to nobody in the middle and nobody in the rock, and the whale is on its way.
+  for (const [x, z] of [[9, 25], [9, NAME_Z - 17]]) {
+    s.pos.set(x, floor(x, z) + 2, z)
+    s.vel.set(0, 0, 0)
+    assert.ok(roomy(s.pos))
+    animals.gather(s, lens(s), s.yaw)
+    for (let i = 0; i < 60 * 8; i++) { stepSwim(s, still, 1 / 60, world); animals.update(1 / 60, s, lens(s)) }
+    const shoal = animals.schools.flatMap((k) => k.fish.map((f) => f.pos)), round = shoal.map((p) => Math.hypot(p.x - s.pos.x, p.z - s.pos.z)).sort((a, b) => a - b)
+    assert.ok(round[10] > 2 && round.at(-1) < 10, `from ${round[10]} to ${round.at(-1)}`)
+    for (const p of [s.pos, ...shoal]) assert.ok(p.y > floor(p.x, p.z) + 3 && world.colliders.every(({ c, r }) => c.distanceTo(p) > r + 1), `in the rock at ${p.toArray()}`)
+    assert.ok(animals.whale.mesh.visible && animals.whale.mesh.position.distanceTo(s.pos) < 45)
+    animals.gather()
+  }
+  for (const walled of [inShip(0, 3, -4), cave.mouth, cave.end]) assert.ok(!roomy(walled))
+
   const j = animals.jellies[0]
   s.pos.copy(j.pos).add(new Vector3(0.5, 0, 0))
   s.vel.set(-6, 0, 0)
@@ -478,11 +495,10 @@ test('sound gets duller with depth, never silent', () => {
   assert.ok(muffle(0) > muffle(-15) && muffle(-15) > muffle(-30))
 })
 
-test('every project card has a drawing and a recording that exists', async () => {
-  const { existsSync } = await import('node:fs')
+test('every project card has a drawing and a recording that exists', () => {
   for (const p of projects) {
     assert.ok(p.flow.length >= 3 && p.flow.flat().every(([name, text]) => name && text), p.id)
-    assert.ok(existsSync(`public${p.demo}`), p.demo)
+    for (const film of [p.demo, p.demo.replace('.mp4', '-av1.mp4')]) assert.ok(existsSync(`public${film}`), film)
   }
 })
 
@@ -491,6 +507,7 @@ test('the page with every project arrives with its words written, in both langua
   for (const lang of ['pt-BR', 'en']) {
     const page = execFileSync(process.execPath, ['tools/page.js', lang], { encoding: 'utf8' })
     for (const p of projects) assert.ok(page.includes(`id="${p.id}"`) && p.links.every(([, url]) => page.includes(`href="${url}"`)), `${p.id}, ${lang}`)
+    for (const [path] of page.matchAll(/\/work\/[\w-]+\.\w+/g)) assert.ok(existsSync(`public${path}`), path)
     assert.ok(page.includes(lang === 'en' ? 'Skills' : 'Habilidades') && !/undefined|\[object/.test(page), lang)
   }
 })

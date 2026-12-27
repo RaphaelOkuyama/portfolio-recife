@@ -12,7 +12,8 @@ const outside = (text, href, className = '') =>
 
 const picture = ([src, width, height, alt]) => el('img', { src, width, height, alt, loading: 'lazy', decoding: 'async' })
 
-// The recording only downloads when asked for, and stops the same way.
+// The recording only downloads when asked for, and stops the same way. It also comes in AV1, 40 % lighter: a browser that cannot play that,
+// as on many iPhones, or fails at it, gets the plain one.
 function shot(p) {
   const see = t('Ver em movimento', 'See it moving'), button = el('button', { type: 'button', className: 'quiet', textContent: see })
   const box = el('div', { className: 'shot' }, picture(p.image), button)
@@ -20,11 +21,19 @@ function shot(p) {
   const stop = () => { video?.remove(); video = null; button.textContent = see }
   button.addEventListener('click', () => {
     if (video) return stop()
-    video = el('video', { src: p.demo, muted: true, loop: true, playsInline: true, ariaLabel: t(`Gravação curta de ${p.name}, sem som`, `Short recording of ${p.name}, no sound`) })
-    video.addEventListener('error', () => { stop(); button.textContent = t('O vídeo não abriu. Tentar de novo', 'The video failed. Try again') })
+    video = el('video', { muted: true, loop: true, playsInline: true, ariaLabel: t(`Gravação curta de ${p.name}, sem som`, `Short recording of ${p.name}, no sound`) })
+    const films = [p.demo]
+    if (video.canPlayType('video/mp4; codecs="av01.0.04M.10"')) films.unshift(p.demo.replace('.mp4', '-av1.mp4'))
+    const play = () => { video.src = films.shift(); video.play().catch(() => {}) }
+    video.addEventListener('error', () => {
+      if (!video) return
+      if (films.length) return play()
+      stop()
+      button.textContent = t('O vídeo não abriu. Tentar de novo', 'The video failed. Try again')
+    })
     button.before(video)
     button.textContent = t('Parar', 'Stop')
-    video.play().catch(() => {})
+    play()
   })
   return box
 }
@@ -98,8 +107,12 @@ export function everything() {
     to.scrollIntoView()
   } })
   return el('div', { className: 'everything' },
-    el('h1', { id: 'panel-title', textContent: 'Raphael Okuyama' }),
-    el('p', { className: 'lead', textContent: t('Desenvolvedor full-stack. Todos os projetos do recife, sem precisar nadar.', 'Full-stack developer. Every project in the reef, no swimming required.') }),
+    // For whoever is in a hurry this may be all that is seen of the reef.
+    el('header', { className: 'banner' },
+      el('img', { sizes: '(min-width: 82rem) 80rem, 100vw', srcset: '/work/recife-1280.webp 1280w, /work/recife.webp 1920w', src: '/work/recife.webp', width: 1920, height: 720, fetchPriority: 'high',
+        alt: t('O recife em 3D: o Aka, um peixe roxo e amarelo, entre corais, águas-vivas e um cardume.', 'The 3D reef: Aka, a purple and yellow fish, among corals, jellyfish and a shoal.') }),
+      el('h1', { id: 'panel-title', textContent: 'Raphael Okuyama' })),
+    el('p', { className: 'lead', textContent: t('Desenvolvedor full-stack em São Paulo. Presencial, híbrido ou remoto. CLT, PJ ou freelance.', 'Full-stack developer in São Paulo, Brazil. On-site, hybrid or remote. Full-time, contract or freelance.') }),
     el('nav', { className: 'links', ariaLabel: t('Nesta página', 'On this page') },
       jump(work, 'projetos'), jump(know, 'habilidades'), jump(me, 'sobre'), jump(reach, 'contatos'), outside(...resume, 'main')),
     el('section', { id: 'projetos', className: 'work', ariaLabel: work }, ...projects.map((p) => project(p, roomy))),
@@ -204,6 +217,16 @@ export function openFind(id, seen) {
 }
 export const openSecret = (setHour, hour) => show(treasure(setHour, hour), 'paper secret', '/bau-secreto')
 export const openAll = () => show(everything(), 'all', '/ver-tudo', ALL)
+// The end of the walk, for whoever has read every place on the map.
+export function openEnd() {
+  const note = letter({ title: t('Vamos conversar?', 'Shall we talk?'), text: [
+    t('Você visitou o recife inteiro: os projetos, o que sei usar e de onde venho. Obrigado por nadar até aqui.', 'You have visited the whole reef: the projects, what I work with and where I come from. Thank you for swimming this far.'),
+    t('Tem uma vaga ou um projeto em mente? Me escreva.', 'Do you have a job or a project in mind? Write to me.'),
+  ] })
+  const [email, , linkedin] = contacts
+  note.append(el('p', { className: 'links' }, outside(email.text, email.url, 'main'), copyEmail(), outside(linkedin.name, linkedin.url), outside(...resume)))
+  show(note, 'paper', '/fim')
+}
 // The graphics card can let go of the sea at any moment, and then the screen is a blank sheet.
 export function openLost() {
   const note = letter({ title: t('O mar parou', 'The sea stopped'), text: t('A placa de vídeo deste aparelho desligou o 3D. As chaves e os lugares que você já achou estão guardados.', 'The graphics card of this device turned the 3D off. The keys and places you have found are kept.') })

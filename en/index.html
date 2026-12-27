@@ -15,7 +15,7 @@
   <meta property="og:title" content="Raphael Okuyama, full-stack developer">
   <meta property="og:description" content="Swim through a 3D reef where every place keeps a project.">
   <meta property="og:locale" content="en_US">
-  <meta property="og:image" content="https://portfolio-recife.vercel.app/preview.jpg">
+  <meta property="og:image" content="https://portfolio-recife.vercel.app/preview.jpg?v=2">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Raphael Okuyama, full-stack developer: a Brazilian gramma fish swims over a coral reef.">
@@ -48,15 +48,15 @@
     </div>
   </main>
   <nav class="tools" aria-label="Shortcuts">
-    <button type="button" class="all-work">See everything</button>
+    <button type="button" class="all-work" aria-keyshortcuts="V">See everything</button>
     <button type="button" class="more" aria-expanded="false">More</button>
-    <button type="button" id="sound" aria-pressed="false">Sound off</button>
-    <button type="button" id="photo">Photo</button>
-    <button type="button" id="fish" aria-label="Change character">Character</button>
+    <button type="button" id="sound" aria-keyshortcuts="M" aria-pressed="false">Sound off</button>
+    <button type="button" id="photo" aria-keyshortcuts="F">Photo</button>
+    <button type="button" id="fish" aria-keyshortcuts="P" aria-label="Change character">Character</button>
     <a href="/" lang="pt-BR" hreflang="pt-BR">Português</a>
   </nav>
   <div class="chart">
-    <button type="button" class="map" aria-label="Open the map of the reef"><canvas id="map"></canvas><kbd>C</kbd></button>
+    <button type="button" class="map" aria-keyshortcuts="C" aria-label="Open the map of the reef"><canvas id="map"></canvas><kbd>C</kbd></button>
     <p id="keys" role="status"></p>
   </div>
   <p class="speech" role="status"></p>

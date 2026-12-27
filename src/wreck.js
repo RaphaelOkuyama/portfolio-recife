@@ -194,6 +194,7 @@ function createShip() {
   parts.push(part(3, beam([V(2.6, 9.2, 12.4), V(2.75, 11.5, 12.5), V(2.9, 13.6, 12.6)], (t) => 0.38 - 0.1 * t, 9)))
   const fallen = (t) => V(lerp(2.9, 13.5, t), lerp(13.2, 0.4, t), lerp(12.6, 6.5, t))
   parts.push(part(3, beam([0, 0.3, 0.6, 1].map(fallen), (t) => 0.27 - 0.12 * t, 8)))
+  for (let t = 0; t < 1.01; t += 0.05) for (const p of [mast(t), fallen(t)]) colliders.push({ c: p.applyMatrix4(ship.frame), r: 0.4, small: true, ship: true })
   const cross = fallen(0.55)
   parts.push(part(3, beam([V(cross.x - 2, cross.y - 2, cross.z - 2.4), cross, V(cross.x + 2, cross.y + 1.6, cross.z + 2.8)], 0.12, 6)))
   parts.push(part(5, sheet(12, 9, (u, v) => {

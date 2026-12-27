@@ -103,7 +103,7 @@ existem só nos níveis 0 e 1. As cores e o traço não mudam.
 
 - Abertura com nome, cargo e "Ver projetos", para quem tem pressa.
 - Versão em inglês em `/en/`. Todo texto fica lado a lado no código, `t('português', 'inglês')`, e o `lang` da página escolhe.
-- Prévia do link em `public/previa.jpg` e `public/preview.jpg`, feitas com a própria cena.
+- Prévia do link em `public/previa.jpg` e `public/preview.jpg`, feitas com a própria cena. Ao trocar a foto, aumente o número de `?v=` nas quatro páginas: WhatsApp e LinkedIn guardam a antiga pelo endereço.
 - Currículos em `public/curriculo.pdf` e `public/resume.pdf`. Para trocar, basta substituir os arquivos.
 - Visitas contadas pelo Vercel Web Analytics, sem cookies. Cada painel conta como uma página, por exemplo `/projeto/dungeon`.
 - O endereço do site está escrito em `index.html`, `en/index.html`, `projetos/index.html`, `en/projects/index.html`, `public/robots.txt`, `public/sitemap.xml`, `src/photo.js` e `README.md`. Se mudar, troque nos oito.
@@ -118,8 +118,10 @@ existem só nos níveis 0 e 1. As cores e o traço não mudam.
 ## Habilidades, atalhos e passeio mais longo
 
 - "Ver tudo" ganhou atalhos no topo (Projetos, Habilidades, Sobre mim, Contatos e currículo) e a seção Habilidades, tirada do currículo.
+- O topo de "Ver projetos" é uma foto do recife com o nome por cima, a cidade e o jeito de trabalhar. A foto (`public/work/recife.webp` e `recife-1280.webp`) foi feita com a própria cena. Ao refazer, esconda antes o que o visitante deve achar sozinho.
 - No recife, as habilidades ficam numa garrafa a oeste, no caminho da gruta.
 - O passeio da tartaruga foi de 190 para 304 unidades e de 5 para 10 falas: três arcos, a correnteza, as garrafas e a volta por trás do navio.
+- Final do passeio (`part` em `src/main.js`): depois que o visitante lê os 13 lugares do mapa e fecha o painel, os dois cardumes fazem uma roda em volta dele, os golfinhos vêm e a baleia atravessa a cena. A roda se forma em água livre, acima de tudo que é sólido por perto (`clearing` em `src/passage.js`), e o mar ergue o visitante até ela. Um teste confere que nenhum peixe para dentro da pedra. Aos 12 s abre "Vamos conversar?", com e-mail, LinkedIn e currículo. Acontece uma vez só por visitante (`parted`, guardado no aparelho dele). Dentro do navio, da gruta ou debaixo de uma pedra não há espaço (`roomy`): um aviso chama para o mar aberto, e a cena começa lá. Um painel ou o modo foto no meio param o relógio. Com movimento reduzido, só o cartão, depois de 1 s. Usa os bichos que já existiam e quase não pesou por quadro: 4,2 ms sem a cena e 4,5 com ela, em 1920×1080, melhor qualidade.
 
 ## Recife maior, mapa novo e cards no celular
 
@@ -137,7 +139,7 @@ existem só nos níveis 0 e 1. As cores e o traço não mudam.
 
 ## Projetos com arquitetura, modo foto, noite viva e segredos
 
-- Cada card ganhou "Como funciona" (campo `flow` em `src/content.js`: uma linha por etapa, caixas lado a lado trabalham juntas) e "Ver em movimento", uma gravação curta e sem som em `public/work/*.mp4`, baixada só ao clicar.
+- Cada card ganhou "Como funciona" (campo `flow` em `src/content.js`: uma linha por etapa, caixas lado a lado trabalham juntas) e "Ver em movimento", uma gravação curta e sem som em `public/work/*.mp4`, baixada só ao clicar. Cada uma tem também uma cópia em AV1 (`*-av1.mp4`), 39% mais leve no total. Quem não toca AV1, como muitos iPhones, recebe a comum. Para uma gravação nova: `ffmpeg -i X.mp4 -an -c:v libsvtav1 -preset 1 -crf 53 -g 300 -pix_fmt yuv420p10le -svtav1-params tune=3 -movflags +faststart X-av1.mp4`. Sem `tune=3`, as cores fracas desbotam.
 - Desenhos tirados dos READMEs públicos e dos textos do site. A gravação da IMACARDIOS mostra só a página pública, sem nomes de médicos.
 - Antes de abrir um card, a câmera enquadra o lugar por 0,6 s. Apertar E de novo pula. Com movimento reduzido, abre na hora.
 - Modo foto (`src/photo.js`, botão "Foto" ou tecla F): mar parado, câmera livre em volta do Aka, imagem salva com nome e endereço. O endereço também está escrito ali: se mudar, troque.
@@ -336,12 +338,15 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 ## Mergulho sem travada, luz no fundo e paredes que contam
 
 - Arquivos: `src/reef.js` e `src/animals.js` foram divididos. `species.js` tem as formas das plantas, `ground.js` a areia e a rocha, `crowds.js` o que é desenhado e com que detalhe, `reef.js` o plantio; `schools.js` tem os cardumes, `jellies.js` as águas-vivas. A ordem dos sorteios não mudou, então nada saiu do lugar.
-- Mergulho (`src/arrival.js`): os shaders são montados em lotes pequenos, em segundo plano, e cada pintura é desenhada uma vez onde ninguém vê antes de entrar. Quem mergulha cedo demais espera sobre a água, com um aviso, por até 4 s. Clicando na hora, numa RTX 5060 com 16 threads: de 3,5 s parados para um tranco de 61 a 82 ms.
+- Mergulho (`src/arrival.js`): os shaders são montados em lotes pequenos, em segundo plano, e cada pintura é desenhada uma vez onde ninguém vê antes de entrar. Quem mergulha cedo demais espera sobre a água, com um aviso, por até 4 s (8 no Firefox). Clicando na hora, numa RTX 5060 com 16 threads: de 3,5 s parados para um tranco de 61 a 82 ms.
+- Firefox: ele não avisa quando um shader está pronto e monta um de cada vez, na mesma fila dos desenhos. Pedir todos de uma vez parava a página por 12 s. Agora cada um só entra na fila depois que o anterior sai, com o mar se mexendo no meio, e a maior parada é de 0,9 s. O trabalho total é o mesmo, 21 s: quem clica em Mergulhar 3 s depois de abrir nada 11 s depois do clique. Chrome e Safari seguem como antes.
 - Primeira tela: as 53 clínicas e os mais de 5.000 laudos por mês aparecem embaixo do cargo, nas duas línguas.
+- O Aka salta da água na primeira tela, uns 3 s depois de ela abrir e depois a cada 10 s (`greet` em `src/main.js`). É o salto do jogo, com o mesmo respingo. Não salta com movimento reduzido nem com um painel aberto.
+- Embaixo d'água o mar prende o mouse, então cada botão mostra a letra da tecla dele (V, M, F e P). O texto vem de `aria-keyshortcuts`, no HTML. No celular a letra não aparece.
 - Página perdida (`404.html`, `src/lost.css`): a luz do peixe gigante pisca no escuro. São duas imagens paradas que se alternam, sem 3D e sem script. Aparece em qualquer endereço que não existe: no site publicado, pela Vercel; no computador, por `lost` em `vite.config.js`.
 - Parte funda (`pools` e `uFire` em `src/gouache.js`): a água é mais escura, e o sol desce em fachos sobre o nome, o templo e a ossada. As chaminés e as lâmpadas de pérola do templo iluminam o que está em volta. Custo: de 5% a 7% a mais ali, que segue mais leve que a entrada.
 - Paredes das cabines (`src/murals.js`): o papel do eletrocardiograma corre no ritmo do coração da mesa, com 53 marcas na margem, uma por clínica; uma carta do céu leva um viajante do Sol a Netuno; a planta do apartamento se desenha a giz, e ao lado o sol das quatro horas entra pela janela no mesmo relógio da maquete. Uma malha e uma pintura só. Como tapam a madeira, que é mais cara, as cabines ficaram de 2% a 9% mais leves.
-- Testes no navegador (`tools/browser.js`, `npm run test:browser`): montam o site e o visitam num Chrome de verdade, com os cabeçalhos de `vercel.json`. Mergulham, nadam, abrem um projeto pelo mapa e pelo endereço, viram o celular, e abrem o site com movimento reduzido, sem JavaScript, sem placa de vídeo e num endereço perdido. Precisam do Chrome instalado. Sem placa de vídeo, como no GitHub, levam alguns minutos.
+- Testes no navegador (`tools/browser.js`, `npm run test:browser`): montam o site e o visitam num Chrome de verdade, com os cabeçalhos de `vercel.json`. Mergulham, inclusive do jeito do Firefox, nadam, abrem um projeto pelo mapa e pelo endereço, tocam uma gravação, viram o celular, e abrem o site com movimento reduzido (onde conferem o final do passeio), sem JavaScript, sem placa de vídeo e num endereço perdido. Precisam do Chrome instalado. Sem placa de vídeo, como no GitHub, levam alguns minutos.
 
 ## Leve no computador fraco e no forte
 

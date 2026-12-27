@@ -28,6 +28,15 @@ export function ground(x, z) {
   const i = MathUtils.clamp(Math.round((x - X0) / CELL), 0, NX - 1), j = MathUtils.clamp(Math.round((z - Z0) / CELL), 0, NZ - 1)
   return tops[j * NX + i]
 }
+// Whether the water is open over someone at this point, for the farewell: not in the ship, in the cave or under a rock, nor where the reef
+// comes near the surface.
+export const roomy = (pos) => clearing(pos.x, pos.z) < SURFACE && colliders.every(({ c, r }) => c.y - r < pos.y || Math.hypot(c.x - pos.x, c.z - pos.z) > r + 3)
+// How high over (x, z) the ring of fish is free of whatever stands there: the lowest of them swims 3 under its middle, the highest 5 over it.
+// Infinity where that is too near the surface.
+export function clearing(x, z) {
+  const y = 6.1 + Math.max(...[-2.5, 2.5].flatMap((a) => [-2.5, 2.5].map((b) => ground(x + a, z + b))))
+  return y > SURFACE - 5.6 ? Infinity : y
+}
 // Free water around the body at this point; below 0 it touches something.
 export const room = (x, y, z) => Math.min(y - BELLY - ground(x, z), SURFACE - SPINES - y)
 // The height closest to y where it fits, or null.

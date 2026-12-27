@@ -14,6 +14,7 @@ import { createWreck } from './wreck.js'
 import { createSecrets } from './secrets.js'
 import { createDeep } from './deep.js'
 import { createEscape } from './escape.js'
+import { roomy } from './passage.js'
 import { createArrival } from './arrival.js'
 import { loadSculpt } from './sculpt.js'
 import { t } from './lang.js'
@@ -24,7 +25,7 @@ import { createPhoto } from './photo.js'
 import { createBloom, createShade, createVeil, createWeb } from './light.js'
 import { createGovernor, LEVELS } from './quality.js'
 import { createTouch, touching } from './touch.js'
-import { onPanel, openAbout, openAll, openContact, openFind, openFishes, openLost, openMap, openProject, openSecret, openSkills, panelOpen, visit } from './panels.js'
+import { onPanel, openAbout, openAll, openContact, openEnd, openFind, openFishes, openLost, openMap, openProject, openSecret, openSkills, panelOpen, visit } from './panels.js'
 import { caveDark, edge, indoors, START, SURFACE, world } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
@@ -102,7 +103,7 @@ let stage = 'above'
 let dive = 0
 // Whether the reef can be drawn without a wait, whether at least the sand and the fish can, and for how many seconds a dive has been hanging
 // over the water because of it.
-let awake = false, firm = false, held = 0
+let awake = false, firm = false, whole = false, held = 0, beat = 0
 // The pointer stays in sight until the visitor is the fish.
 function arrive() {
   stage = 'swimming'
@@ -131,13 +132,16 @@ const seen = new Set()
 // Keys and places already found wait for the next visit. A private window may refuse to keep them, and that is fine.
 const SAVE = 'recife'
 function keep() {
-  try { localStorage.setItem(SAVE, JSON.stringify({ seen: [...seen], keys: wreck.keys.map((k) => k.found), fish: fish.kind })) } catch {}
+  try { localStorage.setItem(SAVE, JSON.stringify({ seen: [...seen], keys: wreck.keys.map((k) => k.found), fish: fish.kind, parted })) } catch {}
 }
+// Whether the farewell has been given, and the seconds into it, or null while there is none.
+let parted = false, farewell = null
 try {
   const old = JSON.parse(localStorage.getItem(SAVE))
   for (const { id } of wreck.places) if (old.seen.includes(id)) seen.add(id)
   wreck.keys.forEach((k, i) => { if (old.keys[i] === true) Object.assign(k, { found: true }).mesh.visible = false })
   if (Object.hasOwn(KINDS, old.fish)) become(old.fish)
+  parted = old.parted === true
 } catch { /* The first visit, or nothing that can be read. */ }
 countKeys()
 let near = null
@@ -178,6 +182,10 @@ onPanel(() => {
 }, () => {
   if (relock) grabMouse()
   canvas.focus()
+  if (!parted && farewell === null && stage === 'swimming' && !unseen().length) {
+    farewell = 0
+    if (!calm.matches && !roomy(swim.pos)) say(t('Era o último lugar do mapa. Saia para o mar aberto: tem gente esperando você.', 'That was the last place on the map. Swim out to the open sea: someone is waiting for you.'))
+  }
   offerShore()
 })
 // The graphics card may drop the scene, and often gives it back at once. If not, the visitor is told, but finishes reading first.
@@ -271,13 +279,34 @@ function countKeys() {
 
 const spout = (i, p) => { sea.spout(i, p); sound.splash(0.7) }
 
+const unseen = () => wreck.places.filter((p) => p.onMap && !seen.has(p.id))
+// Once every place on the map has been read, the animals gather round the visitor and the whale comes by. Then a way to talk opens. Only once.
+const FAREWELL = 12
+function part(dt) {
+  if (farewell === null) return
+  const plain = calm.matches
+  if (!farewell && !plain) {
+    if (!roomy(swim.pos)) return
+    say(t('Você viu o recife inteiro. Olhe em volta: todo mundo veio agradecer.', 'You have seen the whole reef. Look around: everyone came to thank you.'))
+    animals.gather(swim, camera.position, look.yaw)
+    fauna.dolphins.pass()
+  }
+  farewell += dt
+  if (farewell < (plain ? 1 : FAREWELL)) return
+  farewell = null
+  parted = true
+  keep()
+  animals.gather()
+  openEnd()
+}
+
 // Bubbles that run ahead, toward the turtle, or toward what is still unseen once its tour is over.
 const guide = { lost: 0, at: 0, step: new Vector3(), from: new Vector3() }
 function leadOn(dt) {
   const { turtle, tourDone } = animals
   let to = turtle.position
   if (tourDone()) {
-    const left = wreck.places.filter((p) => p.onMap && !seen.has(p.id))
+    const left = unseen()
     if (!left.length) return
     to = left.reduce((a, b) => (a.pos.distanceTo(swim.pos) < b.pos.distanceTo(swim.pos) ? a : b)).pos
   }
@@ -373,7 +402,7 @@ addEventListener('resize', resize)
 new ResizeObserver(resize).observe(canvas)
 
 // Camera rig
-const rig = { yaw: look.yaw, pitch: look.pitch, distance: 5.4, focus: swim.pos.clone(), roll: 0, air: 0, room: 1 }
+const rig = { yaw: look.yaw, pitch: look.pitch, distance: 5.4, focus: swim.pos.clone(), roll: 0, air: 0, room: 1, awe: 0 }
 const escape = createEscape({
   swim, look, rig, sea, sound, dusk: document.querySelector('.dusk'), calm: () => calm.matches,
   hide: [sea.group, reef, wreck.group, secrets.group, deep, animals.group, fauna.group],
@@ -421,22 +450,19 @@ function update(dt) {
   const flew = swim.leap === 2
   escape.update(dt, free)
   if (!escape.holds()) stepSwim(swim, input, dt, world)
-  if (flew !== (swim.leap === 2)) {
-    sea.splash(swim.pos)
-    sea.burst(away.copy(swim.pos).setY(SURFACE - 1))
-    sound.splash()
-  }
+  if (flew !== (swim.leap === 2)) breach(swim.pos)
+  greet(dt)
   animals.update(below ? dt : 0, swim, camera.position)
   fauna.update(below ? dt : 0, swim, spout)
   if (animals.whale.mesh.visible !== singing) { singing = !singing; if (singing) sound.song() }
   if (below && weather(dt, calm.matches)) sound.thunder()
   wreck.update(dt, swim, foundKey)
   secrets.update(dt, swim)
-  if (free) leadOn(dt)
+  if (free) { leadOn(dt); part(dt) }
   showNear()
   chart(swim, seen)
   sound.update(dt, swim.vel.length(), swim.pos.y)
-  fish.update(swim)
+  fish.update(hello.leap === 2 && under.y > SURFACE ? hello : swim)
   sea.update(dt, swim, heading(swim.yaw, swim.pitch, forward), camera.position, fish.stern)
   if (!calm.matches) fish.mesh.position.y += Math.sin(shared.uTime.value * 1.3) * 0.05
 
@@ -451,10 +477,12 @@ function update(dt) {
   rig.pitch += (look.pitch - rig.pitch) * ease(18, dt)
   rig.focus.lerp(swim.pos, ease(8, dt))
   rig.distance = lerp(rig.distance, lerp(5.2 + Math.min(1, v / SPEED.cruise) * 0.8, 3.8, snug), ease(2.5, dt))
+  // For the farewell the lens draws back, to take everyone in.
+  rig.awe = lerp(rig.awe, farewell && !calm.matches ? 1 : 0, ease(1, dt))
   rig.roll = lerp(rig.roll, calm.matches || swim.leap === 2 || escape.holds() ? 0 : swim.roll * 0.12, ease(5, dt))
 
   heading(rig.yaw, rig.pitch, view)
-  camera.position.copy(rig.focus).addScaledVector(view, -rig.distance)
+  camera.position.copy(rig.focus).addScaledVector(view, -rig.distance - 4 * rig.awe)
   camera.position.y += lerp(1.5, 0.8, snug)
   for (const { c, r } of solid) {
     away.copy(camera.position).sub(c)
@@ -503,18 +531,42 @@ function update(dt) {
   card.classList.toggle('gone', stage !== 'swimming' || swum > 4)
 }
 
+function breach(pos) {
+  sea.splash(pos)
+  sea.burst(away.copy(pos).setY(SURFACE - 1))
+  sound.splash()
+}
+// Over the first screen the fish leaps now and then, to the right of the words, or in the middle where the screen is narrow. Once the lens
+// goes under, it is where the visitor will find it.
+const hello = createSwim(START), UP = 8.8, RISE = UP / 12 // how fast it leaves the water and, with the gravity of swim.js, the seconds to the top
+let hop = 0.6
+function greet(dt) {
+  if (hello.leap === 2) {
+    stepSwim(hello, input, dt, world)
+    if (hello.leap !== 2) breach(hello.pos)
+  } else if (stage === 'above' && firm && !calm.matches && !panelOpen() && (hop -= dt) < 0) {
+    hop = 9
+    const far = camera.aspect < 1 ? 12 : 9, wide = Math.tan(MathUtils.degToRad(camera.fov / 2)) * camera.aspect * far, half = Math.min(3.4, wide - 1.2)
+    hello.pos.set(shore.x + half - Math.max(0, wide - half - 1) * 0.62, SURFACE, shore.z + far)
+    hello.vel.set(-half / RISE, UP, 0)
+    Object.assign(hello, { leap: 2, yaw: -Math.PI / 2, pitch: 1.1, roll: 0, twist: Math.PI / RISE })
+    breach(hello.pos)
+  }
+}
+
 // Overrides the camera until the dive ends, landing exactly on the swimming camera.
 const PLUNGE = 3.4
-// Until the reef is awake the lens hangs at the top of its hop, this far into the dive. After so many seconds it goes down with whoever came.
-const HANG = 0.225, PATIENCE = 4, BREATH = t('Respire fundo. O recife está acordando.', 'Take a deep breath. The reef is waking up.')
+// Until the reef is awake the lens hangs at the top of its hop, this far into the dive. After a while it goes down with whoever came.
+const HANG = 0.225, BREATH = t('Respire fundo. O recife está acordando.', 'Take a deep breath. The reef is waking up.')
 let pace = 1
 const shore = new Vector3(0, SURFACE + 2.1, -17)
 const horizon = new Quaternion().setFromEuler(new Euler(0.16, Math.PI, 0))
 const under = new Vector3()
 function plunge(dt) {
   if (stage !== 'above' && !awake) {
-    if (held < 0.6 && held + dt >= 0.6) say(BREATH, true)
-    if ((held += dt) > PATIENCE && firm) wake()
+    // By the clock, not by the pictures: they may be few.
+    if (held < 0.6 && held + beat >= 0.6) say(BREATH, true)
+    if ((held += beat) > arrival.patience && firm) wake()
   }
   if (stage === 'waiting' && awake) {
     stage = 'sinking'
@@ -546,8 +598,14 @@ const casters = [reef, ...landmarks]
 shade(casters)
 
 // What is under the water joins once it is ready, see arrival.js: first what the visitor dives into, then what is far from there.
-const entrance = [fauna.group, fish.mesh, animals.group, reef], beyond = [deep, wreck.group, secrets.group]
-const arrival = createArrival(renderer, scene, camera)
+const remote = (o) => /^(cave|crystals|sunbeam|glass|lantern|tubes)/.test(o.name)
+const entrance = [fish.mesh, reef.getObjectByName('turf'), ...reef.children.filter((o) => !remote(o)), animals.group, fauna.group], beyond = [...reef.children.filter(remote), wreck.group, secrets.group, deep]
+// Where the picture stands still for each shader: none while Aka leaps or the lens goes down, half of the time until all that is near has
+// come, and then one now and then.
+const arrival = createArrival(renderer, scene, camera, () => {
+  if (hello.leap === 2 || (stage === 'above' && firm && hop < 0.4) || (stage === 'diving' && awake)) return Infinity
+  return stage !== 'swimming' ? 0 : whole ? 4 : 1
+})
 arrival.hide([...entrance, ...beyond])
 function wake() {
   if (awake) return
@@ -567,7 +625,7 @@ const hung = []
 const carved = herd.then(() => loadSculpt('carvings')).then((made) => scene.traverse((o) => { if (o.isMesh && made[o.name]) { o.geometry = made[o.name]; hung.push(o) } })).catch(console.warn)
 const last = carved.then(() => loadSculpt('sculpt'))
 arrival.call([fish.mesh, reef.getObjectByName('sand')]).then(() => { firm = true })
-arrival.call(entrance, herd).then(wake).then(() => arrival.call(beyond, carved)).then(async () => {
+arrival.call(entrance, herd).then(() => { whole = true; wake() }).then(() => arrival.call(beyond, carved)).then(async () => {
   const sculpt = await last, face = secrets.arm(sculpt), late = [face, escape.group]
   escape.arm(sculpt)
   arrival.hide(late)
@@ -578,8 +636,9 @@ arrival.call(entrance, herd).then(wake).then(() => arrival.call(beyond, carved))
 
 let then = performance.now()
 renderer.setAnimationLoop((now) => {
-  const dt = (now - then) / 1000
+  const dt = (now - then) / 1000, waited = arrival.waited()
   then = now
+  beat = dt
   if (arrival.step()) stale = true
   // Nothing moves in photo mode, so it only draws when the lens does.
   if (photo.on()) {
@@ -591,7 +650,7 @@ renderer.setAnimationLoop((now) => {
   if (still && !stale) return
   stale = false
   update(clamp(dt, 0, 0.05))
-  if (!panelOpen() && asked === undefined && awake) govern(dt)
+  if (!panelOpen() && asked === undefined && awake && !waited) govern(dt)
   draw()
 })
 

@@ -33,7 +33,7 @@ body { font: 400 1.0625rem/1.4 'Atkinson Hyperlegible', sans-serif; color: var(-
 .card dl { display: grid; gap: .4rem; }
 .card dl div { display: grid; grid-template-columns: 8.5rem 1fr; align-items: center; }
 .card dt { display: flex; gap: .25rem; font-weight: 700; }
-kbd {
+kbd, .tools [aria-keyshortcuts]::after {
   font: inherit; font-weight: 700; line-height: 1;
   padding: .3rem .45rem; border-radius: .35rem;
   background: var(--ink); color: var(--foam);
@@ -128,6 +128,8 @@ body:has(.loader:not(.done)) :is(.intro, .tools) { visibility: hidden; animation
   border: 0; border-radius: 1rem .85rem 1.1rem .8rem; padding: .8rem 1.1rem; cursor: pointer;
 }
 body:not(.under) :is(#photo, #fish), .more { display: none; }
+/* Under water the sea holds the mouse, so each button says its key. Readers get it from the attribute. */
+.under:not(.touch) .tools [aria-keyshortcuts]::after { content: attr(aria-keyshortcuts); content: attr(aria-keyshortcuts) / ''; margin-left: .55rem; }
 .photo { position: fixed; left: 50%; bottom: var(--bottom); translate: -50% 0; display: none; flex-wrap: wrap; justify-content: center; gap: .6rem; width: max-content; max-width: calc(100vw - 2rem); }
 .shooting .photo { display: flex; }
 .photo p { position: absolute; left: 50%; bottom: calc(100% + .6rem); translate: -50% 0; width: max-content; max-width: calc(100vw - 2rem); text-align: center; text-wrap: balance; padding: .5rem 1rem .6rem; background: var(--ink); color: var(--foam); border-radius: 1rem .85rem 1.1rem .8rem; }
@@ -234,7 +236,7 @@ dialog .atlas { display: grid; grid-template-columns: auto 1fr; gap: 2.5rem; pad
 
 .paper { width: min(42rem, calc(100vw - 2rem)); font-size: 1.25rem; }
 .letter { padding: 2.6rem 2.8rem 3rem; }
-.letter h2, .everything h1 { padding-right: 6rem; }
+.letter h2 { padding-right: 6rem; }
 .letter p { margin-top: 1.1rem; }
 .hour { display: grid; grid-template-columns: auto 1fr auto; gap: 1rem; align-items: center; font-weight: 700; }
 .hour input { width: 100%; height: 2.75rem; accent-color: var(--ink); }
@@ -245,8 +247,13 @@ dialog.secret { margin-bottom: 2rem; }
 dialog.secret::backdrop { background: none; }
 
 .all { width: min(80rem, calc(100vw - 2rem)); }
-.everything { padding: 2.6rem clamp(1.25rem, 4vw, 3.5rem) 3.5rem; }
-.lead { margin-top: .8rem; font-size: 1.3rem; }
+.everything { --side: clamp(1.25rem, 4vw, 3.5rem); padding: 0 var(--side) 3.5rem; }
+/* The reef opens the page with the name over it, on a dark ground while the picture is on its way. */
+.banner { position: relative; height: clamp(13rem, 26vw, 20rem); margin: 0 calc(-1 * var(--side)); border-radius: 2rem 1.6rem 0 0; overflow: hidden; color: #fff; background: #0B4A5C; }
+.banner::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgb(8 34 62 / .85), rgb(8 34 62 / .3) 45%, transparent 75%); }
+.banner img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 75% 45%; }
+.banner h1 { position: absolute; z-index: 1; inset: auto var(--side) 1.3rem; font-size: clamp(2.6rem, 6vw, 4.6rem); }
+.everything .lead { margin-top: 1.4rem; max-width: none; font-size: 1.3rem; }
 .everything .project { margin-top: 3.5rem; gap: 2.5rem; }
 .everything .shot { align-self: start; border-radius: 1.2rem 1rem 1.4rem .9rem; overflow: hidden; }
 .everything .words { padding: 0; }
@@ -343,8 +350,10 @@ a.close { width: fit-content; text-decoration: none; }
   dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
   .close { position: static; flex: none; margin: .7rem .8rem .7rem auto; }
   .body { overflow: hidden auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; }
-  .wide .words h2, .letter h2, .everything h1 { padding-right: 0; }
-  .everything { padding-top: .6rem; }
+  .wide .words h2, .letter h2 { padding-right: 0; }
+  .banner { margin: 0; border-radius: 1.2rem 1rem 1.4rem .9rem; }
+  /* One line, so the name does not cover the fish. */
+  .banner h1 { inset: auto 1.2rem 1rem; font-size: min(8vw, 3.2rem); white-space: nowrap; }
   dialog .letter { padding-top: .4rem; }
   .project { grid-template: none / minmax(0, 1fr); }
   .words { grid-area: auto; }

@@ -104,8 +104,8 @@ export const about = [
   { id: 'antes', title: t('De onde vim', 'Where I come from'), text: t('Na Prefeitura de Mairinque, automatizei contratos com Python e cortei cerca de 70% do tempo. Os chamados de suporte caíram de mais de 60 para menos de 10 por mês. Antes, mantive mais de 40 caixas de supermercado funcionando por quase 3 anos.',
     'At Mairinque City Hall, I automated contracts with Python and cut the time by about 70%. Support tickets fell from more than 60 to fewer than 10 a month. Before that, I kept more than 40 supermarket checkouts running for almost 3 years.') },
   { id: 'fora', title: t('Fora do código', 'Away from code'), text: t('Anime, jogos online e futebol. Falo português e inglês intermediário (B1).', 'Anime, online games and football. I speak Portuguese and intermediate English (B1).') },
-  { id: 'busca', title: t('O que procuro', 'What I am looking for'), text: t('Um time em que eu construa produtos de ponta a ponta, do modelo de dados à tela que alguém usa. Vaga CLT, PJ ou projeto freelance.',
-    'A team where I can build products end to end, from the data model to the screen someone uses. Full-time, contract or freelance.') },
+  { id: 'busca', title: t('O que procuro', 'What I am looking for'), text: t('Um time em que eu construa produtos de ponta a ponta, do modelo de dados à tela que alguém usa. Vaga CLT, PJ ou projeto freelance: presencial ou híbrido em São Paulo, ou remoto.',
+    'A team where I can build products end to end, from the data model to the screen someone uses. Full-time, contract or freelance: on-site or hybrid in São Paulo, Brazil, or remote.') },
 ]
 
 export const skills = [
