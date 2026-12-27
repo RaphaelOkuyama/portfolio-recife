@@ -252,6 +252,7 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Leque-do-mar com ramos: a tinta recorta de uma folha curva ramos que se bifurcam cada vez que a distância ao pé dobra, barras em alturas próprias entre eles e pontas soltas na borda; nenhum fio fica mais fino que um ponto da tela, então de longe não cintila (168 triângulos, antes 200). Os testes passaram a olhar um único recife, montado na ordem do `main.js`: antes cada teste plantava outro por cima, com outros dados, e um deles falhava num recife que o visitante nunca vê
 - Todos os personagens usam o mesmo shader, então trocar não monta nenhum. A primeira vez leva até 26 ms, e as seguintes, 4. Os retratos da tela de escolha são pintados na hora por ele mesmo: a tela abre em 33 ms na primeira vez e em 7 nas seguintes.
 - Botões: com um a mais, a barra quebra a linha antes de encostar no mapa. Em tela baixa, "Mais" abre para o lado, para não cobrir a alavanca, e os oito personagens ficam numa linha só.
+- Falas e cartão "Para nadar" (`say` em `src/main.js`, `.speech` em `src/style.css`): com o cartão aberto, a fala fica à direita dele, ou acima em janela estreita. Em celular pequeno ou deitado não cabem os dois, então o cartão some enquanto alguém fala.
 - Abertura: o peixe e a areia são as primeiras peças a ficar prontas (`arrival.call` em `src/main.js`).
 - Referências: fotos no Wikimedia Commons. Só para olhar; nenhum arquivo foi usado.
 - Placa Vega 8 em 1600×900, com o peixe enchendo a tela, por quadro, antes e depois: 14,7 e 13,8 ms.

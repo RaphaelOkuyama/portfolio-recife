@@ -71,6 +71,8 @@ const quiet = () => speech.classList.remove('on')
 const say = (text, stay) => {
   speech.textContent = text
   speech.classList.add('on')
+  // Beside the card with the keys if that is open, and there it stays: nobody reads a line that moves.
+  speech.classList.toggle('aside', !card.classList.contains('gone'))
   clearTimeout(hush)
   if (!stay) hush = setTimeout(quiet, 6500)
 }

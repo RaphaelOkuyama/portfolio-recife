@@ -35,6 +35,15 @@ test('one can dive, swim and open a project from the map', async () => {
   await ready(page)
   await page.getByRole('button', { name: 'Mergulhar' }).click()
   await swimming(page)
+  // What is said now stands beside the card with the keys, or above it where the window is narrow.
+  await page.keyboard.press('KeyP')
+  await page.getByRole('button', { name: 'Filhote de tubarão' }).click()
+  for (const [width, height] of [[1280, 720], [683, 650], [500, 700]]) {
+    await page.setViewportSize({ width, height })
+    const [card, line] = await page.evaluate(() => ['.card', '.speech'].map((s) => document.querySelector(s).getBoundingClientRect().toJSON()))
+    assert.ok((line.left > card.right || line.bottom < card.top) && line.top > 0 && line.right < width, `${width} x ${height}`)
+  }
+  await page.setViewportSize({ width: 640, height: 400 })
   await page.keyboard.down('KeyW')
   await swum(page)
   await page.keyboard.up('KeyW')

@@ -117,6 +117,8 @@ body:has(.loader:not(.done)) :is(.intro, .tools) { visibility: hidden; animation
   opacity: 0; pointer-events: none; transition: opacity .3s;
 }
 .speech.on { opacity: 1; }
+/* To the right of the card with the keys. */
+body:not(.touch) .speech.aside { left: max(50%, min(43.5rem, 50% + 12.5rem)); max-width: min(34rem, calc(100vw - 28rem)); }
 
 .reading #sea { filter: blur(14px) saturate(.85); transform: scale(1.04); }
 .reading :is(.card, .speech, .prompt, .tools, .chart, .thumbs) { visibility: hidden; }
@@ -333,6 +335,8 @@ a.close { width: fit-content; text-decoration: none; }
   .touch .card { top: calc(var(--top) + 8.75rem); }
   .touch .prompt { bottom: calc(var(--bottom) + 9.75rem); }
   .touch .speech { bottom: calc(var(--bottom) + 13.75rem); }
+  /* Above the card, where there is no room beside it. */
+  body:not(.touch) .speech.aside { left: 50%; bottom: calc(var(--bottom) + 20.75rem); max-width: calc(100vw - 2rem); }
   #keys:not(:empty) { max-width: 10rem; }
 }
 @media (max-height: 32rem) {
@@ -342,12 +346,14 @@ a.close { width: fit-content; text-decoration: none; }
   /* A column would cover the stick. */
   .tools { flex-direction: row; }
   .touch .card { left: 50%; translate: -50% 0; top: calc(var(--top) + 3.6rem); }
-  .speech { bottom: calc(var(--bottom) + 4rem); max-width: min(34rem, calc(100vw - 27rem)); }
-  .prompt { bottom: var(--bottom); }
+  .speech, .touch .speech { bottom: calc(var(--bottom) + 4rem); max-width: min(34rem, calc(100vw - 27rem)); }
+  .prompt, .touch .prompt { bottom: var(--bottom); }
   .intro h1 { font-size: clamp(2.2rem, 13vh, 4rem); }
   .intro div { margin-top: 1rem; }
   .intro p { margin-top: .5rem; }
 }
+/* A small phone, and any phone held sideways, has no room for both, so the card waits while someone speaks. */
+@media (max-height: 32rem), (max-width: 40rem) and (max-height: 41rem) { .touch .speech.on ~ .card { visibility: hidden; transition: none; } }
 @media (max-width: 52rem) {
   /* The button gets a row of its own, and only the content under it scrolls. */
   dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
