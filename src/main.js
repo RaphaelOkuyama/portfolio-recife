@@ -387,16 +387,10 @@ document.addEventListener('pointerlockchange', () => {
   document.body.classList.toggle('locked', !!document.pointerLockElement)
 })
 
-// How many points a level paints, in millions. The best one paints two for each one of the screen, so that the finest nets have soft edges.
-const painted = ({ points, over = 1 }) => Math.min(points, (canvas.clientWidth * canvas.clientHeight * Math.min(devicePixelRatio, 2) ** 2 * over) / 1e6)
 function resize() {
   const { clientWidth: w, clientHeight: h } = canvas
   if (!w || !h) return
-  // The canvas has as many points as the screen, up to twice those that are painted each way: past that nobody sees what enlarging adds.
-  const dpr = Math.sqrt((painted(quality) * 1e6) / (w * h)), wide = Math.min(devicePixelRatio, 2, dpr * 2)
-  renderer.setPixelRatio(wide)
-  renderer.setSize(w, h, false)
-  bloom.resize(dpr / wide, !!quality.rich)
+  const dpr = bloom.resize(quality)
   camera.aspect = w / h
   // Upright phones need a taller view to keep some reef on both sides.
   baseFov = clamp(MathUtils.radToDeg(2 * Math.atan(0.42 / camera.aspect)), 55, 76)
@@ -429,7 +423,7 @@ const govern = createGovernor(asked ?? (weak ? 4 : 2), (next, n) => {
   sea.tend(next)
   tend(next)
   resize()
-}, touch ? 4 : paintsFine(renderer) ? 0 : 2, painted), watch = createWatch(renderer)
+}, touch ? 4 : paintsFine(renderer) ? 0 : 2, bloom.painted), watch = createWatch(renderer)
 // Over the first screen each picture comes after one of the place where the visitor will come down, which nobody sees: by the time of the
 // dive the governor knows what this computer can do. took: the ms of the last picture from under the water that the browser told of.
 let scouting = false, took = null
@@ -685,7 +679,7 @@ const herd = loadSculpt('animals').then(animals.arm).catch(console.warn)
 // An empty mesh with its name waits for each carving.
 const hung = []
 const carved = herd.then(() => loadSculpt('carvings')).then((made) => scene.traverse((o) => { if (o.isMesh && made[o.name]) { o.geometry = made[o.name]; hung.push(o) } })).catch(console.warn)
-const last = carved.then(() => loadSculpt('sculpt'))
+const last = carved.then(async () => ({ ...await loadSculpt('sculpt'), ...await loadSculpt('angler') }))
 arrival.call([fish.mesh, reef.getObjectByName('sand')]).then(() => { firm = true })
 arrival.call(entrance, herd).then(() => { whole = true; wake() }).then(() => arrival.call(beyond, carved)).then(async () => {
   const sculpt = await last, face = secrets.arm(sculpt), late = [face, escape.group]

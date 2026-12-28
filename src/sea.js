@@ -412,15 +412,15 @@ function createStream() {
 export function createSea() {
   const group = new Group()
   const bubbles = createBubbles(), trail = createTrail(), dust = createDust(), stream = createStream()
-  const specks = plankton()
-  group.add(backdrop(), surface(), stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray())
+  const specks = plankton(), top = surface()
+  group.add(backdrop(), top, stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray())
   // One more splash for each dolphin.
   const spouts = Array.from({ length: 4 }, () => ({ value: new Vector3(0, 0, 99) }))
   group.add(...spouts.map(spray))
   const tail = new Vector3()
   let clock = 0, slot = 0, puff = 0
   return {
-    group,
+    group, top,
     tend({ specks: share }) { specks.geometry.setDrawRange(0, Math.round(SPECKS * share)) },
     splash(p) { shared.uSplash.value.set(p.x, p.z, 0) },
     spout(i, p) { spouts[i].value.set(p.x, p.z, 0) },

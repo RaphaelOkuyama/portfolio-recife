@@ -1,10 +1,10 @@
 // Sculpts Poseidon, the giant anglerfish, the animals of the reef and the carvings. Run with `npm run sculpt` after changing a shape: it
-// writes src/animals.bin, which arrives first, src/carvings.bin and src/sculpt.bin.
+// writes src/animals.bin, which arrives first, src/carvings.bin, src/sculpt.bin and src/angler.bin.
 import { writeFileSync } from 'node:fs'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import * as animals from './animals.js'
 import * as carvings from './carvings.js'
-import { abs, add, bake, bare, bead, blade, clamp, cos, cross, distanceTo, dot, egg, eyeball, floor, fresh, heading, hypot, join, lerp, max, mesh, min, mix, only, pack, pair, PI, pipe, point, rand, range, reseed, rope, round, sin, smooth, soft, sqrt, sub, turned, unit, uphill, weave } from './clay.js'
+import { abs, add, bake, bare, bead, blade, clamp, cos, cross, distanceTo, dot, egg, eyeball, floor, fresh, heading, hypot, join, lerp, max, mesh, min, mix, only, pack, pair, PI, pipe, point, rand, range, reseed, rope, round, sin, skin, smooth, soft, sqrt, sub, turned, unit, uphill, weave } from './clay.js'
 
 // ——— Poseidon. One unit is a little less than half a head; the eyes are at y = 0 and he looks toward +z.
 // Every material is a surface of its own, so where two meet the edge is as sharp as the screen.
@@ -401,19 +401,22 @@ function angler() {
     { ...tube((z) => { const t = clamp(-z / 11); return [lerp(3, 0.5, t ** 1.7), lerp(-3.45, -0.9, t ** 1.7), lerp(2.75, 0.7, t ** 1.5)] }, 3, -11, 0.12, 6), cut: true, paints: true },
     egg([0, -3.1, -2.6], [1.2, 0.6, 2.3], 0.2, 6),
     ...pair((s) => [-4.4, -5.6, -6.8].map((z, i) => rope([[s * 1.9, 1.8 - i * 0.2, z], [s * (2.3 - i * 0.2), 0, z + 0.3], [s * 1.6, -2.3 + i * 0.25, z]], 0.17, 0.1, 6))),
-    // The rod grows out of the back of the head, bends over it and hangs the light before the teeth.
-    rope([[0, 4.6, -6], [0, 6, -5.2], [0, 6.55, -3], [0, 6.4, -0.6], [0, 5.8, 1.8], [0, 4.8, 3.6], [0, 3.7, 4.5]], (t) => 0.3 - 0.2 * t, 0.1, 7, { grow: (x, y, z) => clamp((z + 6) / 10.5) }),
-    egg(LIGHT, [0.42, 0.52, 0.42], 0.12, 2, { grow: () => 1 }),
-    ...[0, 1, 2, 3, 4].map((i) => { const a = i * 1.256, w = [sin(a), cos(a)]; return rope([[w[0] * 0.3, 2.9, 4.8 + w[1] * 0.3], [w[0] * 0.75, 2.1, 4.8 + w[1] * 0.75], [w[0] * 0.9, 1.3 - 0.3 * (i % 2), 4.8 + w[1] * 0.8]], (t) => 0.08 - 0.05 * t, 0.05, 7, { grow: () => 1 }) }),
   ]
-  // Warts and ragged skin.
+  // Warts. Here and at the fins the dice go on from where they were when the first one was sculpted, or it would be another fish.
+  reseed(263789375)
   for (let i = 0; i < 90; i++) {
     const z = range(-16, -2.4), a = range(0, full), [top, low, wide] = along(z), r = range(0.1, 0.3)
     solids.push(egg([sin(a) * wide * 0.99, (top + low) / 2 + cos(a) * (top - low) * 0.495, z], [r, r, r], 0.16))
   }
-  for (let i = 0; i < 9; i++) { const a = lerp(-0.9, 0.9, i / 8), p = rim(PI + a, 0.4); solids.push(rope([p, [p[0] * 1.08, p[1] - 0.35, p[2] - 0.4], [p[0] * 1.15, max(-4.85, p[1] - 0.9), p[2] - 1]], (t) => 0.13 * (1 - t) + 0.025, 0.12)) }
   const out = mesh(solids, 0.17, { detail: 0.8 })
   for (const s of [1, -1]) eyeball(out, [s * 2.62, 3.15, -2.45], 0.42)
+  // The rod grows out of the back of the head, bends over it and hangs the light before the teeth. All of it is woven, as are the shreds of
+  // skin under the chin: the grid of the flesh would tear what is this thin.
+  const thread = (points, radius, U, V, grow, kind = 7) => { const path = smooth(points); skin(out, U, V, pipe(path, radius), kind, path, { grow: (u) => grow(path(u)) }) }
+  thread([[0, 4.6, -6], [0, 6, -5.2], [0, 6.55, -3], [0, 6.4, -0.6], [0, 5.8, 1.8], [0, 4.8, 3.6], [0, 3.7, 4.5]], (u) => 0.3 - 0.2 * u, 36, 8, ([, , z]) => clamp((z + 6) / 10.5))
+  skin(out, 18, 12, turned(LIGHT, [0, 1, 0], Array.from({ length: 9 }, (_, i) => [0.42 * sin((i / 8) * PI), -0.52 * cos((i / 8) * PI)])), 2, () => LIGHT, { grow: () => 1 })
+  for (let i = 0; i < 5; i++) { const x = sin(i * 1.256), z = cos(i * 1.256); thread([[x * 0.3, 2.9, 4.8 + z * 0.3], [x * 0.75, 2.1, 4.8 + z * 0.75], [x * 0.9, 1.3 - 0.3 * (i % 2), 4.8 + z * 0.8]], (u) => 0.08 - 0.06 * u, 8, 5, () => 1) }
+  for (let i = 0; i < 9; i++) { const a = lerp(-0.9, 0.9, i / 8), p = rim(PI + a, 0.4); thread([p, [p[0] * 1.08, p[1] - 0.35, p[2] - 0.4], [p[0] * 1.15, max(-4.85, p[1] - 0.9), p[2] - 1]], (u) => 0.13 * (1 - u) + 0.015, 6, 5, () => 0, 0) }
   // Fins are sheets with rays, drawn on both sides.
   const sheet = (rays, base, tip, ridge = 0.05, kind = 1, V = 8) => {
     const per = 4, U = (rays - 1) * per, first = out.pos.length / 3, P = []
@@ -433,6 +436,7 @@ function angler() {
   }
   const back = (z) => [0, along(z)[0] - 0.12, z], under = (z) => [0, along(z)[1] + 0.12, z], notch = (f) => 1 - 0.3 * sin(f * PI)
   // Torn fins: long bare rays, the skin between them cut deep and never twice the same.
+  reseed(581072333)
   const torn = Array.from({ length: 40 }, () => range(0.35, 0.65)), rag = (f, u) => 1 - torn[floor(u * 39)] * sin(f * PI)
   sheet(8, (u) => back(lerp(-12.5, -17.5, u)), (u, f) => { const z = lerp(-12.5, -17.5, u), h = 2.9 * (0.7 + 0.3 * sin(u * PI)) * rag(f, u); return [0, along(z)[0] + h * 0.85, z - h * 0.75] })
   sheet(6, (u) => under(lerp(-14.5, -18, u)), (u, f) => { const z = lerp(-14.5, -18, u), h = 2.4 * rag(f, u); return [0, along(z)[1] - h * 0.85, z - h * 0.8] })
@@ -456,13 +460,13 @@ function angler() {
   return out
 }
 
-const files = { animals: { ...animals }, carvings: { ...carvings }, sculpt: { head, body, angler } }
+const files = { animals: { ...animals }, carvings: { ...carvings }, sculpt: { head, body }, angler: { angler } }
 if (!isMainThread) parentPort.postMessage(files[workerData[0]][workerData[1]]())
 else for (const [file, chosen] of Object.entries(files)) {
   // Each one on a processor of its own.
   const made = await Promise.all(Object.keys(chosen).map((name) => new Promise((done, fail) => new Worker(new URL(import.meta.url), { workerData: [file, name] }).once('message', (m) => done([name, m])).once('error', fail))))
-  // Nobody comes as close to the rest as to the face of Poseidon.
-  const bytes = pack(Object.fromEntries(made), file === 'sculpt' ? 65535 : 8191)
+  // Nobody comes as close to the rest as to the face of Poseidon and to the mouth of the anglerfish.
+  const bytes = pack(Object.fromEntries(made), file === 'sculpt' || file === 'angler' ? 65535 : 8191)
   writeFileSync(new URL(`../src/${file}.bin`, import.meta.url), bytes)
   console.log(`src/${file}.bin`, Math.round(bytes.length / 1024), 'KB')
 }

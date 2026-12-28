@@ -25,7 +25,7 @@ import { pieces } from './sculpt.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 
-const sculpt = Object.fromEntries(pieces(new Uint8Array(gunzipSync(readFileSync('src/sculpt.bin')))))
+const sculpt = Object.fromEntries(['sculpt', 'angler'].flatMap((name) => [...pieces(new Uint8Array(gunzipSync(readFileSync(`src/${name}.bin`))))]))
 import { muffle } from './sound.js'
 
 const open = { floor: () => -1000, ceiling: 1000, boundary: () => 0, flow: () => 0, colliders: [] }
@@ -415,7 +415,7 @@ test('the storm comes, strikes and gives the light back', () => {
 })
 
 test('every body wave runs from the head to the tail', async () => {
-  const code = ['animals', 'fauna', 'escape'].map((f) => readFileSync(`src/${f}.js`, 'utf8')).join('\n')
+  const code = ['animals', 'fauna', 'escape', 'gulper'].map((f) => readFileSync(`src/${f}.js`, 'utf8')).join('\n')
   // Heads are at +z, so sin(time + z) travels toward the tail and sin(time - z) swims backward.
   const waves = code.match(/sin\([^()]*(uTime|beat)[^()]*[+-] p\.z \* [\d.]+\)/g)
   assert.ok(waves.length >= 7, `${waves.length} waves`)

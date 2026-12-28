@@ -11,10 +11,11 @@ const hints = {
   name: 'hints',
   transformIndexHtml: {
     order: 'post',
-    handler: (html, { bundle }) => Object.values(bundle ?? {}).flatMap(({ fileName, facadeModuleId }) => {
-      const href = '/' + fileName
-      if (facadeModuleId?.endsWith('src/main.js') && html.includes('id="sea"')) return [{ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href }, injectTo: 'head' }]
-      if (/(bagel|400).*\.woff2$/.test(fileName)) return [{ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: true, href }, injectTo: 'head' }]
+    handler: (html, { bundle }) => Object.values(bundle ?? {}).flatMap(({ fileName, facadeModuleId, imports }) => {
+      const link = (file, attrs) => ({ tag: 'link', attrs: { ...attrs, crossorigin: true, href: '/' + file }, injectTo: 'head' })
+      // What the reef shares with 404.html is in a file of its own.
+      if (facadeModuleId?.endsWith('src/main.js') && html.includes('id="sea"')) return [fileName, ...imports].filter((file) => !html.includes(file)).map((file) => link(file, { rel: 'modulepreload' }))
+      if (/(bagel|400).*\.woff2$/.test(fileName)) return [link(fileName, { rel: 'preload', as: 'font', type: 'font/woff2' })]
       return []
     }),
   },

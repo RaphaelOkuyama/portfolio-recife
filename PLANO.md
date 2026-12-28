@@ -170,15 +170,15 @@ luz, os feixes, o halo e as sombras do recife existem em todos.
 ## Poseidon e o peixe gigante, esculpidos de novo
 
 - Base: fotos do Netuno de Florença, do bronze de Artemísio e de garoupas (mero e garoupa-de-nassau) no Wikimedia Commons. Só para olhar; nenhum arquivo foi baixado ou usado.
-- Formas: `tools/sculpt.js` funde sólidos macios numa superfície só e grava `src/sculpt.bin` (1,3 MB) com a sombra das dobras em cada ponto. Para mudar uma forma, editar e rodar `npm run sculpt`. Ele chega depois que o recife abre; até lá, ou se não carregar, falta o rosto da estátua e a saída é só o escurecer.
+- Formas: `tools/sculpt.js` funde sólidos macios numa superfície só e grava `src/sculpt.bin` (Poseidon, 1 MB) e `src/angler.bin` (o peixe, 0,3 MB) com a sombra das dobras em cada ponto. Para mudar uma forma, editar e rodar `npm run sculpt`. Eles chegam depois que o recife abre; até lá, ou se não carregarem, falta o rosto da estátua e a saída é só o escurecer.
 - Poseidon: descrito em "Poseidon mais bonito", mais abaixo. A estátua da entrada usa a mesma cabeça.
-- Peixe: um tamboril abissal gigante (trocou o mero), com dentes de agulha, olhos leitosos, chifres, nadadeiras rasgadas, uma fileira de luzes no flanco e a isca na ponta da vara.
+- Peixe (`src/gulper.js`): um tamboril abissal gigante (trocou o mero), com dentes de agulha, olhos leitosos, chifres, nadadeiras rasgadas, uma fileira de luzes no flanco e a isca na ponta da vara. A vara, a isca, os fios dela, que ondulam, e as barbichas são tubos (`thread` em `tools/sculpt.js`): recortados da massa, coisas tão finas saíam quebradas.
 - Cena da isca, 10 s na primeira vez e 6 na segunda: o mar escurece (`uMurk`), uma luz pisca longe (menos de uma vez por segundo, por segurança), o Aka se aproxima, a luz mostra os dentes, apaga, e vem o bote. Depois ele é cuspido no recife. A luz (`uLure`) ilumina de verdade tudo o que está perto. Com movimento reduzido, só o escurecer.
 - Corpo sólido: `src/passage.js` faz um mapa de altura de tudo que é sólido e procura um caminho só por água livre. O corpo do peixe curva por esse caminho. Poseidon sobe de um abismo atrás da borda do fundo. Um teste confere, em 49 saídas ao redor da baía, que nenhum dos dois entra no chão ou em algo sólido. O visitante também não atravessa o peixe. Algas moles e outros animais não contam.
 
 ## Otimização geral
 
-- Abertura: `src/sculpt.bin` não segura mais a entrada. O recife abre e as esculturas chegam depois, uma por quadro (`arm` em `src/secrets.js` e `src/escape.js`). O rosto da estátua só aparece com o shader pronto; sem isso havia um engasgo de 145 ms, agora são 11.
+- Abertura: as esculturas (`src/sculpt.bin` e `src/angler.bin`) não seguram mais a entrada. O recife abre e as esculturas chegam depois, uma por quadro (`arm` em `src/secrets.js` e `src/escape.js`). O rosto da estátua só aparece com o shader pronto; sem isso havia um engasgo de 145 ms, agora são 11.
 - Sombra (`createShade` em `src/light.js`): a primeira chamada fotografa o recife; as seguintes só somam o que chegou, porque nessa altura a lista tem só as plantas à vista.
 - Visitas seguintes: `vercel.json` guarda `/assets` por um ano (o nome do arquivo muda quando o conteúdo muda) e `/work` por um dia. Ao trocar uma imagem em `/work` mantendo o nome, quem já visitou pode ver a antiga por alguns dias.
 - `vite.config.js` avisa o navegador logo no HTML sobre o recife e as duas letras da primeira tela.
@@ -348,7 +348,7 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Primeira tela: as 53 clínicas e os mais de 5.000 laudos por mês aparecem embaixo do cargo, nas duas línguas.
 - O Aka salta da água na primeira tela, uns 3 s depois de ela abrir e depois a cada 10 s (`greet` em `src/main.js`). É o salto do jogo, com o mesmo respingo. Não salta com movimento reduzido nem com um painel aberto.
 - Embaixo d'água o mar prende o mouse, então cada botão mostra a letra da tecla dele (V, M, F e P). O texto vem de `aria-keyshortcuts`, no HTML. No celular a letra não aparece.
-- Página perdida (`404.html`, `src/lost.css`): a luz do peixe gigante pisca no escuro. São duas imagens paradas que se alternam, sem 3D e sem script. Aparece em qualquer endereço que não existe: no site publicado, pela Vercel; no computador, por `lost` em `vite.config.js`.
+- Página perdida (`404.html`): descrita em "Página perdida, viva", no fim. Aparece em qualquer endereço que não existe: no site publicado, pela Vercel; no computador, por `lost` em `vite.config.js`.
 - Parte funda (`pools` e `uFire` em `src/gouache.js`): a água é mais escura, e o sol desce em fachos sobre o nome, o templo e a ossada. As chaminés e as lâmpadas de pérola do templo iluminam o que está em volta. Custo: de 5% a 7% a mais ali, que segue mais leve que a entrada.
 - Paredes das cabines (`src/murals.js`): o papel do eletrocardiograma corre no ritmo do coração da mesa, com 53 marcas na margem, uma por clínica; uma carta do céu leva um viajante do Sol a Netuno; a planta do apartamento se desenha a giz, e ao lado o sol das quatro horas entra pela janela no mesmo relógio da maquete. Uma malha e uma pintura só. Como tapam a madeira, que é mais cara, as cabines ficaram de 2% a 9% mais leves.
 - Testes no navegador (`tools/browser.js`, `npm run test:browser`): montam o site e o visitam num Chrome de verdade, com os cabeçalhos de `vercel.json`. Mergulham, inclusive do jeito do Firefox, nadam, abrem um projeto pelo mapa e pelo endereço, tocam uma gravação, viram o celular, e abrem o site com movimento reduzido (onde conferem o final do passeio), sem JavaScript, sem placa de vídeo e num endereço perdido. Precisam do Chrome instalado. Sem placa de vídeo, como no GitHub, levam alguns minutos. Não abrem janela nem prendem o mouse de quem está usando o computador.
@@ -425,3 +425,12 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Sem placar, sem relógio e sem sangue, de propósito.
 - Custo por quadro não mensurável, nem durante o arroto. O shader dos personagens, um só para todos, leva 1,2 s para ser montado na primeira visita, em segundo plano; antes do filhote eram 0,8 s.
 - Contas do processador, com qualquer personagem: nadando depressa atrás de um cardume, com o processador quatro vezes mais lento, um quadro caiu de 5,1 para 3,0 ms. A lista do que a lente vê (`cullPlants` em `src/crowds.js`) tem mais folga em volta e vale por mais tempo (`TURN`), e os laços dela, da grama e da correnteza usam números soltos no lugar de vetores. Quem perguntar com `view.sees` por algo longe deve somar ao raio 0,06 da distância, como as águas-vivas.
+
+## Página perdida, viva
+
+- Cena (`src/adrift.js`): o Aka, o mar e o peixe gigante são os do recife, sozinhos na água escura, com a isca como única lâmpada.
+- A luz chama a cada 6 s. O Aka chega perto, uma vez sim, outra não, perto demais, e recua quando ela apaga; aí os olhos do gigante brilham. O Aka segue o mouse ou o dedo e volta para a luz depois de 5 s sem ninguém. O gigante vira devagar atrás dele, dá o bote em quem fica 1,1 s ao alcance, e erra.
+- "Voltar ao recife": o gigante engole a tela em 0,95 s e o recife abre. Clique com Ctrl ou Shift e "Ver projetos" seguem como em qualquer página.
+- Imagens (`src/lost-*.webp`, `src/lost.css`): o mesmo instante, no escuro e com a luz. Aparecem na hora e ficam até a cena estar pronta, que continua a luz de onde ela está. Ficam de vez sem JavaScript, sem placa de vídeo, com movimento reduzido, se a placa perde a cena ou se nem o nível mais leve passa de dez quadros por segundo.
+- Quem mudar `POSES` refaz as imagens: em `npm run dev`, `__adrift.at(0)` e `__adrift.at(2.4)`, com `update(0)` e `draw()`, dão o escuro e a luz em 1920×1080 e em 900×1700. A parte que fica à vista (`at`) é a mesma do `background` em `lost.css`.
+- Peso: 0,6 MB, com letras e imagens. A parte 3D (`swim-*.js`, 200 KB) virou um arquivo que o recife usa também, então quem volta já tem. As páginas do recife pedem os dois arquivos de uma vez (`hints` em `vite.config.js`).

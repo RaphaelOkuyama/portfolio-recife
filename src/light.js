@@ -85,10 +85,10 @@ export function createShade(renderer, scene, size) {
 
 export const pass = (uniforms, body) => new ShaderMaterial({
   depthTest: false, depthWrite: false, uniforms,
-  // vDir: where the lens looks through this spot, one unit deep.
+  // vDir: where the lens looks through this spot, one unit deep. The third column counts when the picture is only a part of what it sees.
   vertexShader: `varying vec2 vUv; varying vec3 vDir; void main() {
     vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0);
-    vDir = vec3(position.xy / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0) * mat3(viewMatrix); }`,
+    vDir = vec3((position.xy + projectionMatrix[2].xy) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0) * mat3(viewMatrix); }`,
   fragmentShader: `varying vec2 vUv; ${body}`,
 })
 // The same with everything the paints know about the sea. away: how far a spot is, from its alpha, see signal(). Below zero it glows, and does not say.
@@ -374,11 +374,19 @@ export function createBloom(renderer, strong) {
       }
       gl_FragColor = vec4(c * (1.0 + paper() * 0.45), 1.0); }`)
   const draw = painter(renderer, thin, pick, blur, shafts, ...(strong ? [rich, calm] : [])), finish = painter(renderer, null, join, enlarge)
-  const whole = new Vector2(), size = new Vector2()
+  const whole = new Vector2(), size = new Vector2(), canvas = renderer.domElement
+  // How many points a level of quality paints, in millions. The best one paints two for each one of the screen, so that the finest nets have
+  // soft edges.
+  const painted = ({ points, over = 1 }) => Math.min(points, (canvas.clientWidth * canvas.clientHeight * Math.min(devicePixelRatio, 2) ** 2 * over) / 1e6)
   return {
-    size,
-    // share: of the points of the canvas, how many are painted each way. best: on the best level.
-    resize(share, best) {
+    size, painted,
+    // Fits the canvas to the window. Returns how many points are painted each way for every one of the page.
+    resize(level) {
+      const { clientWidth: w, clientHeight: h } = canvas, best = !!level.rich
+      // The canvas has as many points as the screen, up to twice those that are painted each way: past that nobody sees what enlarging adds.
+      const dpr = Math.sqrt((painted(level) * 1e6) / (w * h)), wide = Math.min(devicePixelRatio, 2, dpr * 2), share = dpr / wide
+      renderer.setPixelRatio(wide)
+      renderer.setSize(w, h, false)
       renderer.getDrawingBufferSize(whole)
       size.copy(whole).multiplyScalar(share).ceil()
       if (best !== !!full.depthTexture) {
@@ -396,6 +404,7 @@ export function createBloom(renderer, strong) {
       for (const t of best ? fine : [thin]) t.setSize(Math.ceil(size.x / by), Math.ceil(size.y / by))
       join.uniforms.uStep.value.set(by / size.x, by / size.y)
       for (const s of soft) for (const t of [s.a, s.b]) t.setSize(Math.ceil(Math.min(size.x, whole.x) / s.by), Math.ceil(Math.min(size.y, whole.y) / s.by))
+      return dpr
     },
     render(scene, camera) {
       shared.uMask.value = 1

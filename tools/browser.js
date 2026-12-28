@@ -130,12 +130,29 @@ test('without a graphics card the reef gives way to the page with every project'
   await leave()
 })
 
-test('an address that does not exist leads back', async () => {
-  const { page, errors, leave } = await visit('/nada/aqui')
+test('an address that does not exist leads back, without a scene for whoever asked for less motion', async () => {
+  const { page, errors, leave } = await visit('/nada/aqui', { reducedMotion: 'reduce' })
   await page.getByRole('heading', { name: 'fora do mapa' }).waitFor()
   assert.equal(await page.getByRole('link', { name: 'Voltar ao recife' }).getAttribute('href'), '/')
+  assert.equal(await page.locator('canvas').count(), 0)
   await page.getByRole('link', { name: 'Ver projetos' }).click()
   await page.getByRole('heading', { name: 'IMACARDIOS' }).waitFor()
+  assert.deepEqual(errors, [])
+  await leave()
+})
+
+test('past the edge of the map the giant is alive, and swallows whoever goes back to the reef', async () => {
+  const { page, errors, leave } = await visit('/nada/aqui', { before: () => {
+    // Without a graphics card the still pictures would stay.
+    const { getContext } = HTMLCanvasElement.prototype
+    HTMLCanvasElement.prototype.getContext = function (kind, how) { return getContext.call(this, kind, { ...how, failIfMajorPerformanceCaveat: false }) }
+    addEventListener('pagehide', () => { sessionStorage.left ??= document.body.className })
+  } })
+  await page.locator('body.alive').waitFor()
+  await page.mouse.move(300, 120)
+  await page.getByRole('link', { name: 'Voltar ao recife' }).click()
+  await page.waitForURL((url) => url.pathname === '/')
+  assert.match(await page.evaluate(() => sessionStorage.left), /swallowed/)
   assert.deepEqual(errors, [])
   await leave()
 })

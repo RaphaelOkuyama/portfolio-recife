@@ -328,7 +328,7 @@ export const common = /* glsl */ `
   vec3 halo(vec3 dir, float far) {
     vec3 v = uLure.xyz - cameraPosition;
     float t = dot(v, dir), off = max(0.0, dot(v, v) - t * t);
-    return vec3(0.1, 0.62, 0.56) * uMurk * uLure.w * step(0.0, t) * smoothstep(t - 1.0, t + 0.5, far) * (0.6 * exp(-off * 0.6) + 0.1 * exp(-off * 0.07)) * mix(0.2, 1.0, smoothstep(12.0, 26.0, t));
+    return vec3(0.1, 0.62, 0.56) * uMurk * uLure.w * smoothstep(0.0, 3.0, t) * smoothstep(t - 1.0, t + 0.5, far) * (0.6 * exp(-off * 0.6) + 0.1 * exp(-off * 0.07)) * mix(0.2, 1.0, smoothstep(12.0, 26.0, t));
   }
   vec3 waterColor(vec3 dir) {
     float h = wash(dir.y + (noise(dir * 5.0) - 0.5) * 0.12, 7.0);

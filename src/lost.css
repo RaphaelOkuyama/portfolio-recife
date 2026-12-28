@@ -1,12 +1,12 @@
-/* 404.html, for an address that leads nowhere: the dark water past the edge of the map, and what waits there, see escape.js.
-   It needs no script. */
+/* 404.html, for an address that leads nowhere: the dark water past the edge of the map, and what waits there, see gulper.js.
+   It needs no script; with one, it comes alive. */
 @import '@fontsource/bagel-fat-one/latin-400.css';
 @import '@fontsource/atkinson-hyperlegible/latin-400.css';
 @import './style.css';
 
-html:has(.adrift) { background: #020608; }
+html:has(.adrift), .adrift { background: #020608; }
 /* The same moment twice: in the dark, and lit by the lure. */
-.lure, .lure::after { position: fixed; inset: 0; background: url(./lost-wide.webp) 60% 25% / cover; }
+.lure, .lure::after { position: fixed; inset: 0; background: url(./lost-wide.webp) 48% 25% / cover; }
 .lure::after { content: ''; background-image: url(./lost-wide-lit.webp); animation: beckon 6s ease-in-out infinite; }
 @media (max-aspect-ratio: 4/5) {
   .lure, .lure::after { background-image: url(./lost-tall.webp); background-position: top; }
@@ -14,6 +14,14 @@ html:has(.adrift) { background: #020608; }
 }
 @keyframes beckon { 0%, 22% { opacity: 0; } 34%, 50% { opacity: 1; } 56% { opacity: .7; } 62%, 72% { opacity: 1; } 88%, to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .lure::after { animation: none; } }
+/* The same moment alive, see adrift.js. It covers the pictures once it is ready. */
+.adrift canvas { position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.2s; touch-action: none; }
+.alive canvas { opacity: 1; }
+.alive .lure { visibility: hidden; transition: visibility 0s 1.2s; }
+/* Whoever goes back to the reef is swallowed on the way. */
+.swallowed .intro { opacity: 0; visibility: hidden; }
+.swallowed canvas { animation: gulp .95s forwards; }
+@keyframes gulp { 88% { opacity: 1; } to { opacity: 0; } }
 
 .adrift h1 { font-size: clamp(2.4rem, 6vw, 4.75rem); }
 .adrift .intro p { padding: 0; background: none; }

@@ -1,5 +1,5 @@
-// The animals people meet from close by, in animals.bin, what is carved in wood and stone, in carvings.bin, and Poseidon with the giant
-// anglerfish, in sculpt.bin. All sculpted by tools/sculpt.js.
+// The animals people meet from close by, in animals.bin, what is carved in wood and stone, in carvings.bin, Poseidon, in sculpt.bin, and
+// the giant anglerfish, in angler.bin, which 404.html also shows. All sculpted by tools/sculpt.js.
 import { BufferAttribute, BufferGeometry } from 'three'
 
 // Stands in until a sculpture arrives. It already has positions and normals, or three.js would build the same shader once for it and again
@@ -45,7 +45,7 @@ export function* pieces(bytes) {
   }
 }
 
-const FILES = { animals: new URL('./animals.bin', import.meta.url), carvings: new URL('./carvings.bin', import.meta.url), sculpt: new URL('./sculpt.bin', import.meta.url) }
+const FILES = { animals: new URL('./animals.bin', import.meta.url), carvings: new URL('./carvings.bin', import.meta.url), sculpt: new URL('./sculpt.bin', import.meta.url), angler: new URL('./angler.bin', import.meta.url) }
 export async function loadSculpt(name) {
   const file = await fetch(FILES[name], { priority: 'low' })
   const bytes = new Uint8Array(await new Response(file.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), sculpt = {}
