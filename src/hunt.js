@@ -17,7 +17,7 @@ const dice = () => Math.random() - 0.5
 export function createHunt(schools, { belly, gulp, jaw }, on) {
   const eaten = [], way = new Vector3(), mouth = new Vector3()
   // How many fit in the belly: 20, and fewer where fewer are drawn.
-  const room = () => Math.max(12, Math.round(schools.reduce((all, { mesh }) => all + mesh.count, 0) / 10.5))
+  const room = () => clamp(Math.round(schools.reduce((all, { mesh }) => all + mesh.count, 0) / 10.5), 12, 20)
   // burp: the seconds into it, or null. meal: how many it gives back. bunch: how many of them come out next.
   let shut = 0, hungry = 0, heavy = 0, wobble = 0, round = 0, burp = null, meal = 0, bunch = 0
   function letOut(dizzy) {

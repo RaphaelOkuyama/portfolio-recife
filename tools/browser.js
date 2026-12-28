@@ -20,6 +20,8 @@ async function visit(path, { before, ...how } = {}) {
   page.setDefaultTimeout(180000)
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  // Even without a window, the browser would take the mouse of whoever is using this computer when a dive ends.
+  await context.addInitScript(() => { Element.prototype.requestPointerLock = async () => {} })
   // Only the published site has the counter of visits.
   await page.route('**/_vercel/**', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }))
   if (before) await page.addInitScript(before)
@@ -31,7 +33,7 @@ const ready = (page) => page.locator('.loader').waitFor({ state: 'detached' })
 const swimming = (page) => page.locator('.card:not(.gone)').waitFor(), swum = (page) => page.locator('.card.gone').waitFor({ state: 'attached' })
 
 test('one can dive, swim and open a project from the map', async () => {
-  const { page, errors, leave } = await visit('/?qualidade=3&hora=12')
+  const { page, errors, leave } = await visit('/?qualidade=6&hora=12')
   await ready(page)
   await page.getByRole('button', { name: 'Mergulhar' }).click()
   await swimming(page)
@@ -66,7 +68,7 @@ const silent = () => {
 test('whoever asks for less motion gets below without the plunge, also where the browser does not tell when a shader is ready, and the last place read leads to a conversation', async () => {
   // Every place on the map was read on an earlier visit, so the next panel to close brings the end of the walk.
   const kept = JSON.stringify({ seen: [...projects, ...about, ...contacts, { id: 'habilidades' }].map(({ id }) => id), keys: [] })
-  const { page, errors, leave } = await visit('/?qualidade=3&hora=12', { reducedMotion: 'reduce', before: `(${silent})(); localStorage.recife = ${JSON.stringify(kept)}` })
+  const { page, errors, leave } = await visit('/?qualidade=6&hora=12', { reducedMotion: 'reduce', before: `(${silent})(); localStorage.recife = ${JSON.stringify(kept)}` })
   await ready(page)
   await page.getByRole('button', { name: 'Mergulhar' }).click()
   await swimming(page)
@@ -94,7 +96,7 @@ test('each project has an address that opens its card, with a recording that pla
 })
 
 test('a phone shows two buttons, upright and sideways, and "Mais" brings the rest, all within the screen', async () => {
-  const { page, errors, leave } = await visit('/?qualidade=3', { hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 390, height: 844 } })
+  const { page, errors, leave } = await visit('/?qualidade=6', { hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 390, height: 844 } })
   const shown = () => page.locator('.tools :is(button, a)').evaluateAll((all) => all.filter((b) => b.checkVisibility()).map((b) => {
     const { left, top, right, bottom } = b.getBoundingClientRect()
     return b.innerText + (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight ? ', cut off' : '')

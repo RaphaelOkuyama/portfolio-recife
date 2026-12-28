@@ -51,6 +51,8 @@ export const tones = (name) => ({ value: PALETTE[name].map((c) => new Color(c)) 
 export const WAKES = 5
 // Half width, half height and depth of the picture the shadows are read from.
 export const SHADE = { x: EDGE.rx, y: EDGE.rz, deep: 340 }
+// Half the width of the picture of what swims around the lens, and its depth.
+export const PASSING = { wide: 26, deep: 120 }
 
 // Random values on a 64-step lattice that repeats; the shaders blend between them.
 function lattice() {
@@ -139,22 +141,26 @@ export const shared = {
   uShade: { value: null }, // the reef's depth seen from the sun, see light.js
   uBlocks: { value: null }, // the same in blocks: the nearest and the farthest depth around each
   uShadeAt: { value: new Matrix4() },
+  uRich: { value: 0 }, // 1 on the best level of quality, for what only a strong graphics card can do
+  uPassing: { value: null }, // there, the depth of whatever swims around the lens, seen from the sun
+  uPassingAt: { value: new Matrix4() },
   uNearby: { value: nearby }, // what is near enough to matter in each column of the bay
   uSplash: { value: new Vector3(0, 0, 99) }, // where the fish last crossed the surface (x, z) and how long ago
   uTide: { value: new Vector2() }, // push of the swell right now, the same for plants, specks and animals
   uCarried: { value: new Vector2() }, // how far the swell has carried loose things
   uJelly: { value: Array.from({ length: 4 }, () => new Vector4(0, 999, 0, 0)) }, // nearest jellyfish and how much they light
-  uBeam: { value: new Vector3(0, -1, 0) }, // where the painted rays fall; uSun stays still because the shadows are baked from it
+  uBeam: { value: new Vector3(0, -1, 0) }, // where the shafts of light fall; uSun stays still because the shadows are baked from it
   uStorm: { value: 0 },
   uFlash: { value: 0 },
   uMurk: { value: 0 }, // 1 while the only light in the sea is the one the anglerfish carries
   uLure: { value: new Vector4(0, 999, 0, 0) }, // where that light is and how strong
   uMask: { value: 0 }, // 1 while alpha carries the glow for the bloom and the distance for the light in the water, see signal()
   uPlankton: { value: new Color(PALETTE.plankton) },
+
 }
 
 // All of it except the pictures travels in one block, sent once per picture instead of once per material.
-const { uNoise, uWeb, uVeil, uTooth, uShade, uBlocks, uNearby, uSun: _sun, uPlankton: _plankton, ...rest } = shared
+const { uNoise, uWeb, uVeil, uTooth, uShade, uBlocks, uPassing, uNearby, uSun: _sun, uPlankton: _plankton, ...rest } = shared
 const kind = (v) => (typeof v === 'number' ? 'float' : v.isVector2 ? 'vec2' : v.isVector4 ? 'vec4' : v.isMatrix4 ? 'mat4' : 'vec3')
 const SMALL = ['float', 'vec2', 'vec3', 'vec4', 'mat4']
 // Numbers first: three.js packs a number after a vec3 differently from the GPU.
@@ -163,7 +169,7 @@ const seaBlock = new UniformsGroup().setName('Sea')
 for (const [, uniform] of packed) seaBlock.add(uniform)
 export const block = `layout(std140) uniform Sea {\n${packed.map(([name, { value }]) => `highp ${kind([value].flat()[0])} ${name}${Array.isArray(value) ? `[${value.length}]` : ''};`).join('\n')}\n};`
 // What every material that uses the block needs.
-export const wired = { uniforms: { uNoise, uWeb, uVeil, uTooth, uShade, uBlocks, uNearby }, uniformsGroups: [seaBlock] }
+export const wired = { uniforms: { uNoise, uWeb, uVeil, uTooth, uShade, uBlocks, uPassing, uNearby }, uniformsGroups: [seaBlock] }
 
 // The finish of a fish seen up close: dark back and pale belly, scales, gill cover, rays in the fins and a cold sheen
 // where the body turns away. q: the point on a fish one unit long that looks toward +z. fin: 1 on the fins.
@@ -272,7 +278,7 @@ export const common = /* glsl */ `
   #define SURFACE ${SURFACE.toFixed(1)}
   #define SUN_AT normalize(vec3(-0.42, 0.2, 1.0))
   ${block}
-  uniform sampler2DShadow uShade;
+  uniform sampler2DShadow uShade, uPassing;
   uniform sampler2D uWeb, uVeil, uTooth, uBlocks, uNearby;
   uniform highp sampler3D uNoise;
   ${constant('uSun', shared.uSun.value)}
@@ -394,12 +400,24 @@ export const common = /* glsl */ `
     float spot = length(fract(g) - 0.5) - 0.13 - 0.12 * hash(id + 9.0);
     return uPlankton * (1.0 - edge(0.0, spot)) * step(0.72, pick) * (0.6 + 0.4 * sin(uTime * 0.8 + pick * 60.0));
   }
+  // The same for whatever swims by. Its shadow gets softer the farther it falls.
+  float crossed(vec3 world) {
+    vec3 q = (uPassingAt * vec4(world, 1.0)).xyz;
+    float rim = max(abs(q.x - 0.5), abs(q.y - 0.5)), lit = 0.0;
+    if (rim > 0.5) return 0.0;
+    q.z -= ${(0.4 / PASSING.deep).toFixed(6)};
+    for (int i = 0; i < 9; i++) lit += textureLod(uPassing, q + vec3(cos(float(i) * 2.4), sin(float(i) * 2.4), 0.0) * sqrt(float(i)) * ${(0.075 / PASSING.wide).toFixed(6)}, 0.0);
+    return smoothstep(0.05, 0.95, 1.0 - lit / 9.0) * smoothstep(0.5, 0.42, rim);
+  }
+  // How far in front of a point something has to stand to throw a shadow on it.
+  #ifndef BIAS
+    #define BIAS 0.55
+  #endif
   // How much of the sun the reef hides from this point. Soft by averaging a small disc.
-  float shadeBias = 0.55;
   float shaded(vec3 world) {
     vec3 q = (uShadeAt * vec4(world, 1.0)).xyz;
     if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return 0.0;
-    q.z -= shadeBias / ${(SHADE.deep - 1).toFixed(1)};
+    q.z -= BIAS / ${(SHADE.deep - 1).toFixed(1)};
     // Nearer the sun than anything around it, or behind all of that: most points are, and only the rest has to look closer.
     vec4 rough = textureLod(uBlocks, q.xy, 0.0) * vec4(0.99611, 0.00389105, 0.99611, 0.00389105);
     if (q.z < rough.x + rough.y) return 0.0;
@@ -427,6 +445,15 @@ export const common = /* glsl */ `
   }
   float pooled(float far, float waves) { return smoothstep(1.0, 0.45, far + (waves - 0.5) * 0.8); }
   float pool = 0.0;
+  // hidden: how much of the sun does not get here. focus: how many times the light of calm water the waves throw here, by colour.
+  // dance: how much brighter that makes this point, at this depth and on this side of things.
+  float hidden = 0.0, dance = 0.0;
+  vec3 focus = vec3(1.0);
+  float shadowed(vec3 world) {
+    float much = shaded(world);
+    if (uRich > 0.0) much = max(much, crossed(world));
+    return much;
+  }
   // Depth, night and the cave take the light away; the fish carries a little of it. dark: caveDark of this point.
   vec3 shade(vec3 c, vec3 world, float dark) {
     vec3 dim = c * uTint;
@@ -439,7 +466,7 @@ export const common = /* glsl */ `
     }
     // Whatever lies deep in the cave gets none of the light outside.
     if (dark < 1.0) {
-      dim *= mix(vec3(1.0), vec3(0.58, 0.63, 0.80), shaded(world) * (0.3 + 0.7 * uSunny) * mix(1.0, 0.6, smoothstep(-8.0, -30.0, world.y)));
+      dim *= mix(vec3(1.0 + 0.2 * dance), vec3(0.58, 0.63, 0.80), hidden * (0.3 + 0.7 * uSunny) * mix(1.0, 0.6, smoothstep(-8.0, -30.0, world.y)));
       dim *= mix(vec3(1.0), mix(vec3(0.22, 0.38, 0.56), vec3(0.86, 0.96, 0.90), pool), smoothstep(-9.0, -32.0, world.y));
     }
     if (dark > 0.0) {
@@ -687,8 +714,14 @@ export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head =
         beside = besides(vWorld);
         float cavern = 0.0, web = 0.0;
         if (beside.x > 0.0) cavern = caveDark(vWorld);
-        if (uSunny > 0.0) web = edge(0.62, texture(uWeb, beam / 9.0).r) * uSunny
-          * max(smoothstep(-24.0, -8.0, vWorld.y), pool) * smoothstep(0.0, 0.5, N.y) * (1.0 - cavern);
+        if (cavern < 1.0) hidden = shadowed(vWorld);
+        // The web of light ends where a shadow begins.
+        if (uSunny > 0.0) {
+          focus = mix(texture(uWeb, beam / 9.0).rgb * 5.0, vec3(1.0), hidden);
+          dance = uSunny * max(smoothstep(-24.0, -8.0, vWorld.y), pool) * smoothstep(0.0, 0.5, N.y) * (1.0 - cavern);
+          web = smoothstep(0.9, 2.4, focus.g) * dance;
+          dance *= min(focus.g, 3.0) - 1.0;
+        }
         vec3 col, glow = vec3(0.0);
         ${paint}
         #ifdef HOLLOW

@@ -244,7 +244,7 @@ function createPoseidon(sculpt) {
       bool woven = kind == 1 || kind == 4 || kind == 7;
       float facing = max(0.0, dot(N, eye)), lit = woven ? vShade : vMore, gleam = max(0.0, dot(N, between));
       // The lamp over his shoulder, the bright water above, the reef before him, and light from the waves that plays on it all.
-      float ripple = smoothstep(0.25, 0.95, texture(uWeb, beam / 9.0).r) * uSunny * smoothstep(-28.0, -4.0, vWorld.y) * smoothstep(-0.1, 0.7, N.y);
+      float ripple = smoothstep(0.9, 2.4, focus.g) * uSunny * smoothstep(-28.0, -4.0, vWorld.y) * smoothstep(-0.1, 0.7, N.y);
       float key = max(0.0, dot(N, lamp) * 0.8 + 0.2) * lit;
       light = key * 0.66 + (0.11 + 0.1 * N.y + 0.2 * facing) * vShade + ripple * 0.16 * lit;
       // What the stone of the trident throws on whatever is near.

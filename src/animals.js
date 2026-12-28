@@ -5,7 +5,7 @@ import { EYES, LIFT, OUTLINE, PEARL, SCUTES } from './anatomy.js'
 import { gouache, night, PART, PART_IN, shared, tones } from './gouache.js'
 import { createJellies } from './jellies.js'
 import { t } from './lang.js'
-import { crabs, createCurious, createResidents, createSchool, createShoal, shrimps } from './schools.js'
+import { crabs, createCurious, createResidents, createSchool, createShoal, MOST, shrimps } from './schools.js'
 import { clearing, ground } from './passage.js'
 import { BLANK } from './sculpt.js'
 import { ball, both, build, part, sweep, V } from './shapes.js'
@@ -565,7 +565,7 @@ export function createAnimals(say, touched) {
       for (const s of schools) s.gather(gathered ? stage : null, eye)
     },
     crowd(share) {
-      for (const s of schools) s.mesh.count = Math.round(s.fish.length * share)
+      for (const s of schools) s.crowd(Math.round((s.fish.length / MOST) * share))
       shoal.mesh.count = Math.round(shoal.count * share)
     },
     update(dt, swim, eye) {

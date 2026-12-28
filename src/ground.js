@@ -9,7 +9,7 @@ import { flat, ground, view } from './crowds.js'
 import { gouache, SOFT, tones } from './gouache.js'
 import { withGrow } from './shapes.js'
 import { clump, late, lumpy, range, ribbon } from './species.js'
-import { colliders, floor } from './world.js'
+import { colliders, floor, random } from './world.js'
 
 const { clamp, smoothstep } = MathUtils
 // Layers of old sea floor, bent a little: the same lines in the shape of a rock and in its paint.
@@ -18,7 +18,11 @@ const strata = (x, y, z) => y * 0.9 + Math.sin(x * 0.31 + z * 0.23) * 0.7 + Math
 const GROWTH = { uRock: tones('rock'), uMoss: tones('moss'), uPink: tones('anemone'), uRuby: tones('wine'), uOrange: tones('coral'), uGold: tones('yellow') }
 const CRAG = /* glsl */ `${SOFT}
   float strata(vec3 at) { return at.y * 0.9 + sin(at.x * 0.31 + at.z * 0.23) * 0.7 + sin(at.z * 0.53 - at.x * 0.17) * 0.35; }
-  float grit(vec3 at) { return noise(at * vec3(2.3, 5.2, 2.3)) * 0.55 + noise(at * vec3(8.3, 13.1, 8.3)) * 0.45 - 0.5; }
+  // Each of the two turned its own way, or the grain would run in rows.
+  float grit(vec3 at) {
+    vec3 q = vec3(at.x * 2.1 + at.z * 0.9, at.y * 4.8 + (at.x - at.z) * 0.7, at.z * 2.1 - at.x * 0.9);
+    return noise(q) * 0.55 + noise(vec3(q.x * 2.4 - q.y * 1.7, q.y * 1.9 + q.x * 2.1, q.z * 3.7 + q.x)) * 0.45 - 0.5;
+  }
   // Little cups that sit on rock, one to a cell: how far a point is from the middle of its own, and that one's dice.
   vec2 cups(vec3 at) {
     vec3 c = floor(at), j = vec3(hash(c), hash(c + 17.0), hash(c + 31.0));
@@ -36,7 +40,8 @@ const CRAG = /* glsl */ `${SOFT}
     if (near > 0.0) { torn = grit(vWorld); bump = (torn - grit(vWorld + uSun * 0.07)) * 0.9 * near; torn *= near; }
     // From close by, flecks where the grain catches the light and pits between them.
     if (close > 0.0) {
-      float grain = noise(vWorld * 15.0) * 0.55 + noise(vWorld * 34.0) * 0.45 - 0.5;
+      vec3 q = vec3(vWorld.x * 12.0 + vWorld.y * 9.0, vWorld.y * 12.0 - vWorld.z * 9.0, vWorld.z * 12.0 - vWorld.x * 9.0);
+      float grain = noise(q) * 0.55 + noise(q.yzx * 2.3) * 0.45 - 0.5;
       torn += grain * 0.45 * close;
       dab = (smoothstep(0.06, 0.1, grain) * 0.14 - smoothstep(-0.07, -0.11, grain) * 0.17) * close;
     }
@@ -144,7 +149,7 @@ export function sand() {
   g.computeVertexNormals()
   g.deleteAttribute('uv')
   const look = (move) => gouache({
-    side: FrontSide,
+    side: FrontSide, defines: { BIAS: '0.08' },
     uniforms: bed, vertexHead: `${BED} varying vec2 vTile;`, move: `${move} vTile = tileAt(p);`, head: `${BED} varying vec2 vTile; ${CRAG}`,
     fixed: { uTone: tones('sand'), ...GROWTH },
     paint: /* glsl */ `
@@ -155,16 +160,15 @@ export function sand() {
       vec4 relief = texture(uRelief, q), sunny = (relief - texture(uRelief, q + vec2(0.0104, 0.0069))) * close;
       // A finer copy of the same relief breaks the washes up right below the lens.
       relief += (texture(uRelief, q * 5.3 + 0.37) - vec4(0.7, 0.85, 0.5, 0.5)) * vec4(0.2, 0.3, 0.0, 0.42) * smoothstep(13.0, 4.0, far);
-      float dune = light * 0.58 + sin(q.y * 18.0 + q.x * 6.0) * 0.15 * near + (relief.a - 0.5) * 0.14 + web * 0.32 * near + sunny.r * 0.25;
+      float dune = light * 0.58 + 0.07 + sin(q.y * 18.0 + q.x * 6.0) * 0.15 * near + (relief.a - 0.5) * 0.14 + web * 0.32 * near + sunny.r * 0.25;
       // The hollows are only a little darker than the crests, with fine ripples up close.
       col = mix(threeTones(uTone, max(dune, 0.5)), uTone[0], (1.0 - smoothstep(0.26, 0.50, dune)) * 0.42);
       col *= 1.0 - 0.15 * edge(0.72, 1.0 - relief.r) * close;
       col = mix(col, uTone[2], 0.4 * edge(0.86, relief.r) * close);
       // The web of light stays visible even where the sand is already pale.
-      col = mix(col, uTone[2] * 1.12, web * 0.6 * near);
-      // Water splits the light: a warm rim on one side of the web, a cold one on the other.
-      float split = (texture(uWeb, (beam + 0.16) / 9.0).r - texture(uWeb, (beam - 0.16) / 9.0).r) * near * uSunny * smoothstep(-24.0, -8.0, vWorld.y);
-      col += clamp(split, -0.6, 0.6) * vec3(0.16, 0.03, -0.14);
+      col = mix(col, uTone[2] * 1.12, (0.1 + 0.5 * web) * near);
+      // Water splits the light: a warm rim on one side of each thread, a cold one on the other.
+      col += clamp((focus - focus.g) * 0.3, -0.25, 0.25) * near * uSunny * smoothstep(-24.0, -8.0, vWorld.y);
       // Splatting: the bed says how much of each cover lies here, and where two of them meet the one that stands taller wins.
       // Pebbles gather at the feet of the rocks, turf grows between them, and sand settles in the cracks.
       float stones = edge(0.42, relief.b * smoothstep(0.02, 0.2, lies.g + lies.a * 0.2)) * close;
@@ -184,7 +188,6 @@ export function sand() {
       if (uGlow > 0.7) glow += alive(uGold[1], vWorld) * rock.w * stony + apart();
       // Less light reaches the sand around the foot of things.
       col *= mix(vec3(1.0), vec3(0.56, 0.58, 0.74), smoothstep(0.05, 1.0, lies.a + (relief.a - 0.5) * 0.2));
-      shadeBias = 0.08;
       float gap = max(0.0, uFish.y - vWorld.y);
       float d = distance(uFish.xz, vWorld.xz) + (relief.a - 0.5) * 0.25;
       col = mix(col, col * vec3(0.5, 0.5, 0.62), (1.0 - edge(0.65 + gap * 0.05, d)) * exp(-gap * 0.13) * 0.8);
@@ -212,14 +215,14 @@ export function sand() {
 
 // Turf sown by the graphics card: a box of tufts that wraps around the lens, always in the same spots, and each one looks at
 // the bed to see how tall it grows where it stands. Only those that grow at all and are in sight are sent there.
-const TUFTS = 2600, BOX = 34
+const TUFTS = 2600, MOST = TUFTS * 2, BOX = 34, more = random(89)
 let turf = null, tufts = TUFTS
 export function lawn() {
   const g = new InstancedBufferGeometry(), blades = flat(clump(4, 0.17, () => ribbon(range(0.2, 0.42), 0.03, 2, 0.05)), 3, [0, 1, 2])
   Object.assign(g.attributes, blades.attributes)
   g.setIndex(blades.index)
-  // Spread evenly, then a dice for the turn and one for how much turf it asks for.
-  g.setAttribute('aSeed', new InstancedBufferAttribute(Float32Array.from({ length: TUFTS * 4 }, (_, i) => (i % 4 === 0 ? (i / 4) * 0.7548776662 : i % 4 === 1 ? Math.floor(i / 4) * 0.569840291 : late()) % 1), 4))
+  // Spread evenly, then a dice for the turn and one for how much turf it asks for. Those of the best level have dice of their own.
+  g.setAttribute('aSeed', new InstancedBufferAttribute(Float32Array.from({ length: MOST * 4 }, (_, i) => (i % 4 === 0 ? (i / 4) * 0.7548776662 : i % 4 === 1 ? Math.floor(i / 4) * 0.569840291 : i < TUFTS * 4 ? late() : more()) % 1), 4))
   turf = new Mesh(g, gouache({
     flex: 0.3, defines: { SOWN: '', DODGES: '' }, uniforms: bed,
     fixed: { uBody: tones('moss'), uTip: tones('lime'), uLit: { value: new Color('#5FE8A0') } },
@@ -256,7 +259,7 @@ export function lawn() {
   return Object.assign(turf, { frustumCulled: false, name: 'turf', userData: { noShade: true } })
 }
 // How much of the ground each level of quality gets.
-export function tend({ halo, specks }) {
-  sheet.allowed = !!halo
+export function tend({ fine, specks }) {
+  sheet.allowed = !!fine
   tufts = Math.round(TUFTS * specks)
 }

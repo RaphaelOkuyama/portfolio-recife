@@ -232,6 +232,9 @@ export function createCurious(count) {
   }
 }
 
+// How many times the fish of the next one the best level has. Those come from dice of their own, so nobody else moves because of them.
+export const MOST = 1.6
+const more = random(83)
 // A school of hundreds crossing at the edge of sight. The shape ripples in the shader; only the whole moves here.
 export function createShoal(count) {
   const mesh = new InstancedMesh(smallFish(true), gouache({
@@ -245,11 +248,12 @@ export function createShoal(count) {
     head: 'uniform vec3 uBody[3], uTip[3];',
     // Bellies flash as the wave passes.
     paint: 'light += 0.1; col = mix(threeTones(uBody, light), threeTones(uTip, light), max(edge(0.0, -vObj.y), edge(0.8, sin(uTime * 1.1 + vWorld.x * 0.12 + vWorld.z * 0.12)))); glow = alive(uPlankton * 0.5, vWorld) * edge(0.8, sin(uTime * 1.1 + vWorld.x * 0.12 + vWorld.z * 0.12));',
-  }), count)
+  }), Math.round(count * MOST))
   const m = new Matrix4()
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < mesh.count; i++) {
     // Thick in the middle, thin at both ends.
-    const z = (rand() + rand() - 1) * 26, w = 5.5 * (1 - (z / 27) ** 2) ** 0.6, a = rand() * 6.28, r = Math.sqrt(rand()) * w, s = range(0.9, 1.5)
+    const dice = i < count ? rand : more
+    const z = (dice() + dice() - 1) * 26, w = 5.5 * (1 - (z / 27) ** 2) ** 0.6, a = dice() * 6.28, r = Math.sqrt(dice()) * w, s = 0.9 + dice() * 0.6
     mesh.setMatrixAt(i, m.makeScale(s, s, s).setPosition(Math.cos(a) * r, Math.sin(a) * r * 0.6, z))
   }
   mesh.frustumCulled = false
@@ -288,20 +292,26 @@ export function createSchool({ count, body, tip, route, spread, size, side }) {
       col = eyed(mouth(fishy(col, vObj, N, step(0.5, vGrow), vWorld), vObj), vObj);
       glow = alive(uTip[1], vWorld) * (1.0 - edge(0.035, abs(vObj.y - 0.02))) * step(vObj.z, 0.25) * 0.45;
     `,
-  }), count)
+  }), Math.round(count * MOST))
+  mesh.count = count
   mesh.frustumCulled = false
   mesh.userData.folds = size * 1.25
   const center = V(...route(0))
-  const fish = Array.from({ length: count }, () => {
-    const a = rand() * 6.28, r = Math.cbrt(rand()), y = range(-1, 1)
+  const fish = Array.from({ length: Math.round(count * MOST) }, (_, i) => {
+    const dice = i < count ? rand : more, a = dice() * 6.28, r = Math.cbrt(dice()), y = dice() * 2 - 1
     const slot = V(Math.cos(a) * r * spread, y * spread * 0.42, Math.sin(a) * r * spread * 1.5)
-    return { slot, pos: center.clone().add(slot), vel: V(0, 0, 1), size: size * range(0.75, 1.25), shown: 1, drift: rand() * 6.28 }
+    return { slot, pos: center.clone().add(slot), vel: V(0, 0, 1), size: size * (0.75 + dice() * 0.5), shown: 1, drift: dice() * 6.28 }
   })
   let clock = 0, follow = 0, rest = 6, turn = 0, ring = null
   const tide = shared.uTide.value
   const goal = V(), sight = V(), want = V(), away = V(), old = V(), m = new Matrix4(), q = new Quaternion(), e = new Euler(0, 0, 0, 'YXZ'), scale = V()
   return {
     mesh, fish, center,
+    // How many there are to be seen. Whoever joins grows in its own place in the school.
+    crowd(n) {
+      for (const f of fish.slice(mesh.count, n)) if (!f.eaten) { f.pos.copy(center).add(f.slot); f.shown = 0 }
+      mesh.count = n
+    },
     // They swim round this point instead, wherever it goes, until gather() lets them go. Those too far away to be seen come in from behind the lens.
     gather(at, eye) {
       ring = at

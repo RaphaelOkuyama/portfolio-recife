@@ -259,18 +259,19 @@ test('animals: the turtle leads, the school opens, jellyfish push without trappi
   s.pos.copy(school.center)
   s.vel.set(0, 0, 0)
   for (let i = 0; i < 60; i++) animals.update(1 / 60, s, lens(s))
-  const near = school.fish.filter((f) => f.pos.distanceTo(s.pos) < 1.5).length
-  assert.ok(near < school.fish.length * 0.05, `${near} fish did not move away`)
+  const drawn = ({ fish, mesh }) => fish.slice(0, mesh.count), near = drawn(school).filter((f) => f.pos.distanceTo(s.pos) < 1.5).length
+  assert.ok(near < school.mesh.count * 0.05, `${near} fish did not move away`)
 
   // The farewell, beside an arch and even at the far end of the map: the sea carries the visitor up, both schools close a ring there with next
-  // to nobody in the middle and nobody in the rock, and the whale is on its way.
-  for (const [x, z] of [[9, 25], [9, NAME_Z - 17]]) {
+  // to nobody in the middle and nobody in the rock, and the whale is on its way. As many fish as the best level has find room there, too.
+  for (const [x, z, share] of [[9, 25, 1], [9, NAME_Z - 17, 1], [9, 25, LEVELS[0].fish]]) {
+    animals.crowd(share)
     s.pos.set(x, floor(x, z) + 2, z)
     s.vel.set(0, 0, 0)
     assert.ok(roomy(s.pos))
     animals.gather(s, lens(s), s.yaw)
     for (let i = 0; i < 60 * 8; i++) { stepSwim(s, still, 1 / 60, world); animals.update(1 / 60, s, lens(s)) }
-    const shoal = animals.schools.flatMap((k) => k.fish.map((f) => f.pos)), round = shoal.map((p) => Math.hypot(p.x - s.pos.x, p.z - s.pos.z)).sort((a, b) => a - b)
+    const shoal = animals.schools.flatMap((k) => drawn(k).map((f) => f.pos)), round = shoal.map((p) => Math.hypot(p.x - s.pos.x, p.z - s.pos.z)).sort((a, b) => a - b)
     assert.ok(round[10] > 2 && round.at(-1) < 10, `from ${round[10]} to ${round.at(-1)}`)
     for (const p of [s.pos, ...shoal]) assert.ok(p.y > floor(p.x, p.z) + 3 && world.colliders.every(({ c, r }) => c.distanceTo(p) > r + 1), `in the rock at ${p.toArray()}`)
     assert.ok(animals.whale.mesh.visible && animals.whale.mesh.position.distanceTo(s.pos) < 45)
@@ -285,24 +286,33 @@ test('animals: the turtle leads, the school opens, jellyfish push without trappi
   assert.ok(s.vel.x > 0 && s.vel.length() < SPEED.fast)
 })
 
-test('quality steps down only as far as a slow device needs', () => {
-  const settle = (frameTime, start = 0, best) => {
+test('quality steps down only as far as a slow device needs, and up as far as a strong one can', () => {
+  // cost: ms of the card for one picture on each level. The screen shows 60 per second at most. told: whether the browser says that cost.
+  const settle = (cost, { start = 0, best, told = false, cap = 60, full = 2.07, early, time = 90 } = {}) => {
     let level, clock = 0
-    const tick = createGovernor(start, (_, n) => { level = n }, best)
-    while (clock < 90) { const dt = frameTime(level, clock); tick(dt); clock += dt }
+    const tick = createGovernor(start, (_, n) => { level = n }, best, ({ points, over = 1 }) => Math.min(points, full * over))
+    while (clock < time) { const ms = cost(level, clock), dt = Math.max(1 / cap, ms / 1000); tick(dt, told ? ms : null, early); clock += dt }
     return level
   }
-  assert.equal(settle(() => 1 / 60), 0)
-  assert.equal(settle((n) => [0.05, 0.03, 0.016, 0.012][n]), 2)
-  assert.equal(settle((n) => [0.2, 0.15, 0.1, 0.07][n]), LEVELS.length - 1)
-  // A passing slowdown gives the quality back.
-  assert.equal(settle((n, t) => (t < 9 ? [0.05, 0.03, 0.016, 0.012][n] : 1 / 60)), 0)
-  // A battery saver holds every level at 30 fps, so quality is not to blame.
-  assert.equal(settle(() => 1 / 30, 1), 1)
-  // From a careful start up to the best that is allowed, and back if that is too much.
-  assert.equal(settle(() => 1 / 60, 1), 1)
-  assert.equal(settle(() => 1 / 60, 1, 0), 0)
-  assert.equal(settle((n) => [0.03, 0.016, 0.012, 0.01][n], 1, 0), 1)
+  const small = [84, 47, 25, 20, 14, 10, 7.3], times = (k) => (n) => small[n] * k, LAST = LEVELS.length - 1
+  assert.equal(small.length, LEVELS.length)
+  for (const told of [false, true]) {
+    assert.equal(settle(times(0.08), { told }), 0)
+    // Told, it keeps 60 pictures per second. Not told, it lets 50 pass.
+    assert.equal(settle(times(1), { told }), told ? 4 : 3)
+    assert.equal(settle(times(5), { told }), LAST)
+    // A passing slowdown gives the quality back.
+    assert.equal(settle((n, t) => (t < 9 ? small[n] : 5), { told }), 0)
+    // A battery saver holds every level at 30 pictures per second, so quality is not to blame.
+    assert.equal(settle(() => 8, { start: 2, cap: 30, told }), 2)
+    // From a careful start up to the best that is allowed, and back if that is too much.
+    assert.equal(settle(times(0.08), { start: 2, told }), 2)
+    assert.equal(settle(times(0.08), { start: 4, best: 0, told }), 0)
+    assert.equal(settle(times(1), { start: 6, best: 0, told }), told ? 4 : 3)
+  }
+  // Told what the card takes, it leaves a fair one some air, and before the dive two seconds are enough for a strong one.
+  assert.equal(settle(times(0.18), { start: 2, best: 0, told: true }), 1)
+  assert.equal(settle(times(0.08), { start: 2, best: 0, told: true, early: true, time: 2.2 }), 0)
 })
 
 test('a fast climb leaps out of the water and falls back in, a cruise does not', () => {
@@ -358,7 +368,7 @@ test('the shark pup bites only when it may, burps once it is full and gives ever
     s.pos.y = 12
     swimOn(12, false, true, undefined, true)
     assert.ok(Math.abs(belly.value) < 0.01 && jaw.value < 0.01, `${why}: belly at ${belly.value}, mouth at ${jaw.value}`)
-    for (const { fish, center } of animals.schools) for (const f of fish) assert.ok(!f.eaten && f.shown === 1 && f.pos.distanceTo(center) < 13, `${why}: a fish ${f.pos.distanceTo(center)} away, ${f.shown} of it left`)
+    for (const { fish, mesh, center } of animals.schools) for (const f of fish.slice(0, mesh.count)) assert.ok(!f.eaten && f.shown === 1 && f.pos.distanceTo(center) < 13, `${why}: a fish ${f.pos.distanceTo(center)} away, ${f.shown} of it left`)
   }
   swimOn(10, false, true)
   swimOn(5, true, false)

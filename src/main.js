@@ -23,8 +23,8 @@ import { progress } from './loader.js'
 import { createMap } from './map.js'
 import { createSound } from './sound.js'
 import { createPhoto } from './photo.js'
-import { createBloom, createShade, createVeil, createWeb } from './light.js'
-import { createGovernor, LEVELS } from './quality.js'
+import { createBloom, createPassing, createShade, createVeil, createWeb, paintsFine } from './light.js'
+import { createGovernor, createWatch, LEVELS } from './quality.js'
 import { createTouch, touching } from './touch.js'
 import { onPanel, openAbout, openAll, openContact, openEnd, openFind, openFishes, openLost, openMap, openProject, openSecret, openSkills, panelOpen, visit } from './panels.js'
 import { caveDark, edge, indoors, START, SURFACE, world } from './world.js'
@@ -34,7 +34,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
 await progress(0.3)
 const canvas = document.querySelector('#sea')
-const renderer = new WebGLRenderer({ canvas, antialias: true })
+const renderer = new WebGLRenderer({ canvas, powerPreference: 'high-performance' })
 // What is near is painted first, so what it hides costs nothing. A crowd is as near as its nearest one, see cullPlants.
 const depth = ({ object, z }) => object.userData.near ?? z
 renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || depth(a) - depth(b) || a.id - b.id)
@@ -45,7 +45,7 @@ const camera = new PerspectiveCamera(55, 1, 0.1, 600)
 const touch = matchMedia('(pointer: coarse)').matches, weak = touch || navigator.hardwareConcurrency <= 4 || navigator.deviceMemory <= 4
 // Asked for this early, the driver builds the shaders of the first screen while the processor below still shapes the reef.
 const shade = createShade(renderer, scene, weak ? 1024 : 2048)
-const bloom = createBloom(renderer)
+const bloom = createBloom(renderer, !weak)
 const web = createWeb(renderer)
 const veil = createVeil(renderer)
 const relief = createRelief(renderer)
@@ -200,6 +200,7 @@ canvas.addEventListener('webglcontextrestored', () => {
   stale = true
   // Pictures drawn once by the card itself are the only ones that do not come back alone.
   relief()
+  web()
   arrival.reveal()
   wake()
   shade(casters)
@@ -386,12 +387,16 @@ document.addEventListener('pointerlockchange', () => {
   document.body.classList.toggle('locked', !!document.pointerLockElement)
 })
 
+// How many points a level paints, in millions. The best one paints two for each one of the screen, so that the finest nets have soft edges.
+const painted = ({ points, over = 1 }) => Math.min(points, (canvas.clientWidth * canvas.clientHeight * Math.min(devicePixelRatio, 2) ** 2 * over) / 1e6)
 function resize() {
-  const dpr = Math.min(devicePixelRatio * quality.share, quality.dpr), { clientWidth: w, clientHeight: h } = canvas
+  const { clientWidth: w, clientHeight: h } = canvas
   if (!w || !h) return
-  renderer.setPixelRatio(dpr)
+  // The canvas has as many points as the screen, up to twice those that are painted each way: past that nobody sees what enlarging adds.
+  const dpr = Math.sqrt((painted(quality) * 1e6) / (w * h)), wide = Math.min(devicePixelRatio, 2, dpr * 2)
+  renderer.setPixelRatio(wide)
   renderer.setSize(w, h, false)
-  if (quality.halo) bloom.resize()
+  bloom.resize(dpr / wide, !!quality.rich)
   camera.aspect = w / h
   // Upright phones need a taller view to keep some reef on both sides.
   baseFov = clamp(MathUtils.radToDeg(2 * Math.atan(0.42 / camera.aspect)), 55, 76)
@@ -401,21 +406,33 @@ function resize() {
   stale = true
 }
 relief()
-const draw = () => { lookAround(); web(); veil(camera); quality.halo ? bloom.render(scene, camera) : renderer.render(scene, camera) }
+web()
+// The web of light comes last, for the next picture: see the shadows in light.js about a card that was at rest.
+const passing = createPassing(renderer, () => [fish.mesh, ...[animals.group, fauna.group].flatMap((g) => (g.visible ? g.children : []))].filter((o) => o.name !== 'jellies'))
+const draw = () => {
+  lookAround()
+  if (quality.rich) passing(camera)
+  veil(camera, bloom.size.x, bloom.size.y)
+  bloom.render(scene, camera)
+  web()
+}
 let baseFov = 55
 let stale = true
 let quality, level
-// ?qualidade=0 (best) to 3 (lightest) holds one level.
+// ?qualidade=0 (richest) to 6 (lightest) holds one level.
 const asked = LEVELS[query.get('qualidade')] && Number(query.get('qualidade'))
 // Few cores say nothing about the graphics card, so a computer may still climb from there to the best picture. A phone keeps its battery.
-const govern = createGovernor(asked ?? (weak ? 1 : 0), (next, n) => {
+const govern = createGovernor(asked ?? (weak ? 4 : 2), (next, n) => {
   quality = next
   level = n
   animals.crowd(next.fish)
   sea.tend(next)
   tend(next)
   resize()
-}, touch ? 1 : 0)
+}, touch ? 4 : paintsFine(renderer) ? 0 : 2, painted), watch = createWatch(renderer)
+// Over the first screen each picture comes after one of the place where the visitor will come down, which nobody sees: by the time of the
+// dive the governor knows what this computer can do. took: the ms of the last picture from under the water that the browser told of.
+let scouting = false, took = null
 addEventListener('resize', resize)
 // On phones the sheet also changes size with no such event: just after turning, or while the address bar comes and goes.
 new ResizeObserver(resize).observe(canvas)
@@ -563,7 +580,7 @@ function update(dt) {
     camera.position.lerp(framing.pos, k * Math.max(0, 1 - 5.5 / d))
     camera.lookAt(view.lerp(framing.pos, k))
   }
-  if (!below) plunge(dt)
+  if (!below && !scouting) plunge(dt)
   const fov = calm.matches ? baseFov : baseFov + rush * 11
   if (Math.abs(fov - camera.fov) > 0.01) {
     camera.fov = lerp(camera.fov, fov, ease(3, dt))
@@ -691,12 +708,20 @@ renderer.setAnimationLoop((now) => {
     return
   }
   // Behind a panel the scene is a blur, so weaker devices hold the last picture and save battery.
-  const still = panelOpen() && level > 0 && !document.querySelector('dialog.secret')
+  const still = panelOpen() && level > 2 && !document.querySelector('dialog.secret')
   if (still && !stale) return
   stale = false
+  const early = stage === 'above', judge = asked === undefined && awake && !waited && !panelOpen() && (early ? !govern.sure() : stage === 'swimming')
+  if (judge && early) {
+    scouting = true
+    update(0)
+    took = watch(draw)
+    scouting = false
+  }
   update(clamp(dt, 0, 0.05))
-  if (!panelOpen() && asked === undefined && awake && !waited) govern(dt)
-  draw()
+  if (judge) govern(dt, took, early)
+  if (early) draw()
+  else took = watch(draw)
 })
 
 if (import.meta.env.DEV) window.__recife = { scene, fish, animals, fauna, wreck, secrets, seen, escape, startDive, callStorm, shared, camera, stage: () => stage, swim, look, rig, keys, stick, renderer, level: () => level, update, render: draw }

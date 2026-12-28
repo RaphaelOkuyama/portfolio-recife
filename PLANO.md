@@ -50,7 +50,7 @@ Cada etapa é testada no navegador, mostrada rodando e só avança com aprovaç�
    iluminam o caminho; organismos que acendem por perto; ondulação única para plantas, partículas e animais; areia
    levantada; bolhas das rochas e da gruta; raios conforme hora e profundidade; tempestade rara; 5 tesouros nas ruínas.
 
-Etapas 1 a 7 construídas. `?tempestade` no endereço chama a tempestade na hora. `?hora=21.5` no endereço mostra outra hora do dia; `?qualidade=0` (melhor) a `3` (mais leve) fixa um nível.
+Etapas 1 a 7 construídas. `?tempestade` no endereço chama a tempestade na hora. `?hora=21.5` no endereço mostra outra hora do dia; `?qualidade=0` (o mais bonito) a `6` (o mais leve) fixa um nível.
 
 "Reduzir movimento" é respeitado desde a etapa 1. No mergulho de entrada, vira um corte suave.
 
@@ -73,11 +73,15 @@ Todo o texto fica em `src/content.js`; as imagens, em `public/work/`, vieram dos
 `SEGREDOS.md` diz onde estão as chaves, o baú e o resto que o visitante deve achar sozinho. O arquivo fica só na máquina do autor (`.gitignore`), porque este repositório é público.
 
 ## Qualidade automática
-Celulares e máquinas fracas começam no nível 1. Se os quadros ficam lentos, o site desce um nível; quando voltam a
-ficar rápidos, sobe. Um computador pode chegar ao nível 0 mesmo que tenha começado no 1; o celular para no 1, para poupar a bateria.
-Muda nitidez, alcance das plantas, partículas, grama e peixes. Do nível 1 em diante a imagem tem 85% dos pontos da tela em cada direção
-(`share` em `src/quality.js`): sem isso, numa tela comum, o nível 1 não aliviava nada. O halo, a luz volumétrica e o relevo fino do chão
-existem só nos níveis 0 e 1. As cores e o traço não mudam.
+São sete níveis (`LEVELS` em `src/quality.js`): 0 e 1 para placas fortes, 2 com a tela inteira, 3 a 6 cada vez mais leves. Mudam os pontos
+pintados, o alcance das plantas, as partículas, a grama, os peixes e o relevo fino do chão, que vai até o 4. As cores, o traço, a rede de
+luz, os feixes, o halo e as sombras do recife existem em todos.
+
+- O computador começa no 2. Celulares e máquinas com até 4 núcleos ou 4 GB começam no 4, e o celular não passa dele, para poupar a bateria.
+- A escolha acontece ainda na primeira tela: junto de cada quadro, o site pinta a entrada do recife onde ninguém vê e mede quanto custou (`scouting` em `src/main.js`). Na água ele continua atento.
+- O tempo vem da própria placa (`createWatch`), onde o navegador conta: Chrome e Edge. No Firefox e no Safari vale o tempo entre um quadro e outro, e o acerto termina na água.
+- De um nível pesado demais ele vai direto para um que a placa aguente, e sobe enquanto o próximo prometer 60 quadros por segundo. Nível que falhou depois de uma subida não é tentado de novo.
+- Os níveis 0 e 1 só ficam se o quadro couber em 12 ms, e nem são tentados onde o navegador não dá texturas de ponto flutuante.
 
 ## Técnicas gráficas
 | Técnica | Situação |
@@ -89,11 +93,11 @@ existem só nos níveis 0 e 1. As cores e o traço não mudam.
 | Alpha masking | Já havia: corais em leque |
 | Texturas procedurais | Já havia: todos os materiais |
 | Sistema de partículas | Já havia: plâncton, bolhas, rastro. Adicionado: o plâncton desvia do Aka |
-| Luz volumétrica | Adicionada nos níveis 0 e 1: feixes calculados dentro da água, que o recife corta. Nos níveis 2 e 3 ficam os feixes pintados |
-| Cáusticas | Já havia: teia de luz animada. Agora cai também sobre a grama e o relevo fino |
+| Luz volumétrica | Adicionada: feixes calculados dentro da água, que o recife corta. Nos níveis 0 e 1 são duas vezes mais finos, e os bichos também os cortam |
+| Cáusticas | Já havia uma teia de luz desenhada. Agora ela é calculada: as ondas dobram a luz do sol, que se junta em fios e termina onde começa uma sombra |
 | Depth fog | Já havia névoa por distância. Adicionada: a água tira primeiro o vermelho, e é mais turva no fundo |
-| Sombras suaves | Adicionada: sombra do recife, do navio e do nome, calculada uma vez ao abrir |
-| Oclusão de ambiente | Adicionada: escurecimento no pé dos objetos, calculado uma vez ao abrir |
+| Sombras suaves | Adicionada: sombra do recife, do navio e do nome, calculada uma vez ao abrir. Nos níveis 0 e 1, também a de quem nada, a cada quadro |
+| Oclusão de ambiente | Adicionada: escurecimento no pé dos objetos, calculado uma vez ao abrir. Nos níveis 0 e 1, também entre tudo o que está perto, a cada quadro |
 | Emissive + bloom | Adicionada: halo em lanternas, plâncton, gruta, nome e chaves |
 | Bioluminescência | Já havia brilho à noite. Adicionada: o que o Aka mexe acende, no plâncton, na areia e nas ondas |
 | Reflexo planar | Fora: desenharia a cena duas vezes, e de baixo d'água a superfície quase não é vista |
@@ -347,7 +351,7 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Página perdida (`404.html`, `src/lost.css`): a luz do peixe gigante pisca no escuro. São duas imagens paradas que se alternam, sem 3D e sem script. Aparece em qualquer endereço que não existe: no site publicado, pela Vercel; no computador, por `lost` em `vite.config.js`.
 - Parte funda (`pools` e `uFire` em `src/gouache.js`): a água é mais escura, e o sol desce em fachos sobre o nome, o templo e a ossada. As chaminés e as lâmpadas de pérola do templo iluminam o que está em volta. Custo: de 5% a 7% a mais ali, que segue mais leve que a entrada.
 - Paredes das cabines (`src/murals.js`): o papel do eletrocardiograma corre no ritmo do coração da mesa, com 53 marcas na margem, uma por clínica; uma carta do céu leva um viajante do Sol a Netuno; a planta do apartamento se desenha a giz, e ao lado o sol das quatro horas entra pela janela no mesmo relógio da maquete. Uma malha e uma pintura só. Como tapam a madeira, que é mais cara, as cabines ficaram de 2% a 9% mais leves.
-- Testes no navegador (`tools/browser.js`, `npm run test:browser`): montam o site e o visitam num Chrome de verdade, com os cabeçalhos de `vercel.json`. Mergulham, inclusive do jeito do Firefox, nadam, abrem um projeto pelo mapa e pelo endereço, tocam uma gravação, viram o celular, e abrem o site com movimento reduzido (onde conferem o final do passeio), sem JavaScript, sem placa de vídeo e num endereço perdido. Precisam do Chrome instalado. Sem placa de vídeo, como no GitHub, levam alguns minutos.
+- Testes no navegador (`tools/browser.js`, `npm run test:browser`): montam o site e o visitam num Chrome de verdade, com os cabeçalhos de `vercel.json`. Mergulham, inclusive do jeito do Firefox, nadam, abrem um projeto pelo mapa e pelo endereço, tocam uma gravação, viram o celular, e abrem o site com movimento reduzido (onde conferem o final do passeio), sem JavaScript, sem placa de vídeo e num endereço perdido. Precisam do Chrome instalado. Sem placa de vídeo, como no GitHub, levam alguns minutos. Não abrem janela nem prendem o mouse de quem está usando o computador.
 
 ## Leve no computador fraco e no forte
 
@@ -363,7 +367,7 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 | Radeon integrada, 1920×1080 | 3 | 15 a 20 | 9,9 a 12,5 |
 | RTX 5060, 3840×2160 | 0 | 3,7 a 4,0 | 2,8 a 3,2 |
 
-- Nessa Radeon, de duas unidades, o site caía até o nível mais leve. Agora fica no 1, com todos os corais e o halo.
+- Os níveis desta tabela são os quatro daquela época. Os sete de hoje estão em "Qualidade automática", e os números deles na próxima seção.
 - Primeira tela: de 1,52 para 1,05 s na RTX 5060; de 3,6 para 3,2 s na Radeon com o processador quatro vezes mais lento.
 - Cor da água (`createVeil` em `src/light.js`): toda tinta se desfaz nela com a distância. É pintada uma vez por quadro, num quarto do tamanho, e o resto só a consulta. O dente do papel vai junto e só é refeito quando a tela muda de tamanho.
 - Desvios de verdade (`apart()` em `src/gouache.js`): num `if` em que nenhuma textura é lida, o Direct3D calcula os dois lados e joga um fora. Somar `apart()`, que vale sempre 0, obriga a escolher. Dentro de um desvio assim, textura só com `textureLod` ou `textureGrad`, e a largura do contorno (`edge`) vem de fora.
@@ -374,6 +378,26 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Grama (`lawn` em `src/ground.js`): só os tufos que crescem e estão à vista vão para a placa.
 - Abertura: os shaders da primeira tela começam a ser montados antes de o recife ser feito (`prepare` em `src/light.js`, `afloat` em `src/main.js`).
 - Tentado e desfeito: desenhar antes só a forma do chão, como no navio. Na Radeon integrada, uma imagem em cada 230 saía com lascas pretas.
+
+## Leve no mais fraco, lindo no mais forte
+
+- Na mesma Radeon de duas unidades, em 1920×1080, com o site escolhendo sozinho: na água, de 54 para 68 quadros por segundo; no mergulho, de 47 para 98. Ele fica no nível 4.
+- Custo por quadro ali, média de entrada, mar aberto, navio e nome:
+
+| Nível | Milhões de pontos pintados | ms |
+|---|---|---|
+| 2 | 2,1 (a tela inteira) | 22,2 |
+| 3 | 1,2 | 16,5 |
+| 4 | 0,8 | 12,5 |
+| 5 | 0,5 | 9,3 |
+| 6 | 0,3 | 6,4 |
+
+- RTX 5060: o nível 0 custa em média 4,0 ms em 1920×1080 e 6,4 em 2560×1440.
+- Ampliação (`enlarge` em `src/light.js`): do 3 em diante a imagem é pintada com menos pontos e ampliada ao longo das bordas, não através delas.
+- Rede de luz (`createWeb`): uma folha de luz atravessa as ondas, entorta e cai mais clara onde se amontoa, uma cor de cada vez. Uma imagem de 512 pontos por quadro serve a tudo, em todos os níveis, por 0,2 ms na Radeon.
+- Plantas (`cullPlants`): nos níveis mais leves, metade das miúdas aparece só perto da lente. Antes sumia de vez.
+- Níveis 0 e 1 (`rich`): sombra de quem nada (`createPassing`), feixes presos aos fios da rede de luz, escurecimento entre as coisas próximas, brilho suave no sol da areia, 60% mais peixes nos cardumes, o dobro de grama e de plâncton e corais vistos 25% mais longe. O 0 ainda pinta dois pontos para cada um da tela, e as redes de coral ficam sem serrilhado.
+- Os peixes e a grama a mais têm sorteio próprio, então nada mudou de lugar. Na barriga do filhote cabem no máximo 20 peixes em qualquer nível, para a caça ser a mesma.
 
 ## Tudo assentado no chão
 

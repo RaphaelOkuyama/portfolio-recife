@@ -103,10 +103,11 @@ export function cullPlants(camera, detail, landmarks = []) {
     wear(o, d)
   })
   for (const { mesh, far, all, balls, near: swap = folds, reach, light, kept } of plants) {
-    // Weak devices draw every other blade.
-    const step = light && detail < 0.7 ? 2 : 1, end = reach * detail
-    const crowd = (mesh) => ({ mesh, out: mesh.instanceMatrix.array, path: kept && mesh.geometry.attributes.aPath, n: 0, d: end }), near = crowd(mesh), distant = far && crowd(far)
-    search: for (let i = 0; i < balls.length / 4; i += step) {
+    // On the weakest devices every other blade only stands near the lens.
+    const whole = reach * detail, odd = light && detail < 0.7 ? whole * 0.4 : whole
+    const crowd = (mesh) => ({ mesh, out: mesh.instanceMatrix.array, path: kept && mesh.geometry.attributes.aPath, n: 0, d: whole }), near = crowd(mesh), distant = far && crowd(far)
+    search: for (let i = 0; i < balls.length / 4; i++) {
+      const end = i % 2 ? odd : whole
       const bx = balls[i * 4], by = balls[i * 4 + 1], bz = balls[i * 4 + 2], r = balls[i * 4 + 3]
       if (!r) continue
       const dx = bx - x, dy = by - y, dz = bz - z, d = Math.sqrt(dx * dx + dy * dy + dz * dz)

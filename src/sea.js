@@ -1,4 +1,4 @@
-// Water itself: backdrop, surface, sun rays, floating life, bubbles, the light trail and the current.
+// Water itself: backdrop, surface, floating life, bubbles, the light trail and the current.
 import {
   BackSide, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, Float32BufferAttribute, Group, InstancedBufferAttribute,
   InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Points, ShaderMaterial, SphereGeometry, SrcAlphaFactor, Vector3, ZeroFactor,
@@ -174,36 +174,11 @@ function spray(at) {
   })))
 }
 
-function rays() {
-  const g = new InstancedBufferGeometry().copy(new PlaneGeometry(1, 1, 1, 8))
-  g.instanceCount = 26
-  g.setAttribute('aSpot', new InstancedBufferAttribute(Float32Array.from({ length: 26 * 3 }, rand), 3))
-  return loose(new Mesh(g, new ShaderMaterial({
-    ...DULL, side: DoubleSide, ...wired,
-    vertexShader: `${block} attribute vec3 aSpot; varying vec2 vUv; varying float vSeed; varying float vFade;
-      void main() {
-        vUv = uv; vSeed = aSpot.z;
-        vec2 spot = mod(aSpot.xy * 80.0 - cameraPosition.xz, 80.0) - 40.0;
-        vec3 top = vec3(spot.x + cameraPosition.x, ${SURFACE.toFixed(1)}, spot.y + cameraPosition.z);
-        vec3 fall = uBeam;
-        vec3 across = normalize(cross(fall, top - cameraPosition));
-        vec3 p = top + fall * (1.0 - uv.y) * 34.0 + across * (uv.x - 0.5) * (2.0 + aSpot.z * 5.0) * (1.4 - 0.4 * uv.y);
-        vFade = smoothstep(40.0, 24.0, length(spot)) * smoothstep(3.0, 10.0, length(spot));
-        ${VIEW}
-      }`,
-    fragmentShader: `${common} varying vec2 vUv; varying float vSeed; varying float vFade; void main() {
-      float brush = noise(vec3(vUv.x * 5.0 + vSeed * 40.0, vUv.y * 1.2, uTime * 0.22 + vSeed * 9.0));
-      float a = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x) * smoothstep(0.38, 0.62, brush);
-      a *= smoothstep(0.0, 0.75, vUv.y) * vFade * uSunny * 0.26 * (1.0 - uMurk) * step(cameraPosition.y, SURFACE);
-      // The deeper the visitor, the less sun is left.
-      a *= mix(0.3, 1.0, smoothstep(-28.0, -5.0, cameraPosition.y)) * (1.0 - uInCave);
-      gl_FragColor = vec4(mix(uWater[2], vec3(1.0, 0.97, 0.85), 0.45), a); ${OUT} }`,
-  })))
-}
-
+const SPECKS = 2200
 function plankton() {
-  const g = new BufferGeometry()
-  g.setAttribute('position', new Float32BufferAttribute(Array.from({ length: 2200 * 3 }, () => rand() * 40), 3))
+  // The best level has twice as many, from dice of their own, so nothing else changes its place because of them.
+  const g = new BufferGeometry(), more = random(97)
+  g.setAttribute('position', new Float32BufferAttribute(Array.from({ length: SPECKS * 6 }, (_, i) => (i < SPECKS * 3 ? rand : more)() * 40), 3))
   return loose(new Points(g, new ShaderMaterial({
     transparent: true, depthWrite: false, ...wired,
     vertexShader: `${block} varying float vA; varying float vBright;
@@ -316,6 +291,7 @@ function createDust() {
       float a = edge(0.05, puff) * (1.0 - vAge) * 0.75 * smoothstep(0.8, 3.0, distance(vWorld, cameraPosition));
       vec3 c = mix(uSand[1], uSand[2], edge(0.35, puff - q.y * 0.3));
       float cavern = caveDark(vWorld);
+      hidden = shadowed(vWorld);
       gl_FragColor = vec4(fogged(shade(c, vWorld, cavern), vWorld, cavern), a); ${OUT} }`,
   })))
   let next = 0, owed = 0
@@ -436,8 +412,8 @@ function createStream() {
 export function createSea() {
   const group = new Group()
   const bubbles = createBubbles(), trail = createTrail(), dust = createDust(), stream = createStream()
-  const specks = plankton(), beams = rays()
-  group.add(backdrop(), surface(), beams, stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray())
+  const specks = plankton()
+  group.add(backdrop(), surface(), stream.mesh, specks, dust.mesh, bubbles.mesh, trail.mesh, spray())
   // One more splash for each dolphin.
   const spouts = Array.from({ length: 4 }, () => ({ value: new Vector3(0, 0, 99) }))
   group.add(...spouts.map(spray))
@@ -445,11 +421,7 @@ export function createSea() {
   let clock = 0, slot = 0, puff = 0
   return {
     group,
-    // Where the halo is on, the light in the water is worked out for real, see light.js. The painted rays stand in for it elsewhere.
-    tend({ specks: share, halo }) {
-      specks.geometry.setDrawRange(0, Math.round(2200 * share))
-      beams.visible = !halo
-    },
+    tend({ specks: share }) { specks.geometry.setDrawRange(0, Math.round(SPECKS * share)) },
     splash(p) { shared.uSplash.value.set(p.x, p.z, 0) },
     spout(i, p) { spouts[i].value.set(p.x, p.z, 0) },
     burst: (p) => bubbles.emit(p, 150, 5, 0.5),
