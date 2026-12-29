@@ -129,7 +129,7 @@ body:not(.touch) .speech.aside { left: max(50%, min(43.5rem, 50% + 12.5rem)); ma
   font: 700 1.0625rem/1 'Atkinson Hyperlegible', sans-serif; color: var(--ink); background: var(--foam);
   border: 0; border-radius: 1rem .85rem 1.1rem .8rem; padding: .8rem 1.1rem; cursor: pointer;
 }
-body:not(.under) :is(#photo, #fish), .more { display: none; }
+body:not(.under) :is(#photo, #fish, .tools .all-work), .more { display: none; }
 /* Under water the sea holds the mouse, so each button says its key. Readers get it from the attribute. */
 .under:not(.touch) .tools [aria-keyshortcuts]::after { content: attr(aria-keyshortcuts); content: attr(aria-keyshortcuts) / ''; margin-left: .55rem; }
 .photo { position: fixed; left: 50%; bottom: var(--bottom); translate: -50% 0; display: none; flex-wrap: wrap; justify-content: center; gap: .6rem; width: max-content; max-width: calc(100vw - 2rem); }
@@ -327,7 +327,7 @@ a.close { width: fit-content; text-decoration: none; }
   .card h2 { font-size: 1.35rem; margin-bottom: .5rem; }
   .tools { z-index: 1; }
   .under .more { display: block; }
-  .under .tools:not(.open) :is(#sound, #photo, #fish, a) { display: none; }
+  .under .tools:not(.open) :is(#sound, #photo, #fish, a:not(.all-work)) { display: none; }
   .tools.open ~ .card { visibility: hidden; transition: none; }
 }
 @media (max-width: 40rem) {

@@ -43,7 +43,8 @@ function jellyfish(fine) {
   ribbons.setAttribute('aPart', new Float32BufferAttribute(kind, 1))
   return mergeGeometries([part(0, bell), ribbons])
 }
-export function createJellies(count) {
+// homes: where each of them hangs and how large it is, for a place that is not the bay.
+export function createJellies(count, homes) {
   const material = gouache({
     side: FrontSide,
     defines: { CARVED: '' },
@@ -126,8 +127,9 @@ export function createJellies(count) {
     geometry.setAttribute('aBeat', new InstancedBufferAttribute(new Float32Array(count * 2), 2))
     return Object.assign(new InstancedMesh(geometry, material, count), { frustumCulled: false, name: 'jellies' })
   })
+  const list = homes?.map(([x, y, z, size]) => ({ home: V(x, y, z), pos: V(x, y, z), size, drift: rand() * 6.28, shove: V(), hit: 0 })) ?? []
   // Nor in front of the ship or of the ram on its bow.
-  const list = [], ram = V(...RAM.at).applyMatrix4(ship.bow), hides = (x, y, z) => Math.hypot(x - SHIP.x, z - SHIP.z) < 21 || ram.distanceTo(V(x, y, z)) < 15
+  const ram = V(...RAM.at).applyMatrix4(ship.bow), hides = (x, y, z) => Math.hypot(x - SHIP.x, z - SHIP.z) < 21 || ram.distanceTo(V(x, y, z)) < 15
   for (let tries = 0; list.length < count - 7 && tries < 3000; tries++) {
     const z = range(46, 142) * WIDE, x = pathX(z) + range(-26, 24) * WIDE
     const home = V(x, floor(x, z) + range(5.5, 13), z)

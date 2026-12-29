@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Box3, FrontSide, Matrix4, PerspectiveCamera, Raycaster, Vector3 } from 'three'
+import { Box3, BoxGeometry, FrontSide, Matrix4, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three'
 import { createSwim, stepSwim, SPEED } from './swim.js'
 import { createFish, KINDS } from './fish.js'
 import { createHunt } from './hunt.js'
-import { BONES, BURROWS, cave, caveDark, caveRing, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, random, rockiness, SECRETS, SHIP, SURFACE, tour, world } from './world.js'
+import { BONES, bottom, BURROWS, cave, caveDark, caveRing, current, edge, EDGE, floor, mounds, NAME_Z, outer, pathX, inShip, random, rockiness, SECRETS, SHIP, SURFACE, tour, VOLCANO, world } from './world.js'
 import { applyDaylight, callStorm, skyAt, weather } from './daylight.js'
-import { shared } from './gouache.js'
+import { gouache, shapeFirst, shared } from './gouache.js'
 import { CORALS } from './corals.js'
 import { createReef } from './reef.js'
 import { coarse, cullPlants, known, view } from './crowds.js'
@@ -19,6 +19,9 @@ import { createWreck } from './wreck.js'
 import { about, contacts, finds, projects } from './content.js'
 import { createSecrets, writing } from './secrets.js'
 import { createDeep } from './deep.js'
+import { createLures } from './lures.js'
+import { SHOWS } from './shows.js'
+import { ASIDE, createCanyon, HERE, STOPS } from './canyon.js'
 import { createEscape, refuge } from './escape.js'
 import { roomy } from './passage.js'
 import { pieces } from './sculpt.js'
@@ -128,7 +131,7 @@ test('daylight blends without jumps, midnight included', () => {
 })
 
 // The reef of the visitor: made once, in the order of main.js. A second one would throw other dice and stand among the corals of the first.
-const wreck = createWreck(), secrets = createSecrets(), deep = createDeep(), reef = createReef()
+const wreck = createWreck(), secrets = createSecrets(), deep = createDeep(), lures = createLures({ bubble() {} }), reef = createReef()
 const follow = (s, points, seconds = 20) => {
   for (const p of points) {
     const input = { dir: new Vector3(), speed: SPEED.slow }
@@ -269,6 +272,8 @@ test('animals: the turtle leads, the school opens, jellyfish push without trappi
     s.pos.set(x, floor(x, z) + 2, z)
     s.vel.set(0, 0, 0)
     assert.ok(roomy(s.pos))
+    // By chance she may be passing by already, some way off, and then she just goes on.
+    animals.whale.free()
     animals.gather(s, lens(s), s.yaw)
     for (let i = 0; i < 60 * 8; i++) { stepSwim(s, still, 1 / 60, world); animals.update(1 / 60, s, lens(s)) }
     const shoal = animals.schools.flatMap((k) => drawn(k).map((f) => f.pos)), round = shoal.map((p) => Math.hypot(p.x - s.pos.x, p.z - s.pos.z)).sort((a, b) => a - b)
@@ -533,6 +538,29 @@ test('neither the anglerfish nor Poseidon ever enters the ground, a rock or anyt
   assert.ok(met.fish > 500 && met.god > 50, JSON.stringify(met))
 })
 
+test('each great moment waits where one can swim to, and away from the places to open', () => {
+  const s = createSwim(new Vector3(0, 0, 0)), bay = { swim: s, lures, fish: { kind: 'aka' }, animals: { whale: { mesh: { visible: false } } } }, by = Object.fromEntries(SHOWS.map((show) => [show.id, show]))
+  for (const [id, from, ...way] of [
+    ['volcano', [0, -3.5, 0], [0, 5, -18]],
+    ['spawning', [0, -3.5, 0], [2, -4, 20], [0.5, -7.6, 35.6]],
+    ['birth', [0, -3.5, 0], [12, -4, 12], [18, -5, 22]],
+    ['duel', [-2, -24, 165], [-6.5, -31, 189.6]],
+  ]) {
+    s.pos.set(...from)
+    s.vel.setScalar(0)
+    assert.ok(!by[id].near(bay), `${id} is told about too early`)
+    follow(s, way.map((p) => new Vector3(...p)))
+    assert.ok(by[id].near(bay) && by[id].woken(bay, 2), `${id} does not wake at ${s.pos.toArray().map((v) => v.toFixed(1))}`)
+  }
+  for (const { id, pos } of wreck.places) {
+    s.pos.copy(pos)
+    for (const show of SHOWS) if (show.woken && show.id !== 'dragon') assert.ok(!show.woken(bay, 9), `${show.id} at ${id}`)
+  }
+  // The arms are gone while the giants fight, and come back.
+  s.pos.set(-6.5, -31, 189.6)
+  const run = (seconds, now) => { for (let i = 0; i < seconds * 60; i++) lures.update(1 / 60, now, s); return lures.armed(s.pos) }
+  assert.ok(run(1) && !run(1, 'duel') && !run(10) && run(20))
+})
 test('secrets: off the route, inside the bay, and the characters lie clear on open sand', () => {
   for (const [name, [x, z]] of Object.entries(SECRETS)) {
     const at = new Vector3(x, floor(x, z) + 2, z)
@@ -677,7 +705,7 @@ test('what is heavy has a lighter shape from afar, of the same size and with eve
 test('every sculpture that arrives is whole and has its place, and the octopus lies on its rock', () => {
   const arrive = (file) => Object.fromEntries(pieces(new Uint8Array(gunzipSync(readFileSync(`src/${file}.bin`))))), waiting = new Set()
   for (const group of [wreck.group, deep]) group.traverse((o) => waiting.add(o.name))
-  const carvings = arrive('carvings'), herd = arrive('animals')
+  const carvings = arrive('carvings'), herd = { ...arrive('octopus'), ...arrive('animals') }
   for (const [name, { index, attributes }] of Object.entries({ ...sculpt, ...carvings, ...herd })) assert.ok(index.count > 0 && index.array.every((i) => i < attributes.position.count), name)
   for (const name of ['ram', 'stern', 'pediment', 'throne', 'skull']) assert.ok(carvings[name] && waiting.has(name), name)
   const animals = createAnimals()
@@ -737,6 +765,26 @@ test('one can swim under the back of the whale, and nothing grows through its bo
   })
 })
 
+test('the volcano holds whoever swims against it, and nothing grows on it', () => {
+  const { x, z, wide } = VOLCANO, mount = deep.getObjectByName('volcano'), { position } = mount.geometry.attributes, m = new Matrix4(), at = new Vector3()
+  for (let i = 0; i < position.count; i++) {
+    at.fromBufferAttribute(position, i).add(mount.position)
+    // The boulders around its foot are round.
+    if (at.y > floor(at.x, at.z) + 1) assert.ok(world.colliders.some(({ c, r }) => at.distanceTo(c) < r + 0.55), `rock at ${at.toArray()}`)
+  }
+  for (let a = 0; a < 6.3; a += 0.1) for (const [r, step] of [[wide + 0.01, 0], [wide - 0.05, 0.6]]) {
+    const near = [x + Math.sin(a) * r, z + Math.cos(a) * r]
+    assert.ok(Math.abs(floor(...near) - bottom(...near)) <= step, `a step at its foot, ${near}`)
+  }
+  reef.traverse((o) => {
+    for (let i = 0; o.isInstancedMesh && i < o.count; i++) {
+      o.getMatrixAt(i, m)
+      at.setFromMatrixPosition(m)
+      assert.ok(Math.hypot(at.x - x, at.z - z) > wide - 1, `${o.name} at ${at.toArray()}`)
+    }
+  })
+})
+
 // Last, because from here on the reef only holds what this lens sees.
 test('animals: only the jellyfish the lens sees are drawn, and the far ones with their lighter shape', () => {
   const animals = createAnimals(() => {}), j = animals.jellies[0], s = createSwim(new Vector3(0, -3.5, 0))
@@ -760,4 +808,32 @@ test('from inside the cave only what shows through its mouth is drawn', () => {
   // The same view from open water has no wall in it.
   from(-4)
   assert.ok(sees(-42, 0, 0) && sees(-42, 26, 0))
+})
+
+test('on the page with every project each one has its piece between the cliffs, with nothing before it', async () => {
+  const shown = STOPS.filter((s) => s.size), { all } = await createCanyon([], () => {}), ray = new Raycaster()
+  assert.deepEqual(shown.map((s) => s.part), projects.map((p) => `#${p.id}`))
+  all.updateMatrixWorld()
+  for (const { part, deep, side, spot } of shown) for (const x of [0, side * ASIDE]) {
+    // From the middle of the canyon on a wide window, from right before the piece on a phone.
+    const from = new Vector3(HERE.x + x, deep + 0.3, HERE.z), way = spot.clone().sub(from)
+    ray.set(from, way.clone().normalize())
+    ray.far = way.length() - 0.5
+    assert.deepEqual(ray.intersectObject(all).map((hit) => hit.object.name), [], `${part} from ${x}`)
+  }
+})
+
+test('a shape that goes before its paint never stands there alone, and waits for the plants close by', () => {
+  const mesh = shapeFirst(new Mesh(new BoxGeometry(), gouache({ paint: '' }))), [under] = mesh.children
+  // While the paint is still being built. The arrival wakes each look by itself.
+  mesh.material.visible = false
+  under.material.visible = true
+  assert.equal(under.material.visible, false)
+  mesh.material.visible = true
+  assert.equal(under.material.visible, true)
+  // Out of sight, and in a lighter shape.
+  mesh.layers.set(31)
+  mesh.geometry = new BoxGeometry(2)
+  assert.deepEqual([under.layers.mask, under.geometry.uuid], [mesh.layers.mask, mesh.geometry.uuid])
+  assert.ok(0 < under.renderOrder && under.renderOrder < mesh.renderOrder)
 })

@@ -54,6 +54,8 @@ export function createResidents(count) {
       at += off / near * 2.2 * (1.0 - smoothstep(0.8, 3.6, near));
       vec3 way = vec3(-sin(turn), 0.0, cos(turn)) * (own > 0.5 ? 1.0 : -1.0);
       p.x += sin(uTime * 15.0 + own * 90.0 + p.z * 5.0) * 0.1 * (0.6 - p.z);
+      // None swims through the lens.
+      p *= smoothstep(0.5, 1.8, distance(home + at, cameraPosition));
       p = vec3(p.x * way.z + p.z * way.x, p.y, p.z * way.z - p.x * way.x) + at / size;
       n = vec3(n.x * way.z + n.z * way.x, n.y, n.z * way.z - n.x * way.x);
     `,

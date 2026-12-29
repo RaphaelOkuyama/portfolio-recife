@@ -1,5 +1,5 @@
 // The painted chart: a porthole that follows the fish, and the whole reef on a sheet with a numbered key.
-import { arches, BONES, caveRing, chimneys, current, EDGE, edge, floor, gems, mounds, NAME_Z, outer, random, SHIP, TEMPLE, tour, WIDE } from './world.js'
+import { arches, BONES, caveRing, chimneys, current, EDGE, edge, floor, gems, mounds, NAME_Z, outer, random, SHIP, TEMPLE, tour, VOLCANO, WIDE } from './world.js'
 
 const K = 4.4 // pixels per unit on the painting
 const W = Math.ceil(EDGE.rx * 2 + 8), H = Math.ceil(EDGE.rz * 2 + 8), FAR = EDGE.z + EDGE.rz + 4
@@ -31,6 +31,7 @@ const ARCH = [['M-.86.36C-.98-1 .98-1 .86.36', 0.6], ['M-.98.1C-1-1.14.62-1.2.88
 const RUIN = [['M-1-.52 0-1.02 1-.52ZM-.94-.44H.94V-.3H-.94ZM-.86-.24H-.6V.42H-.86ZM-.38-.24H-.12V.42H-.38ZM.12-.24H.38V.42H.12ZM.6-.24H.86V.1L.6.24ZM-1 .48H1V.66H-1Z']]
 const VENT = [['M-.62.4-.36-.5H-.08L.12.4ZM.1.4.24-.12H.46L.62.4Z'], ['M-.3-.5H-.14M.3-.12H.4', 0.12]]
 const SMOKE = [['M-.22-.62C-.5-.95.1-1.15-.16-1.6M.35-.24C.1-.6.62-.8.4-1.2', 0.14]]
+const PEAK = [['M-1.05.5C-.62.3-.42-.12-.3-.6L-.12-.48.08-.62.3-.54C.42-.1.62.3 1.05.5Z'], ['M-.3-.6-.12-.48.08-.62.3-.54M-.1-.46C-.02-.24-.22-.1-.16.16M.14-.54C.12-.2.36-.02.32.34', 0.13], ['M0-.72C-.3-1 .26-1.22-.02-1.72', 0.2]]
 const RIBS = [['M-1.1.12C-.4-.16.4-.16 1 .02M-.62 0C-.8.3-.66.5-.54.56M-.32-.06C-.48.35-.34.6-.22.68M0-.08C-.12.36 0 .64.12.7M.32-.06C.22.3.32.52.44.58', 0.1], ['M.95-.12C1.3-.2 1.75-.05 1.95.12 1.6.24 1.15.26.95.14Z']]
 const ROSE = [['M-.7 0A.7.7 0 0 1 .7 0A.7.7 0 0 1-.7 0', 0.05], ['M.5-.5 .2 0 .5.5 0 .2-.5.5-.2 0-.5-.5 0-.2Z'], ['M0-1 .17-.17 1 0 .17.17 0 1-.17.17-1 0-.17-.17Z'], ['M0-1 .17-.17 0 0ZM1 0 .17.17 0 0ZM0 1-.17.17 0 0ZM-1 0-.17-.17 0 0Z']]
 // Who lives past the rim. Old charts drew them there too.
@@ -177,6 +178,7 @@ async function paint() {
 
   stand(RUIN, ...TEMPLE, 6.4, BONE)
   stand(RIBS, BONES[0], BONES[1], 6.4, BONE)
+  stand(PEAK, VOLCANO.x, VOLCANO.z, 9, ['#4A3540', '#FF8A4C', 'rgb(228 244 234 / .55)'])
   // They come in fives.
   for (const { x, z } of chimneys.filter((_, i) => i % 5 === 0)) {
     stand(VENT, x, z, 4.6, ['#3A3145', '#FF8A4C'])

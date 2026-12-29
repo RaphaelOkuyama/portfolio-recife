@@ -1,5 +1,6 @@
-// The animals people meet from close by, in animals.bin, what is carved in wood and stone, in carvings.bin, Poseidon, in sculpt.bin, and
-// the giant anglerfish, in angler.bin, which 404.html also shows. All sculpted by tools/sculpt.js.
+// The animals people meet from close by, in animals.bin, and the octopus, in octopus.bin, which the page with every project also shows, what is
+// carved in wood and stone, in carvings.bin, Poseidon, in sculpt.bin, the giant anglerfish, in angler.bin, which 404.html also shows, and the
+// dragon, in dragon.bin. All sculpted by tools/sculpt.js.
 import { BufferAttribute, BufferGeometry } from 'three'
 
 // Stands in until a sculpture arrives. It already has positions and normals, or three.js would build the same shader once for it and again
@@ -45,7 +46,29 @@ export function* pieces(bytes) {
   }
 }
 
-const FILES = { animals: new URL('./animals.bin', import.meta.url), carvings: new URL('./carvings.bin', import.meta.url), sculpt: new URL('./sculpt.bin', import.meta.url), angler: new URL('./angler.bin', import.meta.url) }
+// The same shape with far fewer corners, for the young ones, who are seen small: all the corners in one small box become one, except where
+// the skin faces the other way or another part begins. Eyes stay round.
+export function coarse(g, box) {
+  const { position, normal, aPart } = g.attributes, seen = new Map(), kept = [], index = []
+  const to = Array.from({ length: position.count }, (_, i) => {
+    const part = aPart.getX(i), wide = part === 4 ? box / 3 : box, key = [position.getX(i), position.getY(i), position.getZ(i)].map((v) => Math.round(v / wide)) + `,${part},${normal.getY(i) > 0}`
+    if (!seen.has(key)) seen.set(key, kept.push(i) - 1)
+    return seen.get(key)
+  })
+  for (let i = 0; i < g.index.count; i += 3) {
+    const [a, b, c] = [i, i + 1, i + 2].map((k) => to[g.index.getX(k)])
+    if (a !== b && b !== c && c !== a) index.push(a, b, c)
+  }
+  const out = new BufferGeometry().setIndex(index)
+  for (const [name, { array, itemSize, normalized }] of Object.entries(g.attributes)) {
+    const picked = new array.constructor(kept.length * itemSize)
+    kept.forEach((i, k) => picked.set(array.subarray(i * itemSize, (i + 1) * itemSize), k * itemSize))
+    out.setAttribute(name, new BufferAttribute(picked, itemSize, normalized))
+  }
+  return out
+}
+
+const FILES = { animals: new URL('./animals.bin', import.meta.url), octopus: new URL('./octopus.bin', import.meta.url), carvings: new URL('./carvings.bin', import.meta.url), sculpt: new URL('./sculpt.bin', import.meta.url), angler: new URL('./angler.bin', import.meta.url), dragon: new URL('./dragon.bin', import.meta.url) }
 export async function loadSculpt(name) {
   const file = await fetch(FILES[name], { priority: 'low' })
   const bytes = new Uint8Array(await new Response(file.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), sculpt = {}

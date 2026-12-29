@@ -109,7 +109,8 @@ export function everything() {
   return el('div', { className: 'everything' },
     // For whoever is in a hurry this may be all that is seen of the reef.
     el('header', { className: 'banner' },
-      el('img', { sizes: '(min-width: 82rem) 80rem, 100vw', srcset: '/work/recife-1280.webp 1280w, /work/recife.webp 1920w', src: '/work/recife.webp', width: 1920, height: 720, fetchPriority: 'high',
+      // Not loaded where the page does without it, see dive.css.
+      el('img', { loading: 'lazy', sizes: '(min-width: 82rem) 80rem, 100vw', srcset: '/work/recife-1280.webp 1280w, /work/recife.webp 1920w', src: '/work/recife.webp', width: 1920, height: 720, fetchPriority: 'high',
         alt: t('O recife em 3D: o Aka, um peixe roxo e amarelo, entre corais, águas-vivas e um cardume.', 'The 3D reef: Aka, a purple and yellow fish, among corals, jellyfish and a shoal.') }),
       el('h1', { id: 'panel-title', textContent: 'Raphael Okuyama' })),
     el('p', { className: 'lead', textContent: t('Desenvolvedor full-stack em São Paulo. Presencial, híbrido ou remoto. CLT, PJ ou freelance.', 'Full-stack developer in São Paulo, Brazil. On-site, hybrid or remote. Full-time, contract or freelance.') }),
@@ -134,22 +135,17 @@ export const panelOpen = () => dialog.open
 export const visit = (path) => window.va?.('pageview', { path: (english ? '/en' : '') + path, route: path })
 
 // A panel is a step in the history, so the back button closes it, and each project has an address: /#imacardios.
-// "Ver tudo" has a page of its own, projetos/index.html, with the same words and no sea.
-const ALL = t('/projetos/', '/en/projects/')
-const flat = () => document.body.classList.contains('flat'), alone = flat()
+const flat = () => document.body.classList.contains('flat')
 const linked = () => projects.find((p) => `#${p.id}` === location.hash)
 function remember(address) {
   if (flat()) return
   const step = history.state?.panel || (address && location.hash === address) ? 'replaceState' : 'pushState'
-  history[step]({ panel: true }, '', address.startsWith('/') ? address : location.pathname + location.search + address)
+  history[step]({ panel: true }, '', location.pathname + location.search + address)
 }
 addEventListener('popstate', () => {
-  // Reloaded with "ver tudo" open, then back: the reef is another page now.
-  if (alone && location.pathname !== ALL) return location.reload()
   if (flat()) return
   const p = linked()
   if (p) openProject(p.id)
-  else if (location.pathname === ALL) openAll()
   else if (!history.state?.panel) dialog.close()
 })
 // For whoever arrives by the address of a project. The clean address goes below it, so closing leads to the reef.
@@ -178,7 +174,14 @@ dialog.addEventListener('close', () => {
   if (history.state?.panel && !flat()) history.back()
   listeners.close()
 })
-dialog.querySelector('.close').addEventListener('click', () => dialog.close())
+const close = dialog.querySelector('.close')
+close.addEventListener('click', (e) => {
+  if (!flat()) return dialog.close()
+  // The page with everything leads to the reef. Whoever came from there goes back into the water where they left it: the browser has kept it.
+  if (document.referrer.split('?')[0] !== close.href || history.length < 2 || e.ctrlKey || e.metaKey || e.shiftKey) return
+  e.preventDefault()
+  history.back()
+})
 // A press on the blurred scene closes the panel.
 dialog.addEventListener('pointerdown', (e) => { if (e.target === dialog && !flat()) dialog.close() })
 
@@ -216,7 +219,8 @@ export function openFind(id, seen) {
   show(letter({ title: f.title, text: [f.text, t(`Projeto: ${f.project}. Tesouro ${n} de ${finds.length}.`, `Project: ${f.project}. Treasure ${n} of ${finds.length}.`)] }), 'paper', `/tesouro/${id}`)
 }
 export const openSecret = (setHour, hour) => show(treasure(setHour, hour), 'paper secret', '/bau-secreto')
-export const openAll = () => show(everything(), 'all', '/ver-tudo', ALL)
+// "Ver tudo" and "Ver projetos" are the same page, projetos/index.html, which dives as it is scrolled, see descent.js.
+export const openAll = () => location.assign(t('/projetos/', '/en/projects/'))
 // The end of the walk, for whoever has read every place on the map.
 export function openEnd() {
   const note = letter({ title: t('Vamos conversar?', 'Shall we talk?'), text: [
@@ -239,11 +243,5 @@ export function openLost() {
 export function openFlat() {
   document.body.classList.add('flat')
   dialog.addEventListener('cancel', (e) => e.preventDefault())
-  openAll()
+  show(everything(), 'all', '/ver-tudo')
 }
-// Real links, so they work before the scripts arrive and still open in a new tab.
-for (const way of document.querySelectorAll('.all-work')) way.addEventListener('click', (e) => {
-  if (e.ctrlKey || e.metaKey || e.shiftKey) return
-  e.preventDefault()
-  openAll()
-})

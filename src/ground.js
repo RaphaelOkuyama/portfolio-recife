@@ -155,11 +155,12 @@ export function sand() {
     paint: /* glsl */ `
       float far = distance(cameraPosition, vWorld), near = smoothstep(60.0, 10.0, far), close = smoothstep(26.0, 6.0, far);
       vec4 lies = bedAt(vWorld.xz);
-      vec2 q = vTile;
+      vec2 q = vTile, qx = dFdx(q), qy = dFdy(q);
       // The side of a ripple or a stone that looks at the sun is lighter: how much lower it lies one small step toward the sun.
-      vec4 relief = texture(uRelief, q), sunny = (relief - texture(uRelief, q + vec2(0.0104, 0.0069))) * close;
+      vec4 relief = textureGrad(uRelief, q, qx, qy), sunny = vec4(0.0);
+      if (close > 0.0) sunny = (relief - textureGrad(uRelief, q + vec2(0.0104, 0.0069), qx, qy)) * close;
       // A finer copy of the same relief breaks the washes up right below the lens.
-      relief += (texture(uRelief, q * 5.3 + 0.37) - vec4(0.7, 0.85, 0.5, 0.5)) * vec4(0.2, 0.3, 0.0, 0.42) * smoothstep(13.0, 4.0, far);
+      if (far < 13.0) relief += (textureGrad(uRelief, q * 5.3 + 0.37, qx * 5.3, qy * 5.3) - vec4(0.7, 0.85, 0.5, 0.5)) * vec4(0.2, 0.3, 0.0, 0.42) * smoothstep(13.0, 4.0, far);
       float dune = light * 0.58 + 0.07 + sin(q.y * 18.0 + q.x * 6.0) * 0.15 * near + (relief.a - 0.5) * 0.14 + web * 0.32 * near + sunny.r * 0.25;
       // The hollows are only a little darker than the crests, with fine ripples up close.
       col = mix(threeTones(uTone, max(dune, 0.5)), uTone[0], (1.0 - smoothstep(0.26, 0.50, dune)) * 0.42);
@@ -171,10 +172,10 @@ export function sand() {
       col += clamp((focus - focus.g) * 0.3, -0.25, 0.25) * near * uSunny * smoothstep(-24.0, -8.0, vWorld.y);
       // Splatting: the bed says how much of each cover lies here, and where two of them meet the one that stands taller wins.
       // Pebbles gather at the feet of the rocks, turf grows between them, and sand settles in the cracks.
-      float stones = edge(0.42, relief.b * smoothstep(0.02, 0.2, lies.g + lies.a * 0.2)) * close;
-      col = mix(col, threeTones(uTone, light * 0.8 + sunny.b * 0.5) * vec3(0.84, 0.84, 0.92), stones);
-      vec3 lawn = threeTones(uMoss, light * 0.72 + (relief.a - 0.5) * 0.7 + web * 0.25);
-      col = mix(col, lawn, edge(0.55, lies.b + (relief.a - 0.5) * 0.8 - (relief.r - 0.5) * 0.15) * (1.0 - stones));
+      float stones = edge(0.42, relief.b * smoothstep(0.02, 0.2, lies.g + lies.a * 0.2)) * close, pebble = light * 0.8 + sunny.b * 0.5, leaf = light * 0.72 + (relief.a - 0.5) * 0.7 + web * 0.25;
+      float turf = edge(0.55, lies.b + (relief.a - 0.5) * 0.8 - (relief.r - 0.5) * 0.15) * (1.0 - stones), fine = fwidth(pebble), blade = fwidth(leaf);
+      if (stones > 0.0) col = mix(col, threeTones(uTone, pebble, fine) * vec3(0.84, 0.84, 0.92), stones) + apart();
+      if (turf > 0.0) col = mix(col, threeTones(uMoss, leaf, blade), turf) + apart();
       float bare = step(0.5, lies.g), stony = edge(0.38, lies.g + (relief.g - 0.5) * 0.35 - (relief.r - 0.5) * 0.08);
       vec4 rock = vec4(0.0);
       if (stony > 0.0) rock = crag(N, light + (relief.g - 0.5) * 0.34 + sunny.g * 0.8, web, 1.0);

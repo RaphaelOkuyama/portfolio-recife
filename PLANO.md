@@ -122,7 +122,7 @@ luz, os feixes, o halo e as sombras do recife existem em todos.
 ## Habilidades, atalhos e passeio mais longo
 
 - "Ver tudo" ganhou atalhos no topo (Projetos, Habilidades, Sobre mim, Contatos e currículo) e a seção Habilidades, tirada do currículo.
-- O topo de "Ver projetos" é uma foto do recife com o nome por cima, a cidade e o jeito de trabalhar. A foto (`public/work/recife.webp` e `recife-1280.webp`) foi feita com a própria cena. Ao refazer, esconda antes o que o visitante deve achar sozinho.
+- O topo de "Ver projetos" sem 3D é uma foto do recife com o nome por cima, a cidade e o jeito de trabalhar. A foto (`public/work/recife.webp` e `recife-1280.webp`) foi feita com a própria cena. Ao refazer, esconda antes o que o visitante deve achar sozinho.
 - No recife, as habilidades ficam numa garrafa a oeste, no caminho da gruta.
 - O passeio da tartaruga foi de 190 para 304 unidades e de 5 para 10 falas: três arcos, a correnteza, as garrafas e a volta por trás do navio.
 - Final do passeio (`part` em `src/main.js`): depois que o visitante lê os 13 lugares do mapa e fecha o painel, os dois cardumes fazem uma roda em volta dele, os golfinhos vêm e a baleia atravessa a cena. A roda se forma em água livre, acima de tudo que é sólido por perto (`clearing` em `src/passage.js`), e o mar ergue o visitante até ela. Um teste confere que nenhum peixe para dentro da pedra. Aos 12 s abre "Vamos conversar?", com e-mail, LinkedIn e currículo. Acontece uma vez só por visitante (`parted`, guardado no aparelho dele). Dentro do navio, da gruta ou debaixo de uma pedra não há espaço (`roomy`): um aviso chama para o mar aberto, e a cena começa lá. Um painel ou o modo foto no meio param o relógio. Com movimento reduzido, só o cartão, depois de 1 s. Usa os bichos que já existiam e quase não pesou por quadro: 4,2 ms sem a cena e 4,5 com ela, em 1920×1080, melhor qualidade.
@@ -191,7 +191,7 @@ luz, os feixes, o halo e as sombras do recife existem em todos.
 - Endereço por projeto: `/#imacardios`, `/#dungeon`, `/#predictiq`, `/#aether`, `/#apartamento` (também em `/en/`). Abre o cartão direto. Todo painel é um passo no histórico, então o botão voltar fecha (`remember` em `src/panels.js`). Sem WebGL, o link rola até o projeto.
 - Visitas: o script da Vercel não conta mais sozinho (`disableAutoTrack`), para a troca de endereço não contar em dobro. Quem conta é `visit`.
 - Mouse: só é preso quando o mergulho termina (`arrive` em `src/main.js`). Na abertura fica sempre à vista.
-- Celular, em pé ou deitado: "Ver tudo" e "Mais"; som, foto, personagem e idioma ficam dentro de "Mais". Na abertura tudo continua à vista.
+- Celular, em pé ou deitado: "Ver tudo" e "Mais"; som, foto, personagem, espetáculos e idioma ficam dentro de "Mais". Na abertura tudo continua à vista.
 - Tartaruga: casco alto com quilha e aba, ombros e quadris, nadadeiras com o dobro da espessura, placas com tons próprios.
 - Peixes: corpo liso, nadadeiras curvas, escamas, guelra, raios, dorso escuro e brilho frio (`FISHY` em `src/gouache.js`), só de perto.
 - Corais e rochas: galhos curvos com ponta redonda, folhas onduladas, pólipos de perto, pé frio e ponta quente, cor que muda conforme o canto da baía, pinceladas nas rochas (`DABS`).
@@ -313,7 +313,8 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Cabines do navio (`src/relics.js`): IMACARDIOS é um coração de esmalte com coronárias de ouro, e o eletrocardiograma corre no anel em volta, no ritmo da batida. AETHER é um planetário de latão, com oito planetas pintados por conta, cada um na sua velocidade, e as órbitas têm folga para nenhum tocar no outro. Apartamento 3D é a maquete sobre a planta: manhã, meio-dia, tarde e noite passam em 32 segundos, e o sol entra só pelas janelas.
 - Achados (`src/finds.js`): garrafas, chaves e os cinco tesouros usam uma pintura só. O vidro da garrafa é uma superfície fechada: a carta enrolada e as luzinhas de dentro são achadas pela pintura ao longo da linha de visão, sem transparência para o cartão ordenar. O cadeado é um coração com um batimento gravado, a agulha da bússola aponta sempre para o fim da trilha, a engrenagem teimosa cede um dente por vez, o pergaminho acende uma linha por linguagem e a pedra de luz tem oito vidros, um por versão da luz.
 - Águas-vivas (`createJellies` em `src/jellies.js`): o sino é desenhado do avesso, de propósito, e por isso parece de vidro: vê-se a parede de trás e a cúpula de dentro. Fios e braços são fitas que viram para a câmera, com ondas no shader. Três cores, uma por indivíduo. Só as que a câmera vê são desenhadas (`view` em `src/crowds.js`), e as de longe usam uma forma de 438 triângulos em vez de 2.536.
-- Fumarolas (`vents`, `pipe` e `smoke` em `src/deep.js`): crosta com bordas de água quente e chaminezinhas do lado, boca aberta com brasa dentro e fumaça que nasce, incha e some no shader, sem nada calculado por imagem. A fumaça nunca tapa a lente nem o peixe. Uma malha por grupo, para a placa pular os que não aparecem. Os vermes-tubo (`tubes` em `src/species.js`) têm plumas que se recolhem quando o peixe chega. Custo: 0,2 ms de frente para o maior grupo.
+- Fumarolas (`vents`, `pipe` e `smoke` em `src/deep.js`): crosta com bordas de água quente e chaminezinhas do lado, boca aberta com brasa dentro e fumaça que nasce, incha e some no shader, sem nada calculado por imagem. A fumaça nunca tapa a lente nem o peixe. Uma malha por grupo, para a placa pular os que não aparecem. Os vermes-tubo (`tubes` em `src/species.js`) têm plumas que se recolhem quando o peixe chega. Custo: 0,2 ms de frente para o maior grupo. São dois grupos: o terceiro, ao lado do templo, deu lugar ao vulcão.
+- Vulcão em repouso (`cone` e `CRUST` em `src/deep.js`; lugar e medidas em `VOLCANO`, `src/world.js`): montanha com sulcos, crosta, ferrugem, enxofre, areia no pé e pedras soltas em volta, sempre à vista e com fumaça. Fica sozinha atrás da entrada, na ponta oposta ao nome, a uns 40 m da construção mais próxima. `floor()` já conta a montanha, para bicho e visitante não entrarem nela; `bottom()` é o chão sem ela. As rachaduras de brasa somem quando ficam mais finas que um pixel, senão virariam pontos piscando. Custo no nível 3, Radeon integrada: igual na vista da entrada, 1,7% mais leve no templo e 0,5 ms a mais só para quem olha para ela.
 - Ossada de baleia (`bones` e `bone` em `src/deep.js`, crânio em `tools/carvings.js`): crânio esculpido com maxilares arqueados, 34 vértebras com espinhos e costelas em arco, altas o bastante para o peixe passar nadando por baixo do lombo. As costelas têm colisão, e o chão em volta é reservado antes do plantio, para nenhum coral nascer atravessado nos ossos (`src/reef.js`). Custo: 0,4 ms de perto, nada de longe.
 - Templo (`src/deep.js`): colunas com 20 caneluras, frontão com hipocampos, um trono de concha com delfins. O mármore é um só para o templo, a estátua e a mão (`MARBLE` em `src/gouache.js`): veios, musgo que nasce nas juntas e rachaduras que brilham à noite.
 
@@ -349,7 +350,7 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - O Aka salta da água na primeira tela, uns 3 s depois de ela abrir e depois a cada 10 s (`greet` em `src/main.js`). É o salto do jogo, com o mesmo respingo. Não salta com movimento reduzido nem com um painel aberto.
 - Embaixo d'água o mar prende o mouse, então cada botão mostra a letra da tecla dele (V, M, F e P). O texto vem de `aria-keyshortcuts`, no HTML. No celular a letra não aparece.
 - Página perdida (`404.html`): descrita em "Página perdida, viva", no fim. Aparece em qualquer endereço que não existe: no site publicado, pela Vercel; no computador, por `lost` em `vite.config.js`.
-- Parte funda (`pools` e `uFire` em `src/gouache.js`): a água é mais escura, e o sol desce em fachos sobre o nome, o templo e a ossada. As chaminés e as lâmpadas de pérola do templo iluminam o que está em volta. Custo: de 5% a 7% a mais ali, que segue mais leve que a entrada.
+- Parte funda (`pools` e `uFire` em `src/gouache.js`): a água é mais escura, e o sol desce em fachos sobre o nome, o templo e a ossada. As chaminés, a boca do vulcão e as lâmpadas de pérola do templo iluminam o que está em volta. Custo: de 5% a 7% a mais ali, que segue mais leve que a entrada.
 - Paredes das cabines (`src/murals.js`): o papel do eletrocardiograma corre no ritmo do coração da mesa, com 53 marcas na margem, uma por clínica; uma carta do céu leva um viajante do Sol a Netuno; a planta do apartamento se desenha a giz, e ao lado o sol das quatro horas entra pela janela no mesmo relógio da maquete. Uma malha e uma pintura só. Como tapam a madeira, que é mais cara, as cabines ficaram de 2% a 9% mais leves.
 - Testes no navegador (`tools/browser.js`, `npm run test:browser`): montam o site e o visitam num Chrome de verdade, com os cabeçalhos de `vercel.json`. Mergulham, inclusive do jeito do Firefox, nadam, abrem um projeto pelo mapa e pelo endereço, tocam uma gravação, viram o celular, e abrem o site com movimento reduzido (onde conferem o final do passeio), sem JavaScript, sem placa de vídeo e num endereço perdido. Precisam do Chrome instalado. Sem placa de vídeo, como no GitHub, levam alguns minutos. Não abrem janela nem prendem o mouse de quem está usando o computador.
 
@@ -377,7 +378,7 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Formas leves (`src/fold.js`): as arestas que menos mudam a superfície, a luz e a tinta são dobradas, uma a uma, em outra linha de execução. Antes, pontos que caíam no mesmo cubo viravam um, com o processador principal parado.
 - Grama (`lawn` em `src/ground.js`): só os tufos que crescem e estão à vista vão para a placa.
 - Abertura: os shaders da primeira tela começam a ser montados antes de o recife ser feito (`prepare` em `src/light.js`, `afloat` em `src/main.js`).
-- Tentado e desfeito: desenhar antes só a forma do chão, como no navio. Na Radeon integrada, uma imagem em cada 230 saía com lascas pretas.
+- Tentado e desfeito: desenhar antes só a forma do chão, como no navio. Na Radeon integrada, uma imagem em cada 230 saía com lascas pretas. O motivo só foi achado depois: ver "Forma antes da tinta" em "Seis espetáculos".
 
 ## Leve no mais fraco, lindo no mais forte
 
@@ -434,3 +435,59 @@ Na mesma máquina, nadando no nível 1, de 55,6 para 59,6 quadros por segundo.
 - Imagens (`src/lost-*.webp`, `src/lost.css`): o mesmo instante, no escuro e com a luz. Aparecem na hora e ficam até a cena estar pronta, que continua a luz de onde ela está. Ficam de vez sem JavaScript, sem placa de vídeo, com movimento reduzido, se a placa perde a cena ou se nem o nível mais leve passa de dez quadros por segundo.
 - Quem mudar `POSES` refaz as imagens: em `npm run dev`, `__adrift.at(0)` e `__adrift.at(2.4)`, com `update(0)` e `draw()`, dão o escuro e a luz em 1920×1080 e em 900×1700. A parte que fica à vista (`at`) é a mesma do `background` em `lost.css`.
 - Peso: 0,6 MB, com letras e imagens. A parte 3D (`swim-*.js`, 200 KB) virou um arquivo que o recife usa também, então quem volta já tem. As páginas do recife pedem os dois arquivos de uma vez (`hints` em `vite.config.js`).
+
+## Seis espetáculos
+
+- Não há painel nem botão. Cada um é acordado de um jeito próprio, dentro do recife, a qualquer hora e quantas vezes o visitante quiser (`SHOWS` em `src/shows.js`):
+  - Vulcão: espiar dentro da cratera. A primeira baforada joga o visitante para o lugar de onde se vê a montanha inteira.
+  - Briga: encostar nos tentáculos que saem da areia, diante do nome. Eles se enterram e a água escurece.
+  - Carona: chegar perto da baleia e apertar E, ou tocar no aviso. Ela passa a cada dois minutos, mais ou menos.
+  - Nascimento: chegar perto do leque vermelho e ficar parado. A lente se aproxima sozinha.
+  - Desova: encostar na pérola que um coral segura, no jardim. Ela sobe, e onde chega à superfície abre a lua.
+  - Dragão: saltar da água como koi.
+- Os tentáculos e o coral da pérola ficam em `src/lures.js`: uma pintura só, três malhas, até 0,2 ms perto deles e nada longe. Somem enquanto o espetáculo deles acontece e voltam depois.
+- Quem chega perto ouve, uma vez por visita, o que fazer (`tells`), e nessa hora o espetáculo é baixado. Quem nada 14 s sem ouvir nada recebe um aviso que leva ao vulcão, uma vez só por visitante (`hint` em `src/main.js`). Entre um e outro passam 15 s. Com movimento reduzido, todos começam depois de um escurecer, com o visitante já no lugar.
+- Vulcão (`src/volcano.js`, 41 s): a montanha que já está lá acorda. As rachaduras acendem da boca para baixo, ela prende a respiração e estoura cinco vezes. Cada onda de choque chega ao visitante com atraso, empurra e dobra as plantas. Pedras caem com rastro de bolhas, a cinza sobe em coroa com raios, a lava desce pelos sulcos até a areia e os peixes do fundo fogem. Depois esfria e volta a ser paisagem. Ela não nasce do chão de propósito: de pé o tempo todo, marca a entrada, e o espetáculo só troca a pintura da mesma malha.
+- Cachalote contra lula gigante (`src/duel.js`, 60 s): cada estalo dele ilumina o mar e o mostra mais perto. Ele dá uma cabeçada, ela rodopia, laça a cabeça dele e é rebocada; os dois sobem em parafuso e batem na areia. O estalo mais alto a deixa branca e apagada. Ela acorda diante do visitante, a cor volta a partir do olho, e ele ataca outra vez. O redemoinho leva o visitante junto e a baleia salta diante da lua com a lula na cabeça. No fim ele passa com as marcas das ventosas na testa.
+- Na briga, `HUNT`, `RISE`, `LAST` (baleia), `PREY`, `LOOSE`, `SINKS` (lula) e `TAKEN` (visitante) dizem onde cada um está em cada segundo; os tempos dos atos ficam no alto do arquivo. Quem mexer neles confere se nada dá salto fora dos dois cortes: a saída da água e a volta.
+- Durante a briga não há outro bicho no mar (`alone` em `src/duel.js`, `empty` em `src/shows.js`). A água escurece por meio segundo enquanto eles saem e quando voltam. Se o visitante nada para mais de 70 m dali, eles voltam antes do fim.
+- Boca da cachalote: `jawAt`, `jawWide` e `jawTall` fazem a mandíbula, `hull` cava no corpo o lugar dela e `toothAt` põe os dentes. Fechada, nenhum dente aparece. Quem mudar a mandíbula confere o braço 6 da lula, preso entre os dentes.
+- Carona na baleia (`src/ride.js`, 54 s): ela sobe por trás, leva o visitante nas costas, desce, acelera, salta inteira para fora do mar e cai de lado sobre a lente. Também dá para subir nela quando ela passa, com E.
+- Noite da desova (`src/spawning.js`, 56 s): os corais soltam milhares de pérolas rosa numa onda que parte do visitante. Elas desviam de quem nada e se juntam em espiral sob a lua.
+- Nascimento (`src/birth.js`, 52 s): quem carrega os filhotes é o pai. Ele se curva até a bolsa abrir e solta 300, em sete empurrões. Se ninguém o chamou, espera alguém chegar perto.
+- A carpa vira dragão (`src/dragon.js`, céu em `src/aloft.js`): lenda japonesa. Uma coluna de água sai do mar, a koi sobe em volta dela e um raio a atinge. Escamas de ouro cobrem o corpo, o dragão cresce de dentro desse ouro, o ouro quebra da cabeça à cauda, ele ruge e voa. O visitante guia o voo com o olhar. Quem mergulha vê a volta: o ouro corre da cauda à cabeça, o corpo encolhe, o ouro estoura e a koi sai de dentro; bolhas cobrem a troca para o peixe que a pessoa usava. Também acontece quando a koi salta.
+- Dragão: herda a koi (escamas de madrepérola com borda de ouro, manchas vermelhas), e o rosto é a parte mais trabalhada. Cabeça, pata e cauda são esculturas (`tools/dragon.js`, `src/dragon.bin`, 313 KB, baixadas só quando a cena é chamada); o corpo é tecido no shader ao longo do caminho por onde ele passou. Enquanto a lente está acima do mar, nada debaixo dele é desenhado; por isso o voo custa menos que o recife.
+- Filhotes: cinco tartaruguinhas nadam atrás da tartaruga e um filhote acompanha a baleia (`createBrood` e `createCalf` em `src/animals.js`). São as esculturas dos pais com menos triângulos e outras proporções (`coarse` em `src/sculpt.js`).
+- Traços, brilhos, faíscas, nuvens e coroas de água de todos vêm de `src/glints.js`, e só a placa de vídeo os move.
+- O módulo de cada espetáculo só é buscado quando alguém o chama ou chega perto, e fora da hora dele nada fica na cena. A abertura baixa 19 KB a mais que a versão publicada antes (`06ee1e6`), por causa dos avisos, dos chamarizes e das pinturas novas do mar.
+- Peso, em ms por quadro, na Radeon integrada, em 1280×720 e no nível 3. Recife parado contra a versão publicada antes: entrada de 13,2 para 12,5, jardim de 13,7 para 12,8, fundo de 11,5 para 10,2, templo de 10,0 para 8,3.
+
+| Espetáculo | Média, antes e depois | Pior segundo, antes e depois |
+|---|---|---|
+| Briga | 11,2 e 9,3 | 15,4 e 14,4 |
+| Vulcão | 12,2 e 9,9 | 13,6 e 11,3 |
+| Desova | 11,9 e 9,4 | 15,3 e 13,5 |
+| Nascimento | 13,7 e 12,2 | 14,6 e 13,8 |
+| Carona | 11,3 e 10,2 | 14,6 e 13,9 |
+| Dragão | 9,4 e 7,8 | 12,7 e 10,9 |
+
+- Acima de 14,5 ms o site desce um nível. Antes, quatro dos seis passavam disso no pior segundo; agora, nenhum.
+- Mar (`src/sea.js`): as ondas vêm prontas de uma textura de três dimensões, com uma leitura no lugar de várias contas. Há uma pintura para a lente debaixo da água e outra para a lente acima (`look`), e a placa só monta o que cada uma usa.
+- Areia (`src/ground.js`): o segundo olhar, as pedrinhas e a grama só são calculados onde existem. A largura dos contornos é medida fora do desvio, porque um `if` com `fwidth` dentro o Direct3D desfaz.
+- Último passo (`join` em `src/light.js`): sem sol, não procura os feixes. Nuvens de areia, tinta e espuma (`puffs` em `src/glints.js`): cada quadrado encolhe até o que nele pode aparecer.
+- Forma antes da tinta (`shapeFirst` em `src/gouache.js`): templo, baleia, lula e o peixe de quem visita têm a forma desenhada antes, sem cor, e o lado de trás deles nunca é pintado. Só vale para peça única, grande e dobrada sobre si.
+- Ela vem depois das plantas próximas, de propósito. Uma Radeon integrada que descansou entre dois quadros põe alguns dos primeiros pontos no lugar errado, e onde forma e tinta não concordam sobra um buraco preto. Desenhada primeiro, falhava em 4% das imagens da briga e em 25% das do jardim, onde foi tentada em corais; depois das plantas, em nenhuma de 900. A forma também só aparece se a tinta já estiver pronta, senão a entrada do site mostraria silhuetas. Um teste cobra as duas coisas.
+- Tentado e desfeito: forma antes em toda planta ou só nos corais mais dobrados, terceira versão mais leve das plantas distantes, menos nitidez na areia de longe, outra ordem de pintura. Nenhum passou de 1% sem enfeiar ou falhar.
+- Para medir: a primeira coisa desenhada na cena sempre parece custar de 0,5 a 0,9 ms que não são dela. Vale tirar a coisa e medir a imagem inteira.
+- Um `discard` no pintor custa caro mesmo quando nada recorta: tirou da placa o teste de profundidade antecipado e custava 3 ms por imagem no close do dragão. A casca de ouro se esconde dentro da koi em vez de ser recortada.
+
+## "Ver projetos", um mergulho
+
+- Rolar a página desce entre dois paredões, da superfície clara até a areia, onde só as águas-vivas iluminam. Ao lado de cada projeto gira a peça dele no recife: coração, polvo, compressor, planetas, apartamento. O Aka nada em volta dela, e em água livre segue o mouse ou o dedo. No fundo, um baú se abre ao lado dos contatos.
+- O texto é a página de sempre e aparece na hora. A cena (`src/descent.js`) entra por trás depois, em cerca de 2,5 s, feita em pedaços curtos (`breathe`) para a rolagem não travar: com o processador quatro vezes mais lento, a pior trava fica em 0,16 s.
+- Aparência em `src/dive.css`, só nestas duas páginas: cartões de um lado e de outro no computador; no celular, largura toda e água aberta em cima de cada cartão para a peça. Impressa, sem JavaScript, sem placa de vídeo ou com movimento reduzido, a página é a de antes.
+- Paredões, areia e plantas em `src/canyon.js`. `STOPS` diz a que altura a lente para em cada parte da página e o que fica ao lado; `room` não deixa planta crescer na frente de uma peça. Projeto novo em `src/content.js` pede uma parada em `STOPS` e uma peça em `src/descent.js`; um teste cobra.
+- O que um cartão esconde não é pintado (`cover`): um retângulo de água lisa fica na frente da lente, no lugar do cartão. Na Radeon integrada, em 1440×900 e com a tela inteira pintada, cada parada caiu de 13 ou 14 ms para 9 a 11; o fundo, sem cartão, custa 14,5.
+- Se nem o nível mais leve passa de dez quadros por segundo, ou se a placa perde a cena, a cena sai e fica o degradê.
+- O polvo saiu de `src/animals.js` para `src/octopus.js`, com a escultura em `src/octopus.bin`, para a página não baixar os outros bichos.
+- "Ver projetos" na abertura, "Ver tudo" dentro da água e a tecla V levam a esta mesma página. "Nadar no recife 3D" devolve quem veio do recife ao ponto da água onde estava, porque o navegador guarda a página anterior; quem chegou por outro caminho começa pela abertura.

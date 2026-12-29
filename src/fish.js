@@ -1,13 +1,13 @@
 import { BufferGeometry, Color, CubicInterpolant, Float32BufferAttribute, MathUtils, Mesh, PerspectiveCamera, QuadraticBezierCurve3, SphereGeometry } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { gouache, shared, SOFT, tones } from './gouache.js'
+import { gouache, shapeFirst, shared, SOFT, tones } from './gouache.js'
 import { t } from './lang.js'
 import { blade, both, sweep, V } from './shapes.js'
 import { START } from './world.js'
 
 const { lerp, smoothstep, clamp } = MathUtils
 const SNOUT = 1
-const LENGTH = 1.95
+export const LENGTH = 1.95
 const PART = { body: 0, fin: 1, eye: 2, paddle: 3, gill: 4, leg: 5, blade: 6 }
 
 // The fish a visitor can be. They swim alike and share one shader, so a change costs nothing.
@@ -17,7 +17,7 @@ const PART = { body: 0, fin: 1, eye: 2, paddle: 3, gill: 4, leg: 5, blade: 6 }
 // eye: height, position, size.  arm: height and position.  leg: position.  gill: position, height, radius.
 // ribbons: width at the root, then the three points of its curve.
 // long, steps: for a body unlike the others, its length and where along it the rings of body stand.  rest: what makes everything besides that body.
-const STEPS = [0, 0.03, 0.1, 0.22, 0.38, 0.55, 0.72, 0.87, 1]
+export const STEPS = [0, 0.03, 0.1, 0.22, 0.38, 0.55, 0.72, 0.87, 1]
 export const KINDS = {
   grama: {
     name: t('Grama-brasileiro', 'Brazilian gramma'), colors: ['purple', 'yellow'],
@@ -554,7 +554,7 @@ export function createFish() {
       }
     `,
   })
-  const mesh = new Mesh(new BufferGeometry(), material)
+  const mesh = shapeFirst(new Mesh(new BufferGeometry(), material))
   mesh.rotation.order = 'YXZ'
   mesh.frustumCulled = false // the shader moves vertices outside the static bounds
 

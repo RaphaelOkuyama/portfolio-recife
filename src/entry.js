@@ -18,6 +18,8 @@ if (document.body.classList.contains('flat')) {
   // The page with every project already has its words; this gives life to the buttons.
   openFlat()
   openLinked()
+  // The sea behind the words of that page, see dive.css.
+  if (document.body.classList.contains('dive') && matchMedia('screen and (prefers-reduced-motion: no-preference) and (scripting: enabled)').matches) import('./descent.js').catch(console.warn)
 } else {
   // iPhones also have a zoom gesture of their own, besides the one that touch-action holds in style.css. Trackpads keep theirs.
   document.addEventListener('gesturestart', (e) => { if (navigator.maxTouchPoints && !document.body.classList.contains('flat')) e.preventDefault() })

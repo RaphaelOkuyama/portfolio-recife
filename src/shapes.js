@@ -12,6 +12,16 @@ export function build(pos, grow, index) {
   g.computeVertexNormals()
   return g
 }
+// A closed skin over rings of points, or an open sheet. at(u, v) gives the points, grow(u, v) what the shaders know them by.
+export function grid(U, N, at, closed = true, grow = (u) => u) {
+  const pos = [], grown = [], index = [], M = closed ? N : N + 1
+  for (let i = 0; i <= U; i++) for (let j = 0; j < M; j++) {
+    pos.push(...at(i / U, j / N).toArray())
+    grown.push(grow(i / U, j / N))
+    if (i < U && (closed || j < N)) { const q = i * M + j, w = i * M + ((j + 1) % M); index.push(q, w, q + M, w, w + M, q + M) }
+  }
+  return build(pos, grown, index)
+}
 // A thin sheet with a face of its own on each side, for animals that only draw what looks at the lens.
 export const leaf = (pos, grow, index) => mergeGeometries([build(pos, grow, index), build(pos, grow, [...index].reverse())])
 // Pieces can only be merged when all of them have an index or none has. With one, the card works out each shared corner once.

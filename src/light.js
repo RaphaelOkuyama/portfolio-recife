@@ -347,11 +347,14 @@ export function createBloom(renderer, strong) {
     float deep = away(here.a) / 64.0, close = 0.01;
     if (uRich > 0.0) { deep = length(vDir) * far(ivec2(vUv * vec2(textureSize(uDepth, 0)))) / 64.0; close = 0.002; }
     vec3 sum = vec3(0.0);
-    for (int i = 0; i < 4; i++) {
-      vec3 s = texture2D(uThin, vUv + (vec2(i & 1, i >> 1) - 0.5) * uStep).rgb;
-      sum += vec3(s.r, s.b, 1.0) / (close + (deep < 0.0 ? 0.0 : abs(s.g - deep)));
+    // Where the sun does not come there is nothing to add.
+    if (uRich > 0.0 || uSunny * (1.0 - uMurk) * (1.0 - uInCave) > 0.0) {
+      for (int i = 0; i < 4; i++) {
+        vec3 s = textureLod(uThin, vUv + (vec2(i & 1, i >> 1) - 0.5) * uStep, 0.0).rgb;
+        sum += vec3(s.r, s.b, 1.0) / (close + (deep < 0.0 ? 0.0 : abs(s.g - deep)));
+      }
+      sum /= sum.z;
     }
-    sum /= sum.z;
     // Less light between things that stand close, as far as the haze lets it be seen. What glows does not mind.
     if (uRich > 0.0) here.rgb *= mix(vec3(1.0), vec3(0.30, 0.30, 0.52), sum.y * exp(-pow(deep * 64.0, 1.5) * 0.0172) * (1.0 - max(0.0, here.a * 2.0 - 1.0)));
     vec3 c = mix(here.rgb, sqrt(mix(uWater[2], vec3(1.0, 0.97, 0.85), 0.45)), sum.x) * (1.0 + paper() * 0.45);

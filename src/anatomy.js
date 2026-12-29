@@ -5,6 +5,8 @@ export const OUTLINE = [[0, 1.4], [0.3, 1.47], [0.75, 1.5], [1.2, 1.42], [1.57, 
 export const SCUTES = [[0, 1.1], [0, 0.55], [0, -0.04], [0, -0.63], [0, -1.18], [0.66, 0.86], [0.8, 0.24], [0.76, -0.42], [0.52, -1.03]]
 // The eye on the side of +x; the other one mirrors it.
 export const EYES = { turtle: [0.222, 0.27, 2.36], whale: [2.26, -0.62, 4.75], octopus: [0.41, 1.2, 0.36] }
+// The dragon: its left eye and how large it is, and the hinge of its jaw (y and z).
+export const STARE = [0.47, 0.67, 1.28, 0.25], HINGE = [-0.12, 0.72]
 // The pearl of the octopus, and how high the arm that holds it is above the floor.
 export const PEARL = [1.47, 1.62, 1.27], LIFT = 1.3
 // The bow of the ship: half its width at a height and a distance from the break, how it lies (turns around x, y and z) and the lantern that

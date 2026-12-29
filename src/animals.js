@@ -1,40 +1,20 @@
-// The turtle, the octopus, the ray and the whale, and everyone together.
-import { FrontSide, Group, MathUtils, Mesh, Vector3 } from 'three'
+// The turtle, the ray and the whale, and everyone together.
+import { Group, MathUtils, Mesh, Vector3, Vector4 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { EYES, LIFT, OUTLINE, PEARL, SCUTES } from './anatomy.js'
+import { EYES, OUTLINE, SCUTES } from './anatomy.js'
+import { carved, vec3 } from './carved.js'
 import { gouache, night, PART, PART_IN, shared, tones } from './gouache.js'
 import { createJellies } from './jellies.js'
 import { t } from './lang.js'
+import { createOctopus } from './octopus.js'
 import { crabs, createCurious, createResidents, createSchool, createShoal, MOST, shrimps } from './schools.js'
 import { clearing, ground } from './passage.js'
-import { BLANK } from './sculpt.js'
-import { ball, both, build, part, sweep, V } from './shapes.js'
+import { coarse } from './sculpt.js'
+import { both, build, part, sweep, V } from './shapes.js'
 import { angleDiff, ease } from './swim.js'
 import { DEN, floor, pathX, SURFACE, tour, WIDE } from './world.js'
 
 const { clamp, lerp, smoothstep } = MathUtils
-// A sculpture of tools/animals.js. The shader is compiled with the rest of the reef and the shape comes later, see arm().
-// vShade: how open to the water a point is, vMore: how open to the light from above.
-const carved = (name, { vertexHead = '', move = '', head = '', ...rest }) => Object.assign(new Mesh(BLANK, gouache({
-  side: FrontSide,
-  vertexHead: `attribute float aPart, aShade, aMore; varying float vRaw, vShade, vMore; varying vec3 vGaze; ${vertexHead}`,
-  // Part 4 is always the eyes, and they follow the visitor.
-  move: `vRaw = aPart; vShade = aShade; vMore = aMore; vGaze = aPart == 4.0 ? (inverse(modelMatrix) * vec4(uFish, 1.0)).xyz : vec3(0.0); ${move}`,
-  head: /* glsl */ `varying float vRaw, vShade, vMore; varying vec3 vGaze;
-    #define vPart floor(vRaw + 0.5)
-    // This point of an eyeball seen from where the eye looks: across, and up. at: its centre, rest: where it looks when left alone.
-    vec2 gaze(vec3 at, vec3 rest) {
-      vec3 d = normalize(vObj - at), to = normalize(vGaze - at);
-      rest = normalize(rest);
-      vec3 look = normalize(rest + to * 0.8 * smoothstep(-0.3, 0.4, dot(rest, to))), across = normalize(cross(vec3(0.0, 1.0, 0.0), look));
-      return vec2(dot(d, across), dot(d, cross(look, across))) + 9.0 * step(dot(d, look), 0.0);
-    }
-    // 1 where the lid covers the eye. up: how much this point of it looks up.
-    float blink(float up) { return edge(1.05 - 2.4 * smoothstep(0.992, 1.0, sin(uTime * 1.1)), up); }
-    ${head}`,
-  ...rest,
-})), { name, userData: { folds: true } })
-const vec3 = (v) => `vec3(${v.map((n) => n.toFixed(4))})`
 const pairs = (name, list) => `const vec2 ${name}[${list.length}] = vec2[${list.length}](${list.map((v) => `vec2(${v.map((n) => n.toFixed(4))})`)});`
 
 // What the turtle tells once its tour is over, whenever they meet again.
@@ -45,16 +25,23 @@ const TALES = [
   t('O navio guarda tesouros pequenos. Olhe no convés e na areia em volta.', 'The ship keeps small treasures. Look on the deck and in the sand around it.'),
   t('De noite este recife acende sozinho. Volte para ver.', 'At night this reef lights itself up. Come back to see it.'),
   t('A leste do navio mora uma ostra maior do que eu.', 'East of the ship lives an oyster bigger than me.'),
+  t('Estes cinco nasceram na areia. Um deles sempre pede carona.', 'These five hatched in the sand. One of them always asks for a ride.'),
 ]
 
-// Turtle: swims ahead along the route, waits for the visitor and says a line at each stop. Then it travels on its own.
-function createTurtle(say) {
+// A turtle, old or young. The young one has a large head on a short neck, wide flippers, and neither scars nor algae yet.
+function turtleOf(young) {
   const uBeat = { value: 0 }
   const mesh = carved('turtle', {
-    uniforms: { uBeat },
+    uniforms: { uBeat, uYoung: { value: young } },
     fixed: { uShell: tones('shell'), uSkin: tones('skin'), uBone: tones('sand'), uMoss: tones('moss') },
-    vertexHead: 'uniform float uBeat;',
+    vertexHead: 'uniform float uBeat, uYoung;',
     move: /* glsl */ `
+      if (uYoung > 0.0) {
+        float ahead = smoothstep(1.35, 1.95, p.z);
+        p = mix(p, vec3(0.0, 0.34, 1.86) + (p - vec3(0.0, 0.24, 2.2)) * 1.55, ahead);
+        p.xz *= 1.0 + 0.22 * aGrow;
+        if (aPart == 6.0) p = vec3(0.0);
+      }
       if (aPart == 6.0) p += aGrow * vec3(sin(uTime * 1.7 + p.x * 9.0) * 0.07, 0.0, sin(uTime * 1.3 + p.x * 5.0) * 0.05);
       else if (aGrow > 0.0) {
         if (p.z > -0.85) {
@@ -65,6 +52,7 @@ function createTurtle(say) {
       }
     `,
     head: /* glsl */ `
+      uniform float uYoung;
       ${pairs('OUTLINE', OUTLINE)} ${pairs('SCUTES', SCUTES)}
       float rimAt(float a) {
         for (int i = 0; i < 8; i++) if (a <= OUTLINE[i + 1].x) {
@@ -129,11 +117,13 @@ function createTurtle(say) {
         // Marks of its journeys.
         float mark = min(min(stroke(q, vec2(0.25, 0.55), vec2(0.72, 0.15)), stroke(q, vec2(0.4, 0.7), vec2(0.85, 0.32))),
           min(stroke(q, vec2(-0.5, -0.5), vec2(-0.2, -0.85)), abs(length(q - vec2(-0.45, 0.45)) - 0.15)));
-        mark += (noise(vObj * 14.0) - 0.5) * 0.03;
+        mark += (noise(vObj * 14.0) - 0.5) * 0.03 + uYoung;
         col = mix(uSkin[2], col, edge(0.022, mark));
         // Algae settle on the high middle and toward the back.
         float moss = edge(0.66, noise(vObj * 3.1 + 4.0) * 0.62 + noise(vObj * 11.0) * 0.26 + smoothstep(0.2, -1.6, q.y) * 0.2);
-        col = mix(col, threeTones(uMoss, light), moss * 0.85);
+        col = mix(col, threeTones(uMoss, light), moss * 0.85 * (1.0 - uYoung));
+        // A new shell is bright, with a pale hem.
+        col = mix(col, mix(col * 1.25, threeTones(uBone, light + 0.1), edge(0.93, rim + (wild - 0.5) * 0.08)), uYoung);
       } else if (vPart == 0.0) {
         // Pale plates two by two.
         vec2 q = vObj.xz;
@@ -178,11 +168,60 @@ function createTurtle(say) {
     `,
   })
   mesh.rotation.order = 'YXZ'
+  return { mesh, uBeat }
+}
+
+// Her five young ones swim behind her in a line, except the one who rides on her shell; they take turns. When she waits they gather around
+// her, look at whoever comes, and dart away from whoever comes too close.
+const LINE = [[0, 0.95, -0.35], [-1.5, 0.1, -3.5], [1.3, 0.5, -4.5], [-0.6, 0.9, -5.7], [1.5, 0, -6.8]], RING = [[0, 0.95, -0.35], [-3.3, 0.9, 0.9], [3.2, 1.5, 0.5], [-3.6, 0.3, -1.6], [3.7, 0.2, -1.4]]
+function createBrood(mother) {
+  const young = LINE.map((_, i) => ({ ...turtleOf(1), i, size: 0.24 + 0.012 * ((i * 3) % 5), vel: V(), yaw: 0, pitch: 0, roll: 0 }))
+  const to = V(), off = V(), slot = V()
+  let turn = 0, clock = 0, placed = false
+  for (const { mesh, size } of young) mesh.scale.setScalar(size)
+  return {
+    meshes: young.map((y) => y.mesh),
+    update(dt, swim, speed) {
+      const time = shared.uTime.value, wait = 1 - smoothstep(Math.abs(speed), 0.4, 1.8)
+      if ((clock += dt) > 16) { clock = 0; turn++ }
+      mother.updateMatrixWorld()
+      for (const y of young) {
+        const { mesh, vel, i } = y, { position: pos } = mesh, k = (i + turn) % LINE.length, rides = k === 0
+        // Where it belongs, a little off, for nobody keeps a perfect line.
+        slot.set(...LINE[k]).lerp(off.set(...RING[k]), wait)
+        if (!rides) slot.add(off.set(Math.sin(time * 0.7 + i * 2.1), Math.sin(time * 0.9 + i * 1.3) * 0.7, Math.sin(time * 0.5 + i * 3.7)).multiplyScalar(0.55))
+        to.copy(slot).applyMatrix4(mother.matrixWorld)
+        if (!placed) pos.copy(to)
+        const far = to.sub(pos).length(), pull = rides && far < 1.2 ? 9 : 2.4
+        off.copy(pos)
+        pos.addScaledVector(to, Math.min(1 - Math.exp(-pull * dt), (11 * dt) / (far + 0.001)))
+        const near = slot.copy(pos).sub(swim.pos).length()
+        if (near < 2.4) pos.addScaledVector(slot, ((2.4 - near) / (near + 0.01)) * (1 - Math.exp(-5 * dt)))
+        pos.y = Math.max(pos.y, floor(pos.x, pos.z) + 0.9)
+        if (dt > 0) vel.lerp(off.subVectors(pos, off).divideScalar(dt), ease(6, dt))
+        // It looks where it swims, or at the visitor while it has nowhere to go. The one on her shell lies as she does.
+        const pace = vel.length(), still = 1 - smoothstep(pace, 0.35, 1.1), stuck = rides && far < 1.2
+        slot.subVectors(swim.pos, pos).normalize().multiplyScalar(still * 1.2).add(vel)
+        const turned = stuck ? angleDiff(mother.rotation.y, y.yaw) : angleDiff(Math.atan2(slot.x, slot.z), y.yaw)
+        y.yaw += turned * ease(4, dt)
+        y.pitch = lerp(y.pitch, stuck ? -mother.rotation.x : Math.asin(clamp(slot.y / (slot.length() + 0.4), -0.7, 0.7)), ease(4, dt))
+        y.roll = lerp(y.roll, stuck ? mother.rotation.z : clamp(-turned * 0.9, -0.7, 0.7), ease(4, dt))
+        mesh.rotation.set(-y.pitch, y.yaw, y.roll)
+        y.uBeat.value += dt * (stuck ? 0.8 : 4 + Math.min(pace, 9) * 0.9)
+      }
+      placed = true
+    },
+  }
+}
+
+// Turtle: swims ahead along the route, waits for the visitor and says a line at each stop. Then it travels on its own.
+function createTurtle(say) {
+  const { mesh, uBeat } = turtleOf(0), brood = createBrood(mesh)
   let along = 8, speed = 0, yaw = 0, pitch = 0, next = 0, way = -1, tale = 0, quiet = 12
   const ahead = V(), to = V()
   tour.curve.getPointAt(along / tour.length, mesh.position)
   return {
-    mesh,
+    mesh, young: brood.meshes,
     done: () => next === tour.says.length,
     update(dt, swim) {
       const { along: at, off } = tour.nearest(swim.pos, along)
@@ -206,131 +245,12 @@ function createTurtle(say) {
       pitch = lerp(pitch, Math.asin(clamp(ahead.y, -0.6, 0.6)), ease(2, dt))
       mesh.rotation.set(-pitch, yaw, clamp(-turn * 0.4, -0.4, 0.4))
       uBeat.value += dt * (1.5 + Math.abs(speed) * 0.42)
+      brood.update(dt, swim, speed)
       const line = tour.says[next]
       if (line && along >= line.along - 2 && to.copy(swim.pos).distanceTo(mesh.position) < 17) {
         say(line.text)
         next++
       }
-    },
-  }
-}
-
-// Octopus: hides in moss tones with its skin raised in lumps, then smooths, changes colour and lifts a pearl when the visitor comes close.
-function createOctopus() {
-  const face = Math.atan2(pathX(DEN.z) - DEN.x, 0.001)
-  // How high the rock is here, in the space of the octopus.
-  const ground = (x, z) => floor(DEN.x + Math.cos(face) * x + Math.sin(face) * z, DEN.z - Math.sin(face) * x + Math.cos(face) * z) - DEN.y
-  const COATS = ['coral', 'lagoon', 'wine', 'peach', 'anemone'].map((n) => tones(n).value)
-  const HIDE = tones('moss').value
-  const u = { uFrom: { value: HIDE }, uTo: { value: HIDE }, uWave: { value: 2 }, uLift: { value: 0 }, uRough: { value: 1 } }
-  const mesh = carved('octopus', {
-    uniforms: u,
-    fixed: { uRock: tones('rock'), uPale: tones('peach') },
-    vertexHead: 'uniform float uLift, uRough;',
-    move: /* glsl */ `
-      bool lifted = aPart == 2.0 || aPart == 5.0;
-      if (aPart == 0.0 || aPart == 2.0) {
-        // Raised skin, and the slow breath of the sack.
-        vec3 q = p * 9.0;
-        p += n * (uRough * 0.075 * smoothstep(0.05, 0.6, abs(sin(q.x + sin(q.z)) * sin(q.y * 1.1 + 1.0) * sin(q.z + 2.0))) * (1.0 - 0.7 * aGrow)
-          + (lifted ? 0.0 : 0.045 * sin(uTime * 1.6) * smoothstep(1.0, 1.6, p.y)));
-      }
-      if (lifted) p.y -= (1.0 - uLift) * ${LIFT.toFixed(2)} * smoothstep(0.05, 0.6, aGrow);
-      float loose = aGrow * aGrow * (lifted ? 1.0 - uLift * 0.8 : 1.0);
-      p.x += sin(uTime * 1.1 + position.z * 1.9 + aGrow * 5.0) * loose * 0.12;
-      p.y += max(0.0, sin(uTime * 0.8 + position.x * 1.3 + aGrow * 6.0)) * loose * 0.18;
-      p.z += cos(uTime * 0.9 + position.x * 1.7 + aGrow * 4.0) * loose * 0.12;
-    `,
-    head: 'uniform vec3 uFrom[3], uTo[3]; uniform float uWave, uRough;',
-    paint: /* glsl */ `
-      float near = smoothstep(24.0, 9.0, distance(cameraPosition, vWorld)), grain = noise(vObj * 10.0) - 0.5, side = sign(vObj.x);
-      light += (noise(vObj * 4.0) - 0.5) * 0.24 - 0.06 + web * 0.16 - (1.0 - vShade) * 0.3 + uRough * grain * 0.45;
-      // Colour cells open one by one as the wave travels out from the head.
-      vec3 g = vObj * 5.0;
-      float cell = length(fract(g) - 0.5), reach = uWave * 4.2 - distance(vObj, vec3(0.0, 1.2, 0.0));
-      float on = edge(cell, reach * 1.1 + (hash(floor(g)) - 0.5) * 0.5);
-      if (vPart == 4.0) {
-        // Gold, with a bar for a pupil.
-        vec2 e = gaze(${vec3(EYES.octopus)} * vec3(side, 1.0, 1.0), vec3(side * 0.75, 0.1, 1.0));
-        float bar = length(max(abs(e) - vec2(0.42, 0.03), 0.0)), r = length(e);
-        col = mix(vec3(1.0, 0.80, 0.36), vec3(0.78, 0.40, 0.14), edge(0.5, r * 0.75 + noise(vec3(e * 11.0, 2.0)) * 0.4)) * (0.55 + 0.45 * vShade);
-        col = mix(vec3(0.012, 0.006, 0.035), col, edge(0.12, bar));
-        col = mix(col, vec3(0.05, 0.02, 0.05), edge(0.86, r));
-        col = mix(col, vec3(1.0), edge(0.93, dot(N, normalize(uSun + normalize(cameraPosition - vWorld)))));
-        col = mix(col, mix(uFrom[1], uTo[1], on) * (0.45 + 0.55 * light), blink(N.y));
-      } else {
-        vec3 hidden = mix(threeTones(uFrom, light), threeTones(uRock, light), edge(0.55, noise(vObj * 2.3 + 3.0)) * uRough);
-        col = mix(hidden, threeTones(uTo, light), on);
-        vec3 pale = mix(mix(uFrom[2], uTo[2], on), uPale[2], 0.45) * (0.45 + 0.6 * light);
-        if (vPart == 3.0 || vPart == 5.0) col = mix(pale, mix(uFrom[0], uTo[0], on) * 0.9, edge(0.72, vMore));
-        else {
-          // Freckles that swell and shrink, dark ones where the skin is lit, pale ones in the shade.
-          float freckle = edge(0.60 + 0.04 * sin(uTime * 1.3 + vObj.y * 4.0), noise(vObj * 7.0));
-          col = mix(col, light > 0.7 ? mix(uFrom[1], uTo[1], on) : mix(uFrom[2], uTo[2], on) * 0.9, freckle * 0.75);
-          vec3 c = vObj * 17.0;
-          float speck = 1.0 - edge(0.12 + 0.2 * hash(floor(c)), length(fract(c) - 0.5));
-          col = mix(col, mix(uFrom[0], uTo[0], on), speck * near * 0.4);
-          // Pale skin under the arms, wrinkles while it hides, and a dark line from each eye.
-          col = mix(col, pale, smoothstep(-0.25, -0.8, N.y) * 0.7);
-          col *= 1.0 - near * 0.34 * uRough * (1.0 - edge(0.04, abs(noise(vObj * vec3(6.0, 13.0, 6.0)) - 0.5)));
-          vec3 at = vec3(abs(vObj.x), vObj.yz) - ${vec3(EYES.octopus)};
-          col *= 1.0 - 0.45 * (1.0 - edge(0.02, abs(at.y - at.z * 0.5) - 0.025)) * step(0.2, length(at)) * step(length(at), 0.62) * step(at.z, 0.05);
-          glow = alive(vec3(0.2, 0.65, 1.0), vWorld) * freckle * 0.6;
-        }
-        // The front of the wave shines for a moment.
-        float front = (1.0 - smoothstep(0.0, 0.4, abs(reach))) * step(uWave, 1.2);
-        col += uTo[2] * front * 0.3;
-        glow += uTo[1] * front * 0.35;
-      }
-      col *= mix(vec3(0.46, 0.44, 0.62), vec3(1.0), smoothstep(0.0, 0.7, vShade));
-    `,
-  })
-  mesh.position.copy(DEN)
-  mesh.rotation.y = face
-  const pearl = new Mesh(ball(0.27, 0, 0, 0), gouache({
-    side: FrontSide, fixed: { uTone: tones('foam') },
-    paint: /* glsl */ `
-      // Mother of pearl: a sheen that runs through the rainbow as it turns away.
-      vec3 eye = normalize(cameraPosition - vWorld);
-      float turned = 1.0 - abs(dot(N, eye));
-      col = threeTones(uTone, light * 0.82 + 0.05) * (0.86 + 0.14 * cos(vec3(0.3, 2.2, 4.0) + turned * 4.5 + light * 2.0));
-      col = mix(col, vec3(1.0), edge(0.93, dot(N, normalize(uSun + eye))));
-      glow = uPlankton * (0.10 + 0.10 * sin(uTime * 2.0)) * (0.3 + turned);
-    `,
-  }))
-  pearl.position.set(...PEARL).setY(PEARL[1] + ground(PEARL[0], PEARL[2])).applyAxisAngle(new Vector3(0, 1, 0), face).add(DEN)
-  let coat = -1, clock = 0, awake = false
-  return {
-    mesh, pearl,
-    // It was sculpted on a flat floor, and here it settles over the rock.
-    arm(g) {
-      const { position: p, normal: n, aPart: part } = g.attributes, m = V(), e = 0.05
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i), id = part.getX(i), low = id === 2 || id === 5 ? 1 : 1 - smoothstep(y, 0.5, 1.2)
-        if (!low) continue
-        m.fromBufferAttribute(n, i)
-        m.x -= (low * m.y * (ground(x + e, z) - ground(x - e, z))) / (2 * e)
-        m.z -= (low * m.y * (ground(x, z + e) - ground(x, z - e))) / (2 * e)
-        n.setXYZ(i, ...m.normalize())
-        p.setY(i, y + low * ground(x, z))
-      }
-      mesh.geometry = g
-    },
-    update(dt, swim) {
-      const d = swim.pos.distanceTo(DEN)
-      clock += dt
-      u.uWave.value += dt * 0.75
-      const wake = d < (awake ? 12 : 9)
-      if (wake !== awake || (awake && clock > 4.5)) {
-        awake = wake
-        clock = 0
-        u.uFrom.value = u.uTo.value
-        u.uTo.value = awake ? COATS[(coat = (coat + 1) % COATS.length)] : HIDE
-        u.uWave.value = 0
-      }
-      u.uLift.value += (awake - u.uLift.value) * ease(2.2, dt)
-      u.uRough.value += (!awake - u.uRough.value) * ease(1.4, dt)
-      pearl.scale.setScalar(Math.max(0.001, smoothstep(u.uLift.value, 0.55, 0.98)))
     },
   }
 }
@@ -391,15 +311,23 @@ function createRay() {
   mesh.name = 'ray'
   mesh.visible = false
   const SPEED = 6.5, HALF = 62
-  let wait = 14, travelled = 0
+  let wait = 14, travelled = 0, way = null
   const from = V(), dir = V()
   return {
     mesh,
     pass() { wait = 0 },
+    // It stays away for these seconds, then it comes and heads this way.
+    expect(seconds, yaw) {
+      wait = seconds
+      way = yaw
+      mesh.visible = false
+      shared.uRay.value.set(0, 999, 0, 0)
+    },
     update(dt, swim) {
       if (!mesh.visible) {
         if ((wait -= dt) > 0) return
-        const a = (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 1.1
+        const a = way ?? (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 1.1
+        way = null
         dir.set(Math.sin(a), 0, Math.cos(a))
         from.copy(swim.pos).addScaledVector(dir, -HALF)
         from.y = Math.min(swim.pos.y + 6.5, SURFACE - 3)
@@ -432,15 +360,23 @@ function createRay() {
 }
 
 // Whale: a humpback that crosses ahead of the visitor once in a while.
-function createWhale() {
-  const uBeat = { value: 0 }
+// uPose: how hard she beats, how far her back bends upward, how high she holds her fins, and how far they wave.
+function whaleOf(young) {
+  const uBeat = { value: 0 }, uPose = { value: new Vector4(1, 0, 0, 1) }
   const mesh = carved('whale', {
-    uniforms: { uBeat },
+    uniforms: { uBeat, uPose, uYoung: { value: young } },
     fixed: { uTop: tones('whale'), uBelly: tones('foam'), uBone: tones('sand') },
-    vertexHead: 'uniform float uBeat;',
+    vertexHead: 'uniform float uBeat, uYoung; uniform vec4 uPose;',
+    head: 'uniform float uYoung;',
     move: /* glsl */ `
+      // A calf is all head, and nothing has settled on it yet.
+      if (uYoung > 0.0) {
+        if (aPart == 5.0) p = vec3(0.0, 0.0, 2.0);
+        p.xy *= 1.0 + 0.16 * smoothstep(-6.0, 5.0, p.z) * (1.0 - aGrow);
+        p.z *= p.z < 0.0 ? 0.86 : 0.96;
+      }
       float s = max(0.0, 5.0 - p.z);
-      p.y += sin(uBeat - s * 0.13) * s * s * 0.0068 + aGrow * aGrow * sin(uBeat * 0.5) * 1.5;
+      p.y += sin(uBeat - s * 0.13) * s * s * 0.0068 * uPose.x + uPose.y * p.z * p.z * 0.01 + aGrow * aGrow * (sin(uBeat * 0.5) * 1.5 * uPose.w + uPose.z);
       p.z += aGrow * aGrow * cos(uBeat * 0.5) * 0.7;
     `,
     paint: /* glsl */ `
@@ -448,6 +384,7 @@ function createWhale() {
       float near = smoothstep(44.0, 14.0, distance(cameraPosition, vWorld)), side = sign(vObj.x), wild = noise(vObj * 0.9) - 0.5, fine = noise(vObj * 3.1) - 0.5;
       light += (noise(vObj * vec3(0.7, 1.4, 0.5)) - 0.5) * 0.16 + web * 0.14 - (1.0 - vShade) * 0.3;
       vec3 dark = threeTones(uTop, light * 0.94), pale = threeTones(uBelly, light * 0.8 + 0.2) * vec3(0.94, 0.98, 1.0);
+      dark = mix(dark, mix(dark, uTop[2] * (0.55 + 0.5 * light), 0.5), uYoung);
       // How white the skin is here: the throat, the underside of the fins, and splashes where both meet.
       float white = 0.0;
       if (vPart == 1.0) white = 1.0 - edge(-1.15, vObj.y + wild * 1.5 + fine * 0.35);
@@ -463,6 +400,7 @@ function createWhale() {
       }
       if (vPart < 4.0) {
         // Old scratches along the body and rings left by barnacles.
+        near *= 1.0 - uYoung;
         float line = abs(noise(vec3(vObj.y * 1.7 + vObj.x, vObj.z * 0.22, 4.0)) - 0.5);
         col = mix(col, mix(uTop[2], uBelly[1], 0.5) * (0.4 + 0.6 * light), (1.0 - edge(0.007, line)) * step(0.55, noise(vObj * 0.5 + 9.0)) * 0.55 * near);
         vec3 g = vObj * 1.15, id = floor(g);
@@ -490,20 +428,87 @@ function createWhale() {
   })
   mesh.frustumCulled = false
   mesh.visible = false
-  const from = V(), dir = V()
-  let wait = 50 + Math.random() * 40, travelled = 0, toward = null, height = 0
+  return { mesh, uBeat, uPose }
+}
+
+// Her calf swims where calves do, beside her and a little higher, over her back and to the other side, and rolls over for the fun of it.
+// It swims at most so fast: when she races off it stays behind.
+function createCalf(mother) {
+  const { mesh, uBeat, uPose } = whaleOf(1), to = V(), was = V(), way = V()
+  mesh.name = 'calf'
+  mesh.scale.setScalar(0.42)
+  mesh.rotation.order = 'YXZ'
+  let time = 0, side = 1, yaw = 0, pitch = 0, roll = 0
+  const place = () => {
+    const a = 0.72 + 0.62 * Math.sin(time * 0.21)
+    return to.set(side * Math.cos(a) * 7.6, 0.6 + Math.sin(a) * 6.1, 1.2 + 2.8 * Math.sin(time * 0.33 + 1)).applyMatrix4(mother.matrixWorld)
+  }
   return {
     mesh,
+    // At her side at once. s: which one, seen from her. early: seconds until it begins to rise over her back.
+    join(s, early = 0) {
+      side = s
+      time = -early
+      mother.updateMatrixWorld()
+      mesh.position.copy(place())
+      yaw = Math.atan2(mother.matrixWorld.elements[8], mother.matrixWorld.elements[10])
+      pitch = roll = 0
+      mesh.visible = true
+    },
+    update(dt) {
+      if (!mesh.visible) return
+      time += dt
+      mother.updateMatrixWorld()
+      const { position: pos } = mesh, far = place().sub(pos).length()
+      was.copy(pos)
+      pos.addScaledVector(to, Math.min(1 - Math.exp(-1.6 * dt), (9 * dt) / (far + 0.001)))
+      if (dt > 0) way.lerp(was.subVectors(pos, was).divideScalar(dt), ease(3, dt))
+      if (far > 70) mesh.visible = false
+      const pace = way.length(), turned = angleDiff(Math.atan2(way.x, way.z), yaw)
+      yaw += turned * ease(2, dt)
+      pitch = lerp(pitch, Math.asin(clamp(way.y / (pace + 0.5), -0.7, 0.7)), ease(2, dt))
+      // Once in a while, all the way round.
+      const rolls = smoothstep(((time + 17) % 17) - 9, 0, 3.4) * Math.PI * 2
+      roll = lerp(roll, clamp(-turned, -0.5, 0.5) + 0.22 * Math.sin(time * 0.5), ease(2, dt))
+      mesh.rotation.set(-pitch, yaw, roll + rolls * side)
+      uBeat.value += dt * (1.3 + pace * 0.16)
+      uPose.value.set(1.15, 0.1 * Math.sin(time * 0.4), 0.6 * Math.sin(time * 0.37), 1.2)
+    },
+  }
+}
+
+function createWhale() {
+  const { mesh, uBeat, uPose } = whaleOf(0), calf = createCalf(mesh), from = V(), dir = V()
+  let wait = 50 + Math.random() * 40, travelled = 0, toward = null, height = 0, held = false
+  return {
+    mesh, uBeat, uPose, calf,
     pass() { wait = 0 },
+    // Somebody else moves her until she is let go, see ride.js.
+    hold() { held = mesh.visible = true },
+    free() {
+      held = mesh.visible = calf.mesh.visible = false
+      toward = null
+      wait = 180 + Math.random() * 120
+      uPose.value.set(1, 0, 0, 1)
+      mesh.rotation.set(0, 0, 0)
+    },
+    // Whether whoever is here could climb on her back.
+    beside(p) {
+      if (held || !mesh.visible) return false
+      const { x, z } = dir, a = p.x - mesh.position.x, b = p.z - mesh.position.z, along = clamp(a * x + b * z, -12, 9)
+      return Math.hypot(a - along * x, p.y - mesh.position.y, b - along * z) < 9
+    },
     // The same from nearer, a little over this point, for whoever looks that way. One that is already close just goes on.
     salute(at, yaw) {
       if (mesh.visible && mesh.position.distanceTo(at) < 60) return
-      mesh.visible = false
+      mesh.visible = calf.mesh.visible = false
       wait = 0
       toward = yaw
       height = at.y + 5
     },
     update(dt, swim) {
+      calf.update(dt)
+      if (held) return
       if (!mesh.visible) {
         if ((wait -= dt) > 0) return
         // Cross in front of where the visitor is heading, far enough to be seen whole.
@@ -520,22 +525,30 @@ function createWhale() {
         mesh.rotation.y = Math.atan2(dir.x, dir.z)
         mesh.visible = true
         travelled = toward === null ? 0 : 20
+        // The calf keeps to the side that whoever watches sees.
+        mesh.position.copy(from).addScaledVector(dir, travelled)
+        calf.join((swim.pos.x - from.x) * dir.z - (swim.pos.z - from.z) * dir.x > 0 ? 1 : -1)
       }
       travelled += dt * (toward === null ? 4.2 : 5.5)
       uBeat.value += dt * 0.9
       mesh.position.copy(from).addScaledVector(dir, travelled)
       if (travelled > 150) {
-        mesh.visible = false
+        mesh.visible = calf.mesh.visible = false
         toward = null
-        wait = 180 + Math.random() * 120
+        // Not long: whoever wants a ride has to meet her.
+        wait = 75 + Math.random() * 45
       }
     },
   }
 }
 
+// Which way the octopus looks from its rock, and how high that rock is around it, in its own space.
+const lair = Math.atan2(pathX(DEN.z) - DEN.x, 0.001)
+const hollow = (x, z) => floor(DEN.x + Math.cos(lair) * x + Math.sin(lair) * z, DEN.z - Math.sin(lair) * x + Math.cos(lair) * z) - DEN.y
+
 export function createAnimals(say, touched) {
   const group = new Group()
-  const turtle = createTurtle(say), octopus = createOctopus(), jelly = createJellies(25), ray = createRay(), whale = createWhale()
+  const turtle = createTurtle(say), octopus = createOctopus({ den: DEN, face: lair, ground: hollow }), jelly = createJellies(25), ray = createRay(), whale = createWhale()
   const curious = createCurious(7), shoal = createShoal(700)
   const loop = (cx, cz, rx, rz, speed, lift) => (t) => {
     const a = t * speed, x = cx + Math.cos(a) * rx, z = cz + Math.sin(a) * rz
@@ -545,7 +558,7 @@ export function createAnimals(say, touched) {
     createSchool({ count: 150, body: 'jelly', tip: 'lagoon', spread: 3.4, size: 0.85, side: 7, route: loop(2 * WIDE, 34 * WIDE, 15 * WIDE, 20 * WIDE, 0.1, 5.5) }),
     createSchool({ count: 60, body: 'coral', tip: 'foam', spread: 2.3, size: 0.62, side: -5.5, route: loop(-8 * WIDE, 66 * WIDE, 14 * WIDE, 14 * WIDE, -0.115, 4.5) }),
   ]
-  group.add(turtle.mesh, octopus.mesh, octopus.pearl, ...jelly.meshes, ray.mesh, whale.mesh, ...createResidents(385), ...crabs(), ...shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
+  group.add(turtle.mesh, ...turtle.young, octopus.mesh, octopus.pearl, ...jelly.meshes, ray.mesh, whale.mesh, whale.calf.mesh, ...createResidents(385), ...crabs(), ...shrimps(), curious.mesh, shoal.mesh, ...schools.map((s) => s.mesh))
   const stage = new Vector3()
   let gathered = false
   const raise = (swim) => stage.copy(swim.pos).setY(Math.min(SURFACE - 5.6, Math.max(swim.pos.y, clearing(swim.pos.x, swim.pos.z))))
@@ -554,7 +567,9 @@ export function createAnimals(say, touched) {
     // The sculptures weigh more than the rest and arrive after it, see src/sculpt.js.
     arm(sculpt) {
       turtle.mesh.geometry = sculpt.turtle
-      whale.mesh.geometry = sculpt.whale
+      const small = coarse(sculpt.turtle, 0.13)
+      for (const mesh of turtle.young) mesh.geometry = small
+      whale.mesh.geometry = whale.calf.mesh.geometry = sculpt.whale
       octopus.arm(sculpt.octopus)
     },
     // The farewell, in open water over whatever stands around: the schools close a ring there, the sea carries the visitor up into it, until

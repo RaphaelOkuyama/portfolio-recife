@@ -64,23 +64,27 @@ export function createSound() {
     source.connect(filter).connect(g).connect(master)
     source.start(t, Math.random() * 2, seconds)
   }
+  // A small glassy note.
+  function note(from, to, seconds, loud) {
+    if (!on) return
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime
+    o.frequency.setValueAtTime(from, t)
+    o.frequency.exponentialRampToValueAtTime(to, t + seconds * 0.9)
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(loud, t + 0.05)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + seconds)
+    o.connect(g).connect(master)
+    o.start(t)
+    o.stop(t + seconds + 0.05)
+  }
   return {
     splash: (loud = 2.2) => rumble(2600, 500, 0.9, loud),
     // Something huge moves, a mouth shuts, a trident strikes the ground.
     deep: (long = 3) => rumble(60, 38, long, 3),
-    // A small glassy note each time the lure lights up.
-    lure() {
-      if (!on) return
-      const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime
-      o.frequency.setValueAtTime(740, t)
-      o.frequency.exponentialRampToValueAtTime(622, t + 0.7)
-      g.gain.setValueAtTime(0.0001, t)
-      g.gain.exponentialRampToValueAtTime(0.07, t + 0.05)
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8)
-      o.connect(g).connect(master)
-      o.start(t)
-      o.stop(t + 0.85)
-    },
+    // Each time the lure lights up.
+    lure: () => note(740, 622, 0.8, 0.07),
+    // A pearl lets go of its coral.
+    chime: (pitch) => note(pitch, pitch * 1.01, 1.8, 0.035),
     gulp: () => rumble(700, 60, 0.8, 3),
     bite: () => rumble(1900, 260, 0.16, 2.4),
     // A full belly turns over, with a hiccup halfway.
@@ -110,6 +114,11 @@ export function createSound() {
       for (const source of [o, flutter]) { source.start(t); source.stop(t + long) }
     },
     blow() { rumble(420, 40, 2.6, 3.4); rumble(1800, 200, 1.6, 1.4, 0.05) },
+    // The volcano bursts, and one of its rocks comes down.
+    erupt(loud) { rumble(900, 34, 5, 3.6 * loud); rumble(110, 30, 6.5, 3.2 * loud, 0.1); rumble(2400, 300, 1.1, 1.6 * loud) },
+    thud: (loud) => rumble(240, 45, 0.7, 2.6 * loud),
+    // A sperm whale looks for something with its ears.
+    click: () => rumble(5200, 1800, 0.045, 1.5),
     thunder: () => rumble(160, 45, 3.5, 2.6, 1.1),
     // The whale: three long, sliding notes, far away.
     song() {

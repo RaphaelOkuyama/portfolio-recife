@@ -10,7 +10,8 @@ Portfólio de Raphael Okuyama, desenvolvedor full-stack. O visitante é Aka, um 
 - Three.js e JavaScript, sem framework e sem biblioteca de física.
 - A qualidade se ajusta sozinha à velocidade do aparelho, e "reduzir movimento" é respeitado.
 - Relevo do chão, grama, luz dentro da água e brilho noturno são calculados pela placa de vídeo.
-- Quem não quer nadar lê tudo em [Ver projetos](https://portfolio-recife.vercel.app/projetos/), uma página que abre mesmo sem 3D e sem JavaScript.
+- Seis espetáculos, cada um acordado de um jeito: espiar dentro do vulcão (erupção), encostar nos tentáculos que saem da areia (cachalote contra lula gigante), chegar perto da baleia e apertar E (carona nas costas dela), encostar na pérola do jardim (a noite em que os corais desovam), ficar parado perto do leque vermelho (nascem cavalos-marinhos) e saltar da água como carpa (ela vira dragão).
+- Quem não quer nadar lê tudo em [Ver projetos](https://portfolio-recife.vercel.app/projetos/): rolar a página desce da superfície ao fundo do mar, e cada projeto tem sua peça do recife. Ela abre mesmo sem 3D e sem JavaScript.
 
 ## Rodar
 

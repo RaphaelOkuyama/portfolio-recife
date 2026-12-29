@@ -147,6 +147,12 @@ export function plant(mesh, whole, rest) {
   plants.push({ mesh, all, balls, ...rest })
 }
 
+// All of one kind: their full shape and where each of them stands.
+export const standing = (name) => {
+  const { mesh, all } = plants.find((p) => p.mesh.name === name)
+  return { shape: mesh.userData.shapes?.[0] ?? mesh.geometry, all }
+}
+
 // more: a lighter crowd and where it takes over, or the size of the largest of them, for those whose shape will be folded.
 export const thin = (mesh, radius, reach, light = true, more) =>
   plant(mesh, new Sphere(new Vector3(), radius), { reach, light, kept: mesh.geometry.attributes.aPath?.array.slice(), ...more })

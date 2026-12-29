@@ -1,0 +1,62 @@
+/* The page with every project as a dive: from the light under the surface to the dark at the bottom. The words lie on cards to one side and
+   the piece of the reef of each project floats on the other, see descent.js. This water is here from the start and the living one comes in
+   over it. Whoever asks for less motion, has no scripts or no graphics card gets the plain page of style.css. */
+@media print { .dive canvas { display: none; } }
+@media screen and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  body.dive {
+    --round: 2rem 1.6rem 2.3rem 1.5rem;
+    isolation: isolate;
+    background: linear-gradient(#45BDB0, #167A86 60rem, #0E5C74 35%, #0B4262 52%, #072B4C 70%, #051A36 86%, #030F22);
+
+    /* As tall as the screen of a phone with its bars away, so nothing changes size while they come and go. */
+    & canvas { position: fixed; z-index: -1; left: 0; top: 0; width: 100%; height: 100vh; height: 100lvh; opacity: 0; transition: opacity 1.2s; }
+    &.alive canvas { opacity: 1; }
+
+    & main > dialog { width: auto; margin: 0; background: none; animation: none; }
+    & .everything { padding-bottom: 0; }
+    /* Whoever jumps to a card finds its title under the button of the corner, not behind it. */
+    & .everything :is(section, article) { scroll-margin-top: 4.75rem; }
+    & .everything .contacts { scroll-margin-top: 0; }
+
+    & .banner { height: auto; margin: 0; padding-top: clamp(4rem, 17svh, 11rem); overflow: visible; background: none; }
+    & .banner::after, & .banner img { display: none; }
+    & .banner h1 { position: static; font-size: clamp(2.9rem, 8.5vw, 7rem); line-height: .95; white-space: normal; text-shadow: 0 0 .45em rgb(11 42 69 / .6), 0 0 .12em rgb(11 42 69 / .45); }
+    & .lead { width: fit-content; max-width: 40rem; margin-top: 1.5rem; padding: .7rem 1.2rem .8rem; color: var(--foam); background: var(--ink); border-radius: 1.2rem 1rem 1.4rem .9rem; }
+    & nav .quiet { background: var(--foam); }
+    & nav .quiet:hover { background: #fff; }
+
+    & :is(.project, #habilidades, #sobre) { width: 62%; background: var(--foam); border-radius: var(--round); }
+    & .project { margin-top: 24svh; padding: 1.5rem; gap: 1.2rem 1.8rem; }
+    & .project:first-child { margin-top: 32svh; }
+    & :is(.project:nth-child(even), #sobre) { margin-left: auto; }
+    & .words { padding: .6rem .6rem 1rem 0; }
+    & :is(#habilidades, #sobre) { margin-top: 34svh; padding: 2.4rem 2.6rem 2.8rem; }
+    /* No card down here: only a darker stretch of water behind the words. */
+    & .contacts { position: relative; width: 62%; min-height: 100svh; margin-top: 0; padding-block: 40svh 14svh; color: var(--foam); }
+    & .contacts::before { content: ''; position: absolute; z-index: -1; inset: 24svh auto 0 -13rem; width: 48rem; background: radial-gradient(closest-side, rgb(4 16 36 / .82), rgb(4 16 36 / .7) 45%, transparent); }
+    & .contacts a:not(.main) { color: #8FE0CF; }
+  }
+  @media (max-width: 75rem) {
+    body.dive {
+      & :is(.project, #habilidades, #sobre, .contacts) { width: 60%; }
+      & .project { grid-template: none / minmax(0, 1fr); }
+      & .words { grid-area: auto; padding: .6rem .6rem 0; }
+      /* It would lie on the words. */
+      & .close { position: static; }
+    }
+  }
+  /* One column: the cards take the whole width, with open water over each one for its piece. */
+  @media (max-width: 52rem) {
+    body.dive {
+      & main > dialog { display: block; overflow: visible; }
+      & .body { overflow: visible; }
+      & :is(.project, #habilidades, #sobre, .contacts) { width: auto; }
+      & :is(.project, .project:first-child) { margin-top: 58svh; padding: .8rem; }
+      & .words { padding: .9rem .8rem .4rem; }
+      & :is(#habilidades, #sobre) { padding: 1.6rem 1.4rem 2rem; }
+      /* The words over the chest instead of beside it. */
+      & .contacts { padding-block: 8svh 52svh; }
+      & .contacts::before { inset: 0 calc(-1 * var(--side)) 46svh; width: auto; background: linear-gradient(transparent, rgb(4 16 36 / .78) 14%, rgb(4 16 36 / .78) 72%, transparent); }
+    }
+  }
+}

@@ -53,7 +53,7 @@ export const mounds = (() => {
 
 // Rocks near the rim and by the entrance: x, z, radius, height. A list of its own, so nobody's home among the others moves.
 export const outer = [
-  [-18, -30, 5.5, 3], [8, -34, 5, 2.4], [30, -20, 5.5, 3.2], [-54, 26, 5.5, 3], [-62, 42, 6, 3.6], [-66, 64, 6.5, 4], [-69, 86, 6.5, 3.4],
+  [-18, -30, 5.5, 3], [30, -20, 5.5, 3.2], [-54, 26, 5.5, 3], [-62, 42, 6, 3.6], [-66, 64, 6.5, 4], [-69, 86, 6.5, 3.4],
   [-34, 150, 6, 3.4], [-58, 154, 6, 3], [66, 92, 6.5, 3.8], [64, 118, 6.5, 3.4], [46, 132, 6, 3.6], [66, 140, 5.5, 3],
 ].map(([x, z, r, h]) => ({ x, z, r, h }))
 // The rocks that reach each square of the floor: animals ask for the floor hundreds of times per frame.
@@ -76,7 +76,14 @@ export function rockiness(x, z) {
   return Math.max(k, smoothstep(edge(x, z), 0.95, 1.1))
 }
 
-export function floor(x, z) {
+// The thickest of the coral garden, where they spawn, see spawning.js.
+export const GARDEN = { x: -5, z: 36 }
+// The volcano that sleeps behind the entrance, at the end of the bay where nothing else was built: its middle, how wide its foot and its mouth are, how high it is and how deep its foot lies. What
+// happens when it wakes up is in volcano.js.
+export const VOLCANO = { x: 0, z: -22, wide: 12, rim: 2.4, high: 13, foot: 0 }
+
+// The floor without the volcano that stands on it.
+export function bottom(x, z) {
   let y = depth(z) + Math.sin(x * 0.07) * 1.1 + Math.cos(z * 0.06 + x * 0.03) * 1.2 + Math.sin(x * 0.21 + z * 0.17) * 0.3
   for (const m of hills(x, z)) {
     const dx = x - m.x, dz = z - m.z, d = (dx * dx + dz * dz) / (m.r * m.r)
@@ -88,6 +95,13 @@ export function floor(x, z) {
   if (out > 1.05) y -= 118 * smoothstep(out + 0.02 * Math.sin(x * 0.4 + z * 0.55), 1.07, 1.14)
   y = lerp(SHIP.y, y, smoothstep(Math.hypot(x - SHIP.x, z - SHIP.z), 14, 26))
   return lerp(CAVE_FLOOR, y, smoothstep(caveDistance(x, z), 9, 18))
+}
+// On the lowest ground around it, so that nothing of its foot hangs in the air.
+VOLCANO.foot = Math.min(...Array.from({ length: 24 }, (_, i) => bottom(VOLCANO.x + Math.sin(i / 24 * Math.PI * 2) * VOLCANO.wide, VOLCANO.z + Math.cos(i / 24 * Math.PI * 2) * VOLCANO.wide))) - 0.2
+export function floor(x, z) {
+  const y = bottom(x, z), { wide, rim } = VOLCANO, d = Math.hypot(x - VOLCANO.x, z - VOLCANO.z)
+  // As high as its ridges, not its gullies.
+  return d < wide ? Math.max(y, VOLCANO.foot + VOLCANO.high * Math.min(1, (wide - d) / (wide - rim)) ** (1 / 0.52) + 0.7 * Math.min(1, (wide - d) / 2)) : y
 }
 
 // Which way is up for something that lies on the ground there and reaches r to every side.
@@ -199,19 +213,22 @@ export function boundary(p, out) {
 // The push above only catches what leaps over it.
 export const LIMIT = 1.25, ABYSS = -42
 
-// What lies in the deep, past the ship. A temple, chimneys (x, z, height, width) and the bones of a whale.
+// What lies in the deep, past the ship. A temple, the bones of a whale, and warm water, which comes out of chimneys (x, z, height, width)
+// in two places, five to each. So it does around the foot of the volcano, on the side one arrives from.
 export const TEMPLE = [39, 199], BONES = [-14, 170]
 // The temple looks at the way down. Two lamps stand before its steps and two by the throne, in its own frame; y = 0 is the sand.
 export const templeFrame = new Matrix4().makeRotationY(Math.atan2(-1, 0.05)).setPosition(TEMPLE[0], Math.max(...[-7, 0, 7].flatMap((x) => [-5, 0, 5].map((z) => floor(TEMPLE[0] + x, TEMPLE[1] + z)))) + 0.25, TEMPLE[1])
 export const LAMPS = [[-6.6, 9.8, 1.25], [6.6, 9.8, 1.25], [-3.3, -1.1, 0.95], [3.3, -1.1, 0.95]] // x, z, size
 export const templeLamps = [[-6.6, 3, 9.8], [6.6, 3, 9.8], [0, 4, -0.6]].map((p) => new Vector3(...p).applyMatrix4(templeFrame))
-export const chimneys = (() => {
+export const warm = (() => {
   const rand = random(83)
-  return [[-54, 168], [52, 181], [-42, 205]].flatMap(([x, z]) => Array.from({ length: 5 }, (_, i) => {
-    const a = i * 2.4, d = i ? 1.6 + rand() * 1.8 : 0
-    return { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, h: (i ? 1.8 : 5) + rand() * 2, r: 0.55 + rand() * 0.35 }
+  return [[-54, 168], null, [-42, 205]].flatMap((spot) => Array.from({ length: 5 }, (_, i) => {
+    const a = i * 2.4, d = i ? 1.6 + rand() * 1.8 : 0, h = (i ? 1.8 : 5) + rand() * 2, r = 0.55 + rand() * 0.35
+    if (!spot) { const a = i * 0.55 + 0.47, d = VOLCANO.wide + 1.2; return { x: VOLCANO.x + Math.cos(a) * d, z: VOLCANO.z + Math.sin(a) * d, h: 0, r: 0 } }
+    return { x: spot[0] + Math.cos(a) * d, z: spot[1] + Math.sin(a) * d, h, r }
   }))
 })()
+export const chimneys = warm.filter(({ h }) => h)
 
 // The octopus lives on top of the mound closest to the turtle's route.
 export const DEN = (() => {

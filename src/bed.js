@@ -2,7 +2,7 @@
 // one small tile that repeats holds the relief. Together they lift the ground near the lens, paint it and sow the turf.
 import { DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, MathUtils, RepeatWrapping, RGBAFormat, Vector3, WebGLRenderTarget } from 'three'
 import { painter, pass } from './light.js'
-import { EDGE, floor, rockiness } from './world.js'
+import { bottom, EDGE, rockiness, VOLCANO } from './world.js'
 
 const { clamp, smoothstep } = MathUtils
 
@@ -26,10 +26,11 @@ export function survey() {
     const x = i % W - SAND.x, z = Math.floor(i / W) + SAND.z0, rock = rockiness(x, z)
     // Turf likes the skirts of the rocks, in drifts, and needs the sun.
     const skirt = smoothstep(rock, 0.05, 0.18) * (1 - smoothstep(rock, 0.3, 0.5)) * (0.5 + 0.5 * Math.sin(x * 0.35 + 2 * Math.sin(z * 0.21))) * (1 - smoothstep(z, 130, 165))
-    cover[i * 4] = floor(x, z)
+    // It runs on under the volcano, which has a shape of its own, see deep.js, and throws its shade on the sand around it.
+    cover[i * 4] = bottom(x, z)
     cover[i * 4 + 1] = rock
     cover[i * 4 + TURF] = skirt * 0.8
-    cover[i * 4 + FOOT] = 0
+    cover[i * 4 + FOOT] = 0.55 * (1 - smoothstep(Math.hypot(x - VOLCANO.x, z - VOLCANO.z), VOLCANO.wide - 1, VOLCANO.wide + 3))
   }
 }
 // How high the ground is drawn: the sheet lies straight between the points of its grid, so on a crest or a brink it is lower than floor() says.

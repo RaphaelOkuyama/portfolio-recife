@@ -1,9 +1,11 @@
-// Sculpts Poseidon, the giant anglerfish, the animals of the reef and the carvings. Run with `npm run sculpt` after changing a shape: it
-// writes src/animals.bin, which arrives first, src/carvings.bin, src/sculpt.bin and src/angler.bin.
+// Sculpts Poseidon, the giant anglerfish, the dragon, the animals of the reef and the carvings. Run with `npm run sculpt` after changing a
+// shape: it writes src/octopus.bin and src/animals.bin, which arrive first, src/carvings.bin, src/sculpt.bin, src/angler.bin and
+// src/dragon.bin, or with `npm run sculpt dragon` only that one.
 import { writeFileSync } from 'node:fs'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import * as animals from './animals.js'
 import * as carvings from './carvings.js'
+import * as dragon from './dragon.js'
 import { abs, add, bake, bare, bead, blade, clamp, cos, cross, distanceTo, dot, egg, eyeball, floor, fresh, heading, hypot, join, lerp, max, mesh, min, mix, only, pack, pair, PI, pipe, point, rand, range, reseed, rope, round, sin, skin, smooth, soft, sqrt, sub, turned, unit, uphill, weave } from './clay.js'
 
 // ——— Poseidon. One unit is a little less than half a head; the eyes are at y = 0 and he looks toward +z.
@@ -460,9 +462,12 @@ function angler() {
   return out
 }
 
-const files = { animals: { ...animals }, carvings: { ...carvings }, sculpt: { head, body }, angler: { angler } }
+// The octopus also lives in the page with every project, which has no use for the others.
+const { octopus, ...herd } = animals
+const files = { octopus: { octopus }, animals: herd, carvings: { ...carvings }, sculpt: { head, body }, angler: { angler }, dragon: { ...dragon } }
 if (!isMainThread) parentPort.postMessage(files[workerData[0]][workerData[1]]())
 else for (const [file, chosen] of Object.entries(files)) {
+  if (process.argv[2] && process.argv[2] !== file) continue
   // Each one on a processor of its own.
   const made = await Promise.all(Object.keys(chosen).map((name) => new Promise((done, fail) => new Worker(new URL(import.meta.url), { workerData: [file, name] }).once('message', (m) => done([name, m])).once('error', fail))))
   // Nobody comes as close to the rest as to the face of Poseidon and to the mouth of the anglerfish.

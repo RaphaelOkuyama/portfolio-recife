@@ -9,7 +9,7 @@ import { ledges, row } from './name.js'
 import { among, KINDS, late, lumpy, rand, range, UP } from './species.js'
 import {
   arches, BONES, BURROWS, cave, caveDark, chimneys, colliders, current, DEN, edge, EDGE, floor, inShip, mounds, NAME_Z, NOTES, pathX, random, rockiness, SECRETS,
-  SHIP, ship, STATION, TEMPLE, WIDE,
+  SHIP, ship, STATION, TEMPLE, VOLCANO, WIDE,
 } from './world.js'
 
 const { lerp, smoothstep } = MathUtils
@@ -209,6 +209,8 @@ function scatter(group) {
   for (let z = 0; z < 8.5; z += 1.2) { at.set(0, 1, z).applyMatrix4(ship.bow); take([at.x, at.z, 4.6 * Math.sqrt(1 - (z / 9.5) ** 2)]) }
   // So do the bones of the whale.
   for (let x = -10; x < 13; x += 2) take([BONES[0] + x, BONES[1], 4])
+  // And nothing grows on the volcano.
+  take([VOLCANO.x, VOLCANO.z, VOLCANO.wide])
   // Nothing hides a bottle with a message, nor stands before a moray.
   for (const [, x, z] of NOTES) take([x, z, 1.3])
   for (const { at: { x, z }, yaw } of BURROWS) take([x + Math.sin(yaw) * 0.8, z + Math.cos(yaw) * 0.8, 0.9])

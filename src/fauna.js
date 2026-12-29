@@ -240,6 +240,10 @@ const material = ({ colors: [a, b, c], skin, way = 0, beat = 6, bend = 0.1, shy 
       vec3 off = home + at - uFish;
       float near = length(off) + 0.001;
       at += off / near * uLife.w * (1.0 - smoothstep(uLife.w * 0.4, uLife.w * 1.9, near));
+      // None swims through the lens.
+      float room = 0.8 + 0.6 * size;
+      off = home + at - cameraPosition; near = length(off) + 0.001;
+      at += off / near * room * (1.0 - smoothstep(room * 0.4, room * 1.9, near));
       vec2 h = vec2(-sin(turn), cos(turn)) * way;
       p = vec3(p.x * h.y + p.z * h.x, p.y, p.z * h.y - p.x * h.x);
       n = vec3(n.x * h.y + n.z * h.x, n.y, n.z * h.y - n.x * h.x);

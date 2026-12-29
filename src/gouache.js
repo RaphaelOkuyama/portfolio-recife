@@ -1,6 +1,6 @@
-import { Color, Data3DTexture, DataTexture, DoubleSide, LinearFilter, MathUtils, Matrix4, RedFormat, RepeatWrapping, RGFormat, ShaderMaterial, Sphere, UniformsGroup, Vector2, Vector3, Vector4 } from 'three'
+import { Color, Data3DTexture, DataTexture, DoubleSide, LinearFilter, MathUtils, Matrix4, Mesh, RedFormat, RepeatWrapping, RGFormat, ShaderMaterial, Sphere, UniformsGroup, Vector2, Vector3, Vector4 } from 'three'
 import { LANTERN } from './anatomy.js'
-import { BONES, cave, caveRing, chimneys, current, EDGE, floor, gems, inShip, MACHINE, NAME_Z, random, SHIP, ship, START, SURFACE, TEMPLE, templeLamps } from './world.js'
+import { BONES, cave, caveRing, chimneys, current, EDGE, floor, gems, inShip, MACHINE, NAME_Z, random, SHIP, ship, START, SURFACE, TEMPLE, templeLamps, VOLCANO } from './world.js'
 
 export const PALETTE = {
   purple: ['#4A1C74', '#8E3FA8', '#C07AD6'],
@@ -145,7 +145,7 @@ export const shared = {
   uPassing: { value: null }, // there, the depth of whatever swims around the lens, seen from the sun
   uPassingAt: { value: new Matrix4() },
   uNearby: { value: nearby }, // what is near enough to matter in each column of the bay
-  uSplash: { value: new Vector3(0, 0, 99) }, // where the fish last crossed the surface (x, z) and how long ago
+  uSplash: { value: new Vector4(0, 0, 99, 1) }, // where something last crossed the surface (x, z), how long ago, and its size: 1 for the fish
   uTide: { value: new Vector2() }, // push of the swell right now, the same for plants, specks and animals
   uCarried: { value: new Vector2() }, // how far the swell has carried loose things
   uJelly: { value: Array.from({ length: 4 }, () => new Vector4(0, 999, 0, 0)) }, // nearest jellyfish and how much they light
@@ -154,6 +154,10 @@ export const shared = {
   uFlash: { value: 0 },
   uMurk: { value: 0 }, // 1 while the only light in the sea is the one the anglerfish carries
   uLure: { value: new Vector4(0, 999, 0, 0) }, // where that light is and how strong
+  uBlaze: { value: new Vector4() }, // instead of the lure, a light that fills the deep: its colour, and w how far it reaches, see shows.js
+  uHaze: { value: new Vector3() }, // the colour of the water that light shines through
+  uGloom: { value: new Vector3() }, // and what is left of the colours where it does not reach
+  uBirth: { value: new Vector4() }, // the night the corals spawn: a wave of light that runs over them, where it began and how far it is
   uMask: { value: 0 }, // 1 while alpha carries the glow for the bloom and the distance for the light in the water, see signal()
   uPlankton: { value: new Color(PALETTE.plankton) },
 
@@ -260,8 +264,8 @@ const pools = [[0, NAME_Z, 27, 11], [...TEMPLE, 15, 15], [...BONES, 16, 9]]
 const constant = (name, v) => (Array.isArray(v) ? `const vec3 ${name}[${v.length}] = vec3[${v.length}](${v.map(vec3).join()});` : `const vec3 ${name} = ${vec3(v)};`)
 // The lanterns of the ship, and the ball around everything they reach.
 const lamps = [inShip(-2.2, 4.6, -5), inShip(2.2, 4.6, 3), inShip(0, 6.4, 10.6), new Vector3(...LANTERN).applyMatrix4(ship.bow)], berth = new Sphere().setFromPoints(lamps)
-// What burns in the deep: the chimneys, then the lamps of the temple.
-const fires = [...[0, 5, 10].map((i) => new Vector3(chimneys[i].x, floor(chimneys[i].x, chimneys[i].z) + 4, chimneys[i].z)), ...templeLamps]
+// What burns in the deep: the chimneys, the mouth of the volcano, then the lamps of the temple.
+const fires = [...[0, 5].map((i) => new Vector3(chimneys[i].x, floor(chimneys[i].x, chimneys[i].z) + 4, chimneys[i].z)), new Vector3(VOLCANO.x, VOLCANO.foot + VOLCANO.high + 0.5, VOLCANO.z), ...templeLamps]
 for (let k = 0; k <= 1; k += 1 / 32) mark(0, MathUtils.lerp(cave.mouth.x, cave.end.x, k), MathUtils.lerp(cave.mouth.z, cave.end.z, k), 10)
 for (const { x, z } of lamps) mark(1, x, z, 10)
 for (const { x, z } of fires) mark(1, x, z, 12)
@@ -328,6 +332,7 @@ export const common = /* glsl */ `
   vec3 halo(vec3 dir, float far) {
     vec3 v = uLure.xyz - cameraPosition;
     float t = dot(v, dir), off = max(0.0, dot(v, v) - t * t);
+    if (uBlaze.w > 0.0) return uHaze * uMurk * uLure.w * smoothstep(-6.0, 5.0, t) * smoothstep(t - 6.0, t + 5.0, far) * (0.3 * exp(-off * 0.034) + 0.17 * exp(-off * 0.0065)) + apart();
     return vec3(0.1, 0.62, 0.56) * uMurk * uLure.w * smoothstep(0.0, 3.0, t) * smoothstep(t - 1.0, t + 0.5, far) * (0.6 * exp(-off * 0.6) + 0.1 * exp(-off * 0.07)) * mix(0.2, 1.0, smoothstep(12.0, 26.0, t));
   }
   vec3 waterColor(vec3 dir) {
@@ -357,7 +362,15 @@ export const common = /* glsl */ `
   // What is left of a colour in the murk: only what the lure reaches.
   vec3 murk(vec3 world) {
     float d = distance(world, uLure.xyz);
+    if (uBlaze.w > 0.0) return mix(vec3(1.0), uGloom + uBlaze.rgb * uLure.w * exp(-d / uBlaze.w), uMurk);
     return mix(vec3(1.0), vec3(0.012, 0.022, 0.034) + vec3(0.6, 1.1, 1.0) * uLure.w * exp(-d * d / 70.0), uMurk);
+  }
+  // The same for a surface: what faces that light gets more of it.
+  vec3 murk(vec3 world, vec3 N) {
+    vec3 v = uLure.xyz - world;
+    float d = length(v);
+    if (uBlaze.w > 0.0) return mix(vec3(1.0), uGloom * (0.85 + 0.15 * N.y) + uBlaze.rgb * uLure.w * exp(-d / uBlaze.w) * (0.35 + 1.15 * max(0.0, dot(N, v) / d)), uMurk);
+    return murk(world);
   }
   float caveDark(vec3 p) {
     vec3 axis = uEnd - uMouth, off = p - uMouth - 0.5 * axis;
@@ -391,7 +404,9 @@ export const common = /* glsl */ `
   // Light that living things give off at night. It swells and fades in slow waves over the reef, and flares where the fish goes by.
   vec3 alive(vec3 c, vec3 world) {
     if (uGlow < 0.7) return vec3(0.0);
-    return c * NIGHT * (1.0 - 0.7 * uMurk) * (0.72 + 0.28 * sin(uTime * 0.7 + world.x * 0.31 + world.z * 0.23) + 0.8 * stirred(world));
+    float lit = 0.72 + 0.28 * sin(uTime * 0.7 + world.x * 0.31 + world.z * 0.23) + 0.8 * stirred(world);
+    if (uBirth.w > 0.0) lit += 0.8 * exp(-pow((distance(world, uBirth.xyz) - uBirth.w) * 0.5, 2.0));
+    return c * NIGHT * (1.0 - 0.7 * uMurk) * lit;
   }
   // Glowing colonies on bare rock.
   vec3 colonies(vec3 world) {
@@ -515,6 +530,8 @@ export const common = /* glsl */ `
   // What the water between here and the lens lets through. Red goes first, and the deep is thicker than the shallows.
   vec3 clearness(vec3 world) {
     float d = distance(world, cameraPosition) * mix(0.0172, 0.0208, smoothstep(-8.0, -32.0, 0.5 * (world.y + cameraPosition.y)));
+    // Air hides less than water does.
+    if (cameraPosition.y > SURFACE) d *= 0.4;
     return exp(-d * sqrt(d) * vec3(1.32, 1.0, 0.88));
   }
   vec3 fogged(vec3 c, vec3 world, float dark) {
@@ -530,12 +547,13 @@ export const common = /* glsl */ `
     if (uMask < 0.5) return 1.0;
     return glow > 0.01 ? 0.5 + 0.5 * min(glow, 1.0) : 0.25 + 0.25 * sqrt(min(distance(world, cameraPosition) / 64.0, 1.0));
   }
-  // Two edges at once, at 0.42 and 0.80.
-  vec3 threeTones(vec3 t[3], float light) {
-    vec2 k = clamp((light - vec2(0.42, 0.80)) / (2.0 * fwidth(light) + 0.012) + 0.5, 0.0, 1.0);
+  // Two edges at once, at 0.42 and 0.80. wide: as for edge().
+  vec3 threeTones(vec3 t[3], float light, float wide) {
+    vec2 k = clamp((light - vec2(0.42, 0.80)) / (2.0 * wide + 0.012) + 0.5, 0.0, 1.0);
     k *= k * (3.0 - 2.0 * k);
     return mix(mix(t[0], t[1], k.x), t[2], k.y);
   }
+  vec3 threeTones(vec3 t[3], float light) { return threeTones(t, light, fwidth(light)); }
 `
 
 // From where to where the current runs, in x and in z. Hardly anything grows near it.
@@ -730,7 +748,7 @@ export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head =
         #ifdef FISH
           // The visitor must always read, however dark the water.
           col = mix(shade(col, vWorld, cavern), col, 0.7);
-          if (uMurk > 0.0) col *= mix(murk(vWorld), vec3(1.0), 0.3) + apart();
+          if (uMurk > 0.0) col *= mix(murk(vWorld, N), vec3(1.0), 0.3) + apart();
         #else
           #ifndef CARVED
             // A stroke of light along the upper contours, where the water behind shines through.
@@ -738,7 +756,7 @@ export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head =
             col = mix(col, col * 1.12 + uWater[2] * 0.16, edge(0.62, contour * (0.62 + 0.38 * N.y)) * 0.75 * (0.3 + 0.7 * uSunny));
           #endif
           col = shade(col, vWorld, cavern);
-          if (uMurk > 0.0) col *= murk(vWorld) + apart();
+          if (uMurk > 0.0) col *= murk(vWorld, N) + apart();
         #endif
         gl_FragColor = vec4(fogged(col + glow, SEEN, cavern) * (1.0 + paper()), signal(max(glow.r, max(glow.g, glow.b)) * 1.5 * clearness(vWorld).g, vWorld));
         #include <colorspace_fragment>
@@ -746,3 +764,20 @@ export const gouache = ({ paint, uniforms = {}, fixed = {}, defines = {}, head =
       }
     `,
   })
+
+// The shape of a mesh alone, without colour, drawn before its paint: whatever it hides, its own far side included, is then never painted.
+// A little behind itself, so that it never hides its own paint. It pays for what is large in the picture and folded over itself. Both come
+// after the plants close by: an integrated Radeon that has rested puts some of the first points of a picture in the wrong place, and where
+// shape and paint do not agree the hole is black.
+export function shapeFirst(mesh) {
+  const { side, uniforms, uniformsGroups, vertexShader, fragmentShader, defines } = mesh.material
+  const shape = new ShaderMaterial({ side, uniforms, uniformsGroups, vertexShader, fragmentShader, defines: { ...defines, HOLLOW: '' }, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })
+  // Never without its paint, or it would stand there as a hole: not while that one is still being built, nor where it is out of sight.
+  Object.defineProperty(shape, 'visible', { get: () => mesh.material.visible, set() {} })
+  const under = Object.assign(new Mesh(mesh.geometry, shape), { renderOrder: 0.3, frustumCulled: mesh.frustumCulled, layers: mesh.layers, userData: { noShade: true } })
+  mesh.renderOrder = 0.4
+  // Always the same shape, whichever the mesh wears.
+  Object.defineProperty(under, 'geometry', { get: () => mesh.geometry, set() {} })
+  mesh.add(under)
+  return mesh
+}

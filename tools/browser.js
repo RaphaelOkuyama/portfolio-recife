@@ -16,8 +16,8 @@ after(async () => { await browser.close(); await server.close() })
 // Opens an address as a visitor who has never been here. errors: all that the page and the browser complain about.
 async function visit(path, { before, ...how } = {}) {
   const context = await browser.newContext({ viewport: { width: 640, height: 400 }, ...how }), page = await context.newPage(), errors = []
-  // In software the reef moves at two pictures a second, and a dive takes a minute.
-  page.setDefaultTimeout(180000)
+  // In software the reef moves at two pictures a second, and a dive takes a minute. Some computers of GitHub are far slower than others.
+  page.setDefaultTimeout(300000)
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   // Even without a window, the browser would take the mouse of whoever is using this computer when a dive ends.
@@ -28,6 +28,10 @@ async function visit(path, { before, ...how } = {}) {
   await page.goto(new URL(path, server.resolvedUrls.local[0]).href)
   return { page, errors, leave: () => context.close() }
 }
+const software = (page) => page.evaluate(() => {
+  const gl = document.createElement('canvas').getContext('webgl2')
+  return /SwiftShader/.test(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL))
+})
 const ready = (page) => page.locator('.loader').waitFor({ state: 'detached' })
 // The card with the keys comes when the visitor is the fish, and goes once the fish has swum for a while.
 const swimming = (page) => page.locator('.card:not(.gone)').waitFor(), swum = (page) => page.locator('.card.gone').waitFor({ state: 'attached' })
@@ -55,6 +59,28 @@ test('one can dive, swim and open a project from the map', async () => {
   assert.equal(new URL(page.url()).hash, '#imacardios')
   await page.goBack()
   await page.locator('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await page.getByRole('link', { name: 'Ver tudo' }).getAttribute('href'), '/projetos/')
+  await page.keyboard.press('KeyV')
+  await page.waitForURL((url) => url.pathname === '/projetos/')
+  assert.deepEqual(errors, [])
+  await leave()
+})
+
+test('a great moment is woken by swimming there: the volcano, by whoever looks into it', async () => {
+  const { page, errors, leave } = await visit('/?qualidade=6&hora=12')
+  await ready(page)
+  await page.getByRole('button', { name: 'Mergulhar' }).click()
+  await swimming(page)
+  const file = page.waitForResponse(/\/volcano-/)
+  // It stands right behind whoever comes in: a drag straightens the view, and then one swims backwards.
+  await page.mouse.move(300, 200)
+  await page.mouse.down()
+  await page.mouse.move(435, 200, { steps: 4 })
+  await page.mouse.up()
+  await page.keyboard.down('KeyS')
+  assert.ok((await file).ok())
+  // In software it needs minutes to build its paints.
+  if (!await software(page)) await page.getByText('O vulcão está acordando').waitFor()
   assert.deepEqual(errors, [])
   await leave()
 })
@@ -123,10 +149,44 @@ test('without JavaScript every project and contact can still be read', async () 
   await leave()
 })
 
+// Without a graphics card a scene of a page would not even start.
+const drawn = () => {
+  const { getContext } = HTMLCanvasElement.prototype
+  HTMLCanvasElement.prototype.getContext = function (kind, how) { return getContext.call(this, kind, { ...how, failIfMajorPerformanceCaveat: false }) }
+}
+
+test('the first screen leads to the page with every project, where scrolling dives from the light down to the open chest', async () => {
+  const { page, errors, leave } = await visit('/', { before: drawn })
+  await ready(page)
+  // Both lead there, so the first screen shows only one of them.
+  assert.equal(await page.getByRole('link', { name: 'Ver tudo' }).count(), 0)
+  await page.getByRole('link', { name: 'Ver projetos' }).click()
+  await page.waitForURL((url) => url.pathname === '/projetos/')
+  await page.getByRole('heading', { name: 'IMACARDIOS' }).waitFor()
+  // In software the scene needs minutes to build its paints. It only has to start there.
+  await page.locator(await software(page) ? 'canvas' : 'body.alive').waitFor()
+  await page.getByRole('button', { name: 'Contatos' }).click()
+  await page.waitForFunction(() => scrollY > document.documentElement.scrollHeight - innerHeight * 1.5)
+  assert.deepEqual(errors, [])
+  await leave()
+})
+
+test('whoever asks for less motion reads every project on a still page', async () => {
+  const { page, errors, leave } = await visit('/projetos/', { reducedMotion: 'reduce', before: drawn })
+  await page.getByRole('img', { name: 'O recife em 3D' }).waitFor()
+  assert.equal(await page.locator('canvas').count(), 0)
+  assert.deepEqual(errors, [])
+  await leave()
+})
+
 test('without a graphics card the reef gives way to the page with every project', async () => {
   const { page, leave } = await visit('/', { before: () => { HTMLCanvasElement.prototype.getContext = () => null } })
   await ready(page)
   await page.getByRole('heading', { name: 'IMACARDIOS' }).waitFor()
+  // There the page itself has no sea behind it either.
+  await page.goto(new URL('/projetos/', page.url()).href)
+  await page.locator('body.flat:not(.dive)').waitFor()
+  await page.getByRole('img', { name: 'O recife em 3D' }).waitFor()
   await leave()
 })
 
@@ -142,12 +202,7 @@ test('an address that does not exist leads back, without a scene for whoever ask
 })
 
 test('past the edge of the map the giant is alive, and swallows whoever goes back to the reef', async () => {
-  const { page, errors, leave } = await visit('/nada/aqui', { before: () => {
-    // Without a graphics card the still pictures would stay.
-    const { getContext } = HTMLCanvasElement.prototype
-    HTMLCanvasElement.prototype.getContext = function (kind, how) { return getContext.call(this, kind, { ...how, failIfMajorPerformanceCaveat: false }) }
-    addEventListener('pagehide', () => { sessionStorage.left ??= document.body.className })
-  } })
+  const { page, errors, leave } = await visit('/nada/aqui', { before: `(${drawn})(); addEventListener('pagehide', () => { sessionStorage.left ??= document.body.className })` })
   await page.locator('body.alive').waitFor()
   await page.mouse.move(300, 120)
   await page.getByRole('link', { name: 'Voltar ao recife' }).click()

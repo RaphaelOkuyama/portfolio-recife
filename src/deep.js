@@ -1,12 +1,13 @@
-// The deep past the ship: a drowned temple, warm chimneys and the bones of a whale. Nothing here is explained.
+// The deep past the ship: a drowned temple, warm chimneys and the bones of a whale. Nothing here is explained. The volcano behind the
+// entrance is made here too.
 import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, Float32BufferAttribute, FrontSide, Group, InstancedMesh, MathUtils, Matrix4, Mesh, Sphere } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { carving, halves } from './carvings.js'
-import { gouache, SIGHT, SOFT, tones } from './gouache.js'
-import { ball, block, both, build, curve, indexed, lathe, part, piece, sweep, V, withGrow } from './shapes.js'
-import { BONES, chimneys, colliders, floor, LAMPS, random, templeFrame as frame } from './world.js'
+import { gouache, shapeFirst, SIGHT, SOFT, tones } from './gouache.js'
+import { ball, block, both, build, curve, grid, indexed, lathe, part, piece, sweep, V, withGrow } from './shapes.js'
+import { BONES, bottom, chimneys, colliders, floor, LAMPS, random, templeFrame as frame, VOLCANO } from './world.js'
 
-const { lerp } = MathUtils
+const { lerp, smoothstep } = MathUtils
 const rand = random(71)
 const range = (a, b) => a + rand() * (b - a)
 const solid = (c, r) => colliders.push({ c, r, small: true })
@@ -206,7 +207,7 @@ function temple() {
   put(hewn(staff().scale(0.62, 0.62, 0.62)), -2.3, 5.1, Z + 0.4, 0, 0.05)
   for (const [x, y, z, r] of [[0, 1.7, 0, 2], [0, 3.6, -0.6, 1.5], [0, 5.4, -0.9, 1.3], [-2.4, 3.4, 0.4, 0.5], [-2.45, 5, 0.4, 0.5], [-2.5, 6.6, 0.4, 0.6], [-2.6, 8.6, 0.4, 0.9]]) hold(x, y, Z + z, r)
 
-  const mesh = new Mesh(mergeGeometries(parts), carving()), throne = halves('throne', 0, 2, Z)
+  const mesh = shapeFirst(new Mesh(mergeGeometries(parts), carving())), throne = halves('throne', 0, 2, Z)
   mesh.name = 'temple'
   mesh.userData.folds = true
   for (const half of throne) half.scale.multiplyScalar(K)
@@ -265,6 +266,86 @@ function smoke(mouths) {
   mesh.name = 'smoke'
   return mesh
 }
+// Smooth noise for shapes.
+const rough = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s) }, ease = (f) => f * f * (3 - 2 * f)
+function smooth(x, y, z) {
+  const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), u = ease(x - i), v = ease(y - j), w = ease(z - k)
+  const n = (a, b, c) => rough(i + a, j + b, k + c)
+  return lerp(lerp(lerp(n(0, 0, 0), n(1, 0, 0), u), lerp(n(0, 1, 0), n(1, 1, 0), u), v), lerp(lerp(n(0, 0, 1), n(1, 0, 1), u), lerp(n(0, 1, 1), n(1, 1, 1), u), v), w)
+}
+const fbm = (x, y, z) => smooth(x, y, z) * 0.55 + smooth(x * 2.1, y * 2.1, z * 2.1) * 0.28 + smooth(x * 4.3, y * 4.3, z * 4.3) * 0.17
+// The volcano: gullies down its sides, thick lobes of old lava around its foot, a torn rim, lowest on the side one arrives from, and the
+// throat inside. aGrow: 0 at the foot, 1 at the rim, up to 2 down the throat. aShade: 0 along the bottom of a gully, 1 and -1 on the ridges
+// beside it. aMore: how much lava that gully carries once it wakes up, see volcano.js. feet: where the gullies end, and how much they bring.
+const ARRIVE = 0.1, GULLIES = 18
+// The ground under it as a plane: how high over its foot in the middle, and how fast it climbs along x and along z.
+const LIE = Array.from({ length: 24 }, (_, i) => {
+  const a = (i / 24) * Math.PI * 2, x = Math.sin(a), z = Math.cos(a), y = (bottom(VOLCANO.x + x * VOLCANO.wide, VOLCANO.z + z * VOLCANO.wide) - VOLCANO.foot) / 24
+  return [y, (2 * y * x) / VOLCANO.wide, (2 * y * z) / VOLCANO.wide]
+}).reduce((sum, v) => sum.map((s, k) => s + v[k]))
+function cone() {
+  const SIDES = 144, UP = 56, DOWN = 7, { wide: W, rim: RIM, high: H } = VOLCANO, shade = [], more = [], feet = []
+  const swell = (a, t) => fbm(Math.sin(a) * 1.5 + 4, Math.cos(a) * 1.5 + 9, t * 1.1), across = (a, t, much) => a * GULLIES / 2 + much * 7 + t * 1.5, which = (at) => (Math.round(at / Math.PI) % GULLIES + GULLIES) % GULLIES
+  const main = which(across(ARRIVE, 0.8, swell(ARRIVE, 0.8)))
+  const mount = grid(UP + DOWN, SIDES, (u, v) => {
+    const i = Math.round(u * (UP + DOWN)), a = v * Math.PI * 2, x = Math.sin(a), z = Math.cos(a), t = Math.min(1, i / UP), inside = Math.max(0, i - UP) / DOWN
+    const much = swell(a, t), at = across(a, t, much), id = which(at), side = Math.sin(at), deep = (1 - Math.abs(side)) ** 1.5, notch = Math.exp(-((Math.atan2(Math.sin(a - ARRIVE), Math.cos(a - ARRIVE)) / 0.42) ** 2))
+    let r = lerp(W, RIM, t ** 0.52) * (1 + (much - 0.5) * 0.5 * (1 - t * 0.7)) - deep * 1.7 * (1 - t) * smoothstep(t, 0, 0.12)
+    let y = H * t + (fbm(x * 2.6 + 1, z * 2.6 + 3, 7) - 0.45) * 2.6 * t ** 5 - notch * 1.5 * t ** 9 + (fbm(x * 9, z * 9, t * 12) - 0.5) * 0.75
+    // The lobes end round and thick, not in a thin edge.
+    if (i < 3) { r += [0.1, 0.2, 0][i]; y += [-0.9, 0.15, 0.3][i] } else y += 0.45 * (1 - smoothstep(t, 0.04, 0.3))
+    if (inside) { r = RIM * (1 - inside * 0.94); y -= inside * 2.3 }
+    shade.push(inside ? 0 : side)
+    more.push(id === main ? 1 : rough(id, 3, 1) * 0.9)
+    // The first ring over the sand.
+    if (!feet[id] && Math.abs(side) < 0.25 && y > bottom(VOLCANO.x + x * r, VOLCANO.z + z * r) - VOLCANO.foot) feet[id] = [x * r, y, z * r, more.at(-1)]
+    return V(x * r, y, z * r)
+  }, true, (u) => { const i = Math.round(u * (UP + DOWN)); return i > UP ? 1 + (i - UP) / DOWN : i / UP })
+  // Boulders that rolled down lie around its foot, half in the sand.
+  const all = [mount, ...Array.from({ length: 18 }, (_, i) => {
+    const a = i * 2.4 + rough(i, 1, 2) * 0.9, d = W * (0.93 + 0.27 * rough(i, 5, 2)), r = 0.35 + 1.1 * rough(i, 9, 4) ** 2, x = Math.sin(a) * d, z = Math.cos(a) * d, y = bottom(VOLCANO.x + x, VOLCANO.z + z) - VOLCANO.foot
+    const g = ball(r, 0, 0, 0, 1, 0.8, 1, 9), p = g.attributes.position
+    for (let k = 0; k < p.count; k++) { const s = 0.62 + 0.8 * fbm(p.getX(k) / r * 0.9 + i * 7, p.getY(k) / r * 0.9 + 3, p.getZ(k) / r * 0.9); p.setXYZ(k, p.getX(k) * s + x, p.getY(k) * s + y + r * 0.12, p.getZ(k) * s + z) }
+    g.computeVertexNormals()
+    if (r > 0.6) solid(V(VOLCANO.x + x, VOLCANO.foot + y + r * 0.12, VOLCANO.z + z), r * 0.8)
+    g.attributes.aGrow.array.fill(0.1)
+    shade.push(...Array(p.count).fill(0.8))
+    more.push(...Array(p.count).fill(0))
+    return g
+  })]
+  const whole = mergeGeometries(all)
+  whole.setAttribute('aShade', new Float32BufferAttribute(shade, 1)).setAttribute('aMore', new Float32BufferAttribute(more, 1))
+  whole.userData.feet = feet.filter(Boolean)
+  return whole
+}
+// Black crust, rust and sulphur that ran down from the rim, and the white mats of what lives on it.
+export const CRUST = {
+  side: FrontSide, defines: { CARVED: '' },
+  fixed: { uTone: tones('hide'), uCold: tones('ink'), uRust: tones('shell'), uSulphur: tones('yellow'), uPale: tones('sand') },
+  vertexHead: 'attribute float aShade, aMore; varying float vShade, vMore;', move: 'vShade = aShade; vMore = aMore;', head: `varying float vShade, vMore; ${SOFT}`,
+  paint: /* glsl */ `
+    vec2 outward = normalize(vObj.xz);
+    // px: how much of the rock one pixel covers. A line thinner than that would break into dots.
+    float px = length(fwidth(vObj)), high = min(vGrow, 1.0), inside = smoothstep(1.0, 1.15, vGrow), low = 1.0 - abs(vShade);
+    float broad = noise(vObj * 0.42), mid = noise(vObj * 1.9), fine = noise(vObj * 6.0), run = noise(vec3(outward * 7.0 + (broad - 0.5), high * 1.6)) * 0.55 + noise(vec3(outward * 19.0 + (mid - 0.5) * 0.8, high * 3.4)) * 0.45;
+    // Light on the ridges, shade in the gullies, and layers of old lava one over the other.
+    float layer = fract(high * 9.0 + (broad - 0.5) * 2.4 + (mid - 0.5) * 0.7), lip = smoothstep(0.80, 0.97, layer) * smoothstep(1.0, 0.975, layer);
+    light += (mid - 0.5) * 0.36 + (fine - 0.5) * 0.3 + (run - 0.5) * 0.5 + 0.13 - 0.5 * low * low * (1.0 - high * 0.5) + lip * 0.26;
+    col = mix(soft3(uCold, light + 0.04), soft3(uTone, light + 0.1), 0.25 + 0.65 * smoothstep(0.32, 0.62, broad * 0.7 + run * 0.3));
+    // What ran down from the rim: rust in long tongues, sulphur over it, and the mats on every ledge.
+    float rusty = run * 0.72 + mid * 0.14 + high * 0.34 - low * 0.05;
+    col = mix(col, soft3(uRust, light), (0.5 * edge(0.60, rusty) + 0.5 * smoothstep(0.50, 0.72, rusty)) * 0.85);
+    col = mix(col, soft3(uSulphur, light * 0.75) * vec3(1.0, 0.80, 0.55), (0.5 * edge(0.80, rusty + (mid - 0.5) * 0.3) + 0.5 * smoothstep(0.74, 0.9, rusty)) * 0.8);
+    col = mix(col, soft3(uPale, light + 0.1), edge(0.7, pow(high, 6.0) * 0.4 + (mid + fine - 1.0) * 0.55 + max(N.y, 0.0) * 0.32));
+    col *= 1.0 - 0.3 * smoothstep(0.0, 0.02, layer) * smoothstep(0.09, 0.02, layer);
+    // The sand lies on its foot, deepest in the gullies.
+    float sandy = 0.56 - 0.5 * (vObj.y - ${LIE[0].toFixed(3)} - dot(vObj.xz, vec2(${LIE[1].toFixed(4)}, ${LIE[2].toFixed(4)}))) + (mid - 0.5) * 1.1 + (fine - 0.5) * 0.4 + low * 0.45;
+    col = mix(col, soft3(uPale, light * 0.7 + 0.2) * 0.72, 0.6 * edge(0.5, sandy) + 0.4 * smoothstep(0.1, 0.9, sandy));
+    float thin = max(0.03, px * 1.6), crack = high > 0.55 ? smoothstep(thin, 0.0, abs(noise(vObj * vec3(1.3, 0.5, 1.3) + 4.0) + (mid - 0.5) * 0.12 - 0.5)) * 0.03 / thin * smoothstep(0.55, 0.98, high) : 0.0, beat = 0.75 + 0.25 * sin(uTime * 1.3 + vWorld.x);
+    col *= 1.0 - 0.75 * max(inside, crack);
+    glow = mix(vec3(1.0, 0.3, 0.06), vec3(1.0, 0.72, 0.3), max(smoothstep(1.2, 1.9, vGrow), crack * 0.4)) * max(inside, crack * 0.8) * beat + vec3(1.0, 0.36, 0.1) * 0.22 * smoothstep(0.9, 1.02, vGrow) * beat;
+  `,
+}
 function vents() {
   const material = gouache({
     side: FrontSide,
@@ -285,6 +366,10 @@ function vents() {
       glow = mix(vec3(1.0, 0.3, 0.06), vec3(1.0, 0.72, 0.3), max(smoothstep(1.5, 1.95, vGrow), crack * 0.4)) * max(inside, crack * 0.8) * beat + vec3(1.0, 0.36, 0.1) * 0.22 * smoothstep(0.85, 1.05, vGrow) * beat;
     `,
   }), all = new Group()
+  const mount = Object.assign(new Mesh(cone(), gouache(CRUST)), { name: 'volcano', userData: { folds: 0.3 } })
+  mount.position.set(VOLCANO.x, VOLCANO.foot, VOLCANO.z)
+  const over = VOLCANO.foot + VOLCANO.high - 1
+  all.add(mount, Object.assign(smoke([[0.3, -0.2, 0.75], [-0.7, 0.7, 0.6]].map(([x, z, r]) => ({ x: VOLCANO.x + x, y: over, z: VOLCANO.z + z, r }))), { name: 'volcano smoke' }))
   // Five to a cluster: a tall one with spires on its sides, and four low ones around it.
   for (let c = 0; c < chimneys.length; c += 5) {
     const parts = [], mouths = []
